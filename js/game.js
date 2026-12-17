@@ -30,13 +30,14 @@ class Game {
     // Whose eyes the fog of war uses: the first human by default, -1 for no fog.
     this.viewer = viewer !== undefined ? viewer : ai.indexOf(false);
     this.defCache = new Map();
+    this.market = { ...MARKET.base }; // gold per lot, shared by everyone
 
     const usedColors = [];
     this.players = empires.map((key, id) => ({
       id, empireKey: key, empire: EMPIRES[key], trim: EMPIRES[key].trim, team: teams[id],
       // Players sharing an empire get distinct banner colors.
       color: pickColor(EMPIRES[key].color, usedColors),
-      res: { food: 200, wood: 200, stone: 150, gold: 100 },
+      res: { ...START_RES }, techs: {},
       pop: 0, popCap: 0, defeated: false, ai: ai[id],
       stats: { trained: 0, killed: 0, lost: 0, gathered: 0, built: 0 },
     }));
@@ -63,7 +64,7 @@ class Game {
     const c = MAP_W / 2;
     const spots = [[c - 14, c + 14], [c + 13, c - 13]];
     for (const p of this.players) {
-      p.res = { food: 0, wood: 0, stone: 0, gold: 0 };
+      p.res = Object.fromEntries(RESOURCES.map((r) => [r, 0]));
       const [sx, sy] = spots[p.id];
       this.clearArea(sx, sy, 8);
       const army = battle.armies[p.id];
@@ -97,6 +98,7 @@ class Game {
       this.map.block[i] = B_FREE;
     }
     this.map.nodes = this.map.nodes.filter((n) => !n.dead);
+    indexNodes(this.map);
   }
 
   // Surviving troops per player once a battle is over.
@@ -132,6 +134,7 @@ class Game {
       d.hp = Math.round(d.hp * ((mods.unitHp || {})[type] || 1));
       d.range += (mods.unitRange || {})[type] || 0;
       d.speed *= (mods.unitSpeed || {})[type] || 1;
+      if (d.worker) d.speed *= this.techEffect(pid, 'speed');
       const cm = (mods.unitCost || {})[type] || 1;
       d.cost = Object.fromEntries(Object.entries(d.cost).map(([k, v]) => [k, Math.round(v * cm)]));
       if (type === 'leader') d.name = this.players[pid].empire.leader;
@@ -150,7 +153,25 @@ class Game {
   }
   gatherRate(pid, kind) {
     const p = this.players[pid];
-    return GATHER_RATE[kind] * ((p.empire.mods.gather || {})[kind] || 1) * (p.ai ? this.difficulty.gather : 1);
+    let r = GATHER_RATE[kind] * ((p.empire.mods.gather || {})[kind] || 1) * (p.ai ? this.difficulty.gather : 1);
+    for (const t in p.techs) r *= ((TECHS[t].effect.gather || {})[kind] || 1);
+    return r;
+  }
+  carryCap(pid) { return CARRY_CAP + this.techEffect(pid, 'carry'); }
+  // Combined effect of a player's finished techs: speed multiplies, carry adds.
+  techEffect(pid, key) {
+    let v = key === 'carry' ? 0 : 1;
+    for (const t in this.players[pid].techs) {
+      const e = TECHS[t].effect[key];
+      if (e) v = key === 'carry' ? v + e : v * e;
+    }
+    return v;
+  }
+  // Techs a building can research right now (not done, not under way, prerequisites met).
+  researchable(b) {
+    const p = this.players[b.owner];
+    return Object.keys(TECHS).filter((t) => TECHS[t].at === b.type && !p.techs[t] && (!TECHS[t].requires || p.techs[TECHS[t].requires]) &&
+      !this.entities.some((e) => e.entity === 'building' && e.owner === b.owner && !e.dead && e.research && e.research.tech === t));
   }
   trainable(b) {
     if (!b.def.trains) return [];
@@ -187,7 +208,7 @@ class Game {
       x: (tx + def.size / 2) * TILE, y: (ty + def.size / 2) * TILE,
       x0: tx * TILE, y0: ty * TILE, x1: (tx + def.size) * TILE, y1: (ty + def.size) * TILE,
       maxHp: def.hp, hp: complete ? def.hp : Math.max(1, def.hp * 0.1), complete, progress: complete ? 1 : 0,
-      queue: [], rally: null, cooldown: 0, worker: null, lastHit: -99, blocked: false,
+      queue: [], research: null, rally: null, cooldown: 0, worker: null, lastHit: -99, blocked: false,
     };
     for (let y = ty; y < ty + def.size; y++) for (let x = tx; x < tx + def.size; x++) {
       const i = y * MAP_W + x;
@@ -347,6 +368,42 @@ class Game {
     b.queue.splice(index, 1);
   }
 
+  cmdResearch(b, tech) {
+    const p = this.players[b.owner], def = Object.prototype.hasOwnProperty.call(TECHS, tech) && TECHS[tech];
+    if (!def || !b.complete || b.research || !this.researchable(b).includes(tech)) return { error: 'Cannot research that now' };
+    if (!canAfford(p.res, def.cost)) return { error: 'Not enough resources' };
+    pay(p.res, def.cost);
+    b.research = { tech, progress: 0 };
+    return { ok: true };
+  }
+
+  cmdCancelResearch(b) {
+    if (!b.research) return;
+    refund(this.players[b.owner].res, TECHS[b.research.tech].cost);
+    b.research = null;
+  }
+
+  // Buy or sell one lot of a resource for gold at a market the player owns.
+  cmdTrade(pid, b, res, action) {
+    const p = this.players[pid], m = this.market;
+    if (!b || b.dead || b.owner !== pid || !b.def.market || !b.complete) return { error: 'You need a finished Market' };
+    if (!Object.prototype.hasOwnProperty.call(MARKET.base, res)) return { error: 'The market does not trade that' };
+    if (action === 'buy') {
+      const price = Math.round(m[res]);
+      if (p.res.gold < price) return { error: 'Not enough gold' };
+      p.res.gold -= price;
+      p.res[res] += MARKET.lot;
+      m[res] = Math.min(MARKET.max, m[res] + MARKET.buyStep);
+    } else if (action === 'sell') {
+      if (p.res[res] < MARKET.lot) return { error: `You need ${MARKET.lot} ${res} to sell` };
+      p.res[res] -= MARKET.lot;
+      p.res.gold += this.sellPrice(res);
+      m[res] = Math.max(MARKET.min, m[res] - MARKET.sellStep);
+    } else return { error: 'Unknown trade' };
+    return { ok: true };
+  }
+  sellPrice(res) { return Math.round(this.market[res] * MARKET.sellRate); }
+
   cmdRally(b, x, y, target) {
     b.rally = { x, y, target: target || null };
   }
@@ -427,6 +484,11 @@ class Game {
   step(dt = TICK) {
     if (this.over) return;
     this.time += dt;
+    // Market prices slowly return to normal.
+    for (const r in this.market) {
+      const base = MARKET.base[r], d = MARKET.drift * dt;
+      this.market[r] = this.market[r] > base ? Math.max(base, this.market[r] - d) : Math.min(base, this.market[r] + d);
+    }
     this.updatePop();
     for (const ai of this.ais) if (ai) ai.update(dt);
     for (const e of this.entities) {
@@ -613,6 +675,8 @@ class Game {
       }
       for (const q of e.queue) if (q.progress === 0 && !killer) refund(p.res, this.unitDef(e.owner, q.type).cost);
       e.queue = [];
+      if (e.research && !killer) refund(p.res, TECHS[e.research.tech].cost);
+      e.research = null;
     }
     if (killer && killer.owner !== undefined && killer.owner !== e.owner) this.players[killer.owner].stats.killed++;
     this.events.push({ type: 'death', id: e.id, owner: e.owner });
@@ -684,11 +748,11 @@ class Game {
   // Nearest gatherable thing for a resource type.
   findGatherTarget(u, res, x = u.x, y = u.y, maxDist = 14 * TILE) {
     let best = null, bestD = maxDist;
-    for (const n of this.map.nodes) {
-      if (n.res !== res || n.amount <= 0) continue;
+    forNodesNear(this.map, x, y, maxDist, (n) => {
+      if (n.res !== res || n.amount <= 0) return;
       const d = Math.abs(n.x - x) + Math.abs(n.y - y);
       if (d < bestD) { bestD = d; best = n; }
-    }
+    });
     if (res === 'food') {
       for (const b of this.entities) {
         if (b.entity !== 'building' || !b.def.farm || b.owner !== u.owner || !this.validGatherTarget(u, b)) continue;
@@ -728,7 +792,7 @@ class Game {
     }
     const res = t.entity === 'node' ? t.res : 'food';
     if (u.carry.amount > 0 && u.carry.res !== res) { u.carry.amount = 0; }
-    if (u.carry.amount >= CARRY_CAP) {
+    if (u.carry.amount >= this.carryCap(u.owner)) {
       u.lastNode = t;
       this.releaseFarm(u);
       this.setOrder(u, { type: 'return', next: t });
@@ -773,9 +837,10 @@ class Game {
     n.amount = 0;
     n.dead = true;
     const i = n.ty * MAP_W + n.tx;
-    this.map.block[i] = B_FREE;
+    if (this.map.block[i] === B_NODE) this.map.block[i] = B_FREE; // fish leave water behind
     this.map.nodeAt[i] = null;
     this.map.nodes = this.map.nodes.filter((m) => m !== n);
+    unindexNode(this.map, n);
     this.depleted.push(n);
   }
 
@@ -854,7 +919,15 @@ class Game {
 
   // What a peasant does after finishing a building.
   afterBuild(u, b) {
-    const want = { farm: 'food', mill: 'food', lumbercamp: 'wood', miningcamp: b.owner % 2 ? 'stone' : 'gold' }[b.type];
+    let want = { farm: 'food', mill: 'food', lumbercamp: 'wood' }[b.type];
+    if (b.type === 'miningcamp') {
+      // Mine whatever lies closest to the new camp.
+      let bestD = Infinity;
+      forNodesNear(this.map, b.x, b.y, 10 * TILE, (n) => {
+        const d = dist(n.x, n.y, b.x, b.y);
+        if (MINERALS.includes(n.res) && d < bestD) { bestD = d; want = n.res; }
+      });
+    }
     if (b.type === 'farm' && this.validGatherTarget(u, b)) { this.setOrder(u, { type: 'gather', target: b }); return; }
     // Help with another nearby foundation first.
     const other = this.entities.find((e) => e.entity === 'building' && e.owner === u.owner && !e.complete && !e.dead && dist(e.x, e.y, u.x, u.y) < 8 * TILE);
@@ -869,6 +942,14 @@ class Game {
   // ---------- buildings ----------
   updateBuilding(b, dt) {
     if (!b.complete) return;
+    if (b.research) {
+      const r = b.research;
+      r.progress += dt / TECHS[r.tech].time;
+      if (r.progress >= 1) {
+        b.research = null;
+        this.finishTech(b.owner, r.tech);
+      }
+    }
     if (b.queue.length) {
       const q = b.queue[0];
       const p = this.players[b.owner];
@@ -904,6 +985,14 @@ class Game {
         }
       }
     }
+  }
+
+  finishTech(pid, tech) {
+    this.players[pid].techs[tech] = true;
+    // Speed techs change unit stats: rebuild this player's cached definitions.
+    for (const k of [...this.defCache.keys()]) if (k.startsWith(pid + ':')) this.defCache.delete(k);
+    for (const u of this.entities) if (u.entity === 'unit' && u.owner === pid) u.def = this.unitDef(pid, u.type);
+    this.events.push({ type: 'researched', owner: pid, tech });
   }
 
   spawnFrom(b, type) {

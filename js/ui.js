@@ -332,11 +332,29 @@ class UI {
     $('topbar').innerHTML = `
       <div class="empire" style="--pc:${p.color}"><span class="crest"></span>${p.empire.name}</div>
       ${this.game.battle ? `<div class="res">⚔️ <b>${this.game.battleName || 'Battle'}</b></div><div class="res" id="battle-count"></div>` :
-    `${RESOURCES.map((r) => `<div class="res" title="${r}">${RES_ICON[r]} <b id="res-${r}">0</b></div>`).join('')}
-      <div class="res" title="Population">👥 <b id="res-pop">0</b></div>`}
+    `${RESOURCES.map((r) => `<div class="res" id="restip-${r}" title="${r}">${RES_ICON[r]} <b id="res-${r}">0</b><small id="vil-${r}">0</small></div>`).join('')}
+      <div class="res" title="Population">👥 <b id="res-pop">0</b></div>
+      <button class="res idle-btn" id="idle-btn" title="Idle villagers (.)">💤 <b id="res-idle">0</b></button>`}
       <div class="clock" id="clock">00:00</div>
       <button id="menu-btn" title="Menu (P)">☰</button>`;
     $('menu-btn').onclick = () => this.onPause && this.onPause();
+    if ($('idle-btn')) $('idle-btn').onclick = () => this.nextIdle();
+  }
+
+  // How many villagers work each resource, and how many stand idle.
+  workforce() {
+    const out = { idle: 0 };
+    for (const r of RESOURCES) out[r] = 0;
+    for (const u of this.game.entities) {
+      if (u.owner !== this.player || u.entity !== 'unit' || !u.def.worker) continue;
+      const o = u.order;
+      if (!o) out.idle++;
+      else if (o.type === 'gather' || o.type === 'return') {
+        const r = o.type === 'gather' && o.target ? (o.target.res || 'food') : u.carry.res;
+        if (r) out[r]++;
+      }
+    }
+    return out;
   }
 
   updateTopbar() {
@@ -345,7 +363,14 @@ class UI {
       const count = (pid) => this.game.entities.filter((e) => e.owner === pid && !e.dead).length;
       $('battle-count').innerHTML = this.game.players.map((pl) => `<span style="color:${pl.color}">${count(pl.id)}</span>`).join(' vs ');
     } else {
-      for (const r of RESOURCES) $('res-' + r).textContent = Math.floor(p.res[r]);
+      const wf = this.workforce();
+      for (const r of RESOURCES) {
+        $('res-' + r).textContent = Math.floor(p.res[r]);
+        $('vil-' + r).textContent = wf[r];
+        $('restip-' + r).title = `${r[0].toUpperCase() + r.slice(1)}: ${wf[r]} villager${wf[r] === 1 ? '' : 's'} gathering`;
+      }
+      $('res-idle').textContent = wf.idle;
+      $('idle-btn').classList.toggle('alert', wf.idle > 0);
       const popEl = $('res-pop');
       popEl.textContent = `${p.pop}/${p.popCap}`;
       popEl.classList.toggle('capped', p.pop >= p.popCap);
@@ -362,7 +387,8 @@ class UI {
     const units = mine.filter((e) => e.entity === 'unit');
     if (units.length) {
       if (units.some((u) => u.def.worker)) {
-        for (const type of BUILD_MENU) {
+        const page = this.buildPage || 'economy';
+        for (const type of BUILD_MENU[page]) {
           const def = BUILDINGS[type];
           const cost = g.buildingCost(this.player, type);
           const locked = !g.buildingUnlocked(this.player, type);
@@ -371,6 +397,11 @@ class UI {
             disabled: locked, poor: !canAfford(this.me.res, cost), action: () => this.startPlacing(type),
           });
         }
+        const other = page === 'economy' ? 'military' : 'economy';
+        out[9] = {
+          icon: other === 'military' ? '🛡️' : '🌾', name: other === 'military' ? 'Military buildings' : 'Economic buildings',
+          desc: 'Show the other page of buildings.', action: () => { this.buildPage = other; this.updatePanel(); },
+        };
       } else {
         out.push({ icon: '⚔️', name: 'Attack-move', desc: 'Move and fight anything on the way.', action: () => { this.mode = 'attackMove'; this.placing = null; } });
       }
@@ -391,6 +422,34 @@ class UI {
         },
       });
     }
+    for (const tech of g.researchable(b)) {
+      const def = TECHS[tech];
+      out.push({
+        icon: def.icon, name: def.name, cost: def.cost, desc: `${def.desc} Research takes ${def.time} seconds.`,
+        disabled: !!b.research, poor: !canAfford(this.me.res, def.cost), action: () => {
+          const r = this.cmd.research(b, tech);
+          if (r && r.error) this.message(r.error + '.', 'warn');
+        },
+      });
+    }
+    if (b.def.market) {
+      const trade = (res, action) => {
+        const r = this.cmd.trade(b, res, action);
+        if (r && r.error) this.message(r.error + '.', 'warn');
+      };
+      const goods = Object.keys(MARKET.base);
+      goods.forEach((res, i) => {
+        const buy = Math.round(g.market[res]);
+        out[i] = {
+          icon: RES_ICON[res], label: 'Buy', name: `Buy ${MARKET.lot} ${res} for ${buy} gold`, cost: { gold: buy },
+          desc: 'Each purchase raises the price for everyone.', poor: this.me.res.gold < buy, action: () => trade(res, 'buy'),
+        };
+        out[4 + i] = {
+          icon: RES_ICON[res], label: 'Sell', name: `Sell ${MARKET.lot} ${res} for ${g.sellPrice(res)} gold`, cost: { [res]: MARKET.lot },
+          desc: 'Each sale lowers the price for everyone.', poor: this.me.res[res] < MARKET.lot, action: () => trade(res, 'sell'),
+        };
+      });
+    }
     return out;
   }
 
@@ -408,7 +467,7 @@ class UI {
         const btn = document.createElement('button');
         btn.className = 'cmd';
         if (c) {
-          btn.innerHTML = `<span class="icon">${c.icon}</span><span class="key">${SLOT_KEYS[i]}</span>`;
+          btn.innerHTML = `<span class="icon">${c.icon}</span><span class="key">${SLOT_KEYS[i]}</span>${c.label ? `<span class="lbl">${c.label}</span>` : ''}`;
           btn.classList.toggle('poor', !!c.poor);
           btn.disabled = !!c.disabled;
           btn.onclick = () => c.action();
@@ -451,8 +510,7 @@ class UI {
     }
     const e = sel[0];
     if (e.entity === 'node') {
-      const names = { tree: 'Tree', berries: 'Berry Bush', stone: 'Stone Deposit', gold: 'Gold Mine' };
-      info.innerHTML = `<div class="title">${names[e.kind]}</div><div>${RES_ICON[e.res]} ${Math.ceil(e.amount)} ${e.res} remaining</div>`;
+      info.innerHTML = `<div class="title">${NODE_NAME[e.kind]}</div><div>${RES_ICON[e.res]} ${Math.ceil(e.amount)} ${e.res} remaining</div>`;
       return;
     }
     const owner = g.players[e.owner];
@@ -476,6 +534,13 @@ class UI {
           html += `<div class="queue">${e.queue.map((q, i) => `<button class="q" data-i="${i}" title="Click to cancel">${UNITS[q.type].icon}${i === 0 ? `<i style="width:${Math.floor(q.progress * 100)}%"></i>` : ''}</button>`).join('')}</div>`;
           if (e.blocked) html += `<div class="warn">Need more houses!</div>`;
         } else if (e.def.trains) html += `<div class="status">Right-click to set a rally point.</div>`;
+        if (e.research) {
+          const t = TECHS[e.research.tech];
+          html += `<div class="queue"><button class="rq" title="Click to cancel">${t.icon}<i style="width:${Math.floor(e.research.progress * 100)}%"></i></button> Researching ${t.name}</div>`;
+        }
+        const done = Object.keys(TECHS).filter((t) => TECHS[t].at === e.type && this.me.techs[t]);
+        if (done.length) html += `<div class="status">Researched: ${done.map((t) => TECHS[t].name).join(', ')}</div>`;
+        if (e.def.market) html += `<div class="status">Market prices (gold per ${MARKET.lot}): ${Object.keys(MARKET.base).map((r) => `${RES_ICON[r]} ${Math.round(g.market[r])}`).join(' ')}</div>`;
         if (e.def.pop) html += `<div class="status">Supports ${e.def.pop} population.</div>`;
         if (e.def.dropoff) html += `<div class="status">Accepts ${e.def.dropoff.map((r) => RES_ICON[r]).join(' ')}</div>`;
         if (e.def.farm) html += `<div class="status">${e.worker ? 'Being farmed' : 'Needs a farmer'}</div>`;
@@ -484,6 +549,7 @@ class UI {
     }
     info.innerHTML = html;
     info.querySelectorAll('.q').forEach((b) => { b.onclick = () => this.cmd.cancel(e, +b.dataset.i); });
+    info.querySelectorAll('.rq').forEach((b) => { b.onclick = () => this.cmd.cancelResearch(e); });
   }
 
   drawMinimap() {

@@ -123,8 +123,32 @@ class Renderer {
       c.fillStyle = '#c0233a';
       const r = mulberry32(n.tx * 31 + n.ty);
       for (let k = 0; k < 9; k++) { c.beginPath(); c.arc(px + 8 + r() * 16, py + 9 + r() * 16, 2, 0, Math.PI * 2); c.fill(); }
+    } else if (n.kind === 'deer') {
+      const r = mulberry32(n.tx * 13 + n.ty * 7), f = r() < 0.5 ? -1 : 1;
+      c.translate(px + 16, py + 20); c.scale(f, 1);
+      c.fillStyle = 'rgba(0,0,0,0.25)';
+      c.beginPath(); c.ellipse(0, 6, 10, 3, 0, 0, Math.PI * 2); c.fill();
+      c.fillStyle = '#9a6a3a';
+      c.fillRect(-7, -1, 2, 7); c.fillRect(5, -1, 2, 7); c.fillRect(-4, 0, 2, 6); c.fillRect(2, 0, 2, 6);
+      c.beginPath(); c.ellipse(0, -2, 9, 4.5, 0, 0, Math.PI * 2); c.fill();
+      c.fillStyle = '#e8d6b8'; c.beginPath(); c.arc(-9, -3, 1.6, 0, Math.PI * 2); c.fill();
+      c.fillStyle = '#8a5c30';
+      c.beginPath(); c.moveTo(6, -4); c.lineTo(9, -11); c.lineTo(12, -10); c.lineTo(9, -3); c.fill();
+      c.beginPath(); c.ellipse(11, -11, 3.5, 2.5, 0.3, 0, Math.PI * 2); c.fill();
+      c.strokeStyle = '#d9c7a0'; c.lineWidth = 1;
+      c.beginPath(); c.moveTo(10, -13); c.lineTo(8, -18); c.moveTo(9, -16); c.lineTo(6, -17); c.moveTo(12, -13); c.lineTo(13, -18); c.stroke();
+    } else if (n.kind === 'fish') {
+      const r = mulberry32(n.tx * 19 + n.ty * 5);
+      c.strokeStyle = 'rgba(255,255,255,0.35)'; c.lineWidth = 1;
+      c.beginPath(); c.ellipse(px + 16, py + 16, 11, 6, 0, 0, Math.PI * 2); c.stroke();
+      for (let k = 0; k < 3; k++) {
+        const fx = px + 8 + r() * 16, fy = py + 10 + r() * 12, d = r() < 0.5 ? -1 : 1;
+        c.fillStyle = 'rgba(200,220,235,0.85)';
+        c.beginPath(); c.ellipse(fx, fy, 3.5, 1.6, 0, 0, Math.PI * 2); c.fill();
+        c.beginPath(); c.moveTo(fx - 3 * d, fy); c.lineTo(fx - 6 * d, fy - 2); c.lineTo(fx - 6 * d, fy + 2); c.fill();
+      }
     } else {
-      const base = n.kind === 'gold' ? '#8a7f6a' : '#8d9298';
+      const base = n.kind === 'gold' ? '#8a7f6a' : n.kind === 'iron' ? '#5e5753' : '#8d9298';
       const r = mulberry32(n.tx * 17 + n.ty * 3);
       for (let k = 0; k < 3; k++) {
         const cx = px + 8 + r() * 16, cy = py + 10 + r() * 14, rad = 6 + r() * 5;
@@ -138,6 +162,9 @@ class Renderer {
         c.fillRect(cx - rad * 0.3, cy - rad * 0.6, rad * 0.5, 2);
         if (n.kind === 'gold') {
           c.fillStyle = '#ffd34d';
+          for (let s = 0; s < 3; s++) c.fillRect(cx - rad * 0.6 + r() * rad, cy - rad * 0.5 + r() * rad * 0.8, 3, 2);
+        } else if (n.kind === 'iron') {
+          c.fillStyle = '#a5532e';
           for (let s = 0; s < 3; s++) c.fillRect(cx - rad * 0.6 + r() * rad, cy - rad * 0.5 + r() * rad * 0.8, 3, 2);
         }
       }
@@ -154,6 +181,12 @@ class Renderer {
       if (n.kind === 'tree') {
         this.tctx.fillStyle = '#6b4a2b';
         this.tctx.beginPath(); this.tctx.ellipse(n.tx * TILE + 16, n.ty * TILE + 20, 4, 3, 0, 0, Math.PI * 2); this.tctx.fill();
+      }
+      if (n.kind === 'deer') {
+        // A few bones are left where the deer was.
+        this.tctx.fillStyle = '#e8e0cc';
+        this.tctx.fillRect(n.tx * TILE + 11, n.ty * TILE + 18, 10, 2);
+        this.tctx.fillRect(n.tx * TILE + 14, n.ty * TILE + 15, 2, 8);
       }
       if (this.miniBase) this.setMiniPixel(n.tx, n.ty);
     }
@@ -425,6 +458,24 @@ class Renderer {
         c.fillStyle = '#222'; c.beginPath(); c.arc(x + 13, y + h - 5, 3, 0, Math.PI * 2); c.arc(x + 27, y + h - 5, 3, 0, Math.PI * 2); c.fill();
         banner(x + w - 6, y + 14);
         break;
+      case 'market': {
+        shadow();
+        // Three stalls with striped awnings around a little square.
+        c.fillStyle = '#b9a47c'; c.fillRect(x + 4, y + 8, w - 8, h - 12);
+        const stall = (sx, sy, sw, awn) => {
+          walls(sx, sy + 10, sw, 18, wood);
+          for (let k = 0; k < sw; k += 6) { c.fillStyle = (k / 6) % 2 ? '#f3ead2' : awn; c.fillRect(sx - 2 + k, sy, 6, 10); }
+          c.fillStyle = '#7a5230'; c.fillRect(sx + 3, sy + 20, sw - 6, 4);
+        };
+        stall(x + 8, y + 6, 30, col);
+        stall(x + w - 40, y + 6, 30, '#c0392b');
+        stall(x + w / 2 - 16, y + h - 38, 32, '#d4a017');
+        c.fillStyle = '#ffd34d'; c.beginPath(); c.arc(x + 20, y + 30, 2.5, 0, Math.PI * 2); c.fill();
+        c.fillStyle = '#8a5a2b'; c.fillRect(x + w - 30, y + 28, 6, 4);
+        c.fillStyle = '#6f7d8c'; c.fillRect(x + w - 22, y + 28, 6, 4);
+        banner(x + w / 2, y + 22, 16);
+        break;
+      }
       case 'barracks':
       case 'archeryrange':
       case 'stable': {
@@ -634,9 +685,9 @@ class Renderer {
         }
         c.restore();
         if (u.carry.amount > 0) {
-          const cc = { food: '#d84a3a', wood: '#8a5a2b', stone: '#a0a4a8', gold: '#f1c40f' }[carry];
+          const cc = { food: '#d84a3a', wood: '#8a5a2b', stone: '#a0a4a8', gold: '#f1c40f', iron: '#6f7d8c' }[carry];
           c.fillStyle = cc;
-          c.beginPath(); c.arc(-5, -8, 3 + (u.carry.amount / CARRY_CAP) * 1.5, 0, Math.PI * 2); c.fill();
+          c.beginPath(); c.arc(-5, -8, 3 + Math.min(1, u.carry.amount / this.game.carryCap(u.owner)) * 1.5, 0, Math.PI * 2); c.fill();
         }
         break;
       }
@@ -693,8 +744,9 @@ class Renderer {
     const g = this.game, i = ty * MAP_W + tx, d = this.miniBase.data;
     const n = g.map.nodeAt[i];
     let rgb;
-    if (g.map.terrain[i] === T_WATER) rgb = [40, 90, 140];
-    else if (n) rgb = { tree: [28, 70, 30], berries: [170, 60, 70], stone: [170, 170, 170], gold: [235, 200, 60] }[n.kind];
+    if (n) rgb = { tree: [28, 70, 30], berries: [170, 60, 70], deer: [160, 110, 60], fish: [120, 180, 220], stone: [170, 170, 170],
+      gold: [235, 200, 60], iron: [150, 80, 60] }[n.kind];
+    else if (g.map.terrain[i] === T_WATER) rgb = [40, 90, 140];
     else if (g.map.terrain[i] === T_DIRT) rgb = [110, 96, 64];
     else rgb = [70, 110, 50];
     d.set([rgb[0], rgb[1], rgb[2], 255], i * 4);

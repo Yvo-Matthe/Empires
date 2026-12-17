@@ -53,7 +53,7 @@ function tryGenerateMap(seed) {
   const N = MAP_W * MAP_H;
   const terrain = new Uint8Array(N);
   const block = new Uint8Array(N);
-  const nodeKind = new Array(N).fill(null); // 'tree' | 'berries' | 'stone' | 'gold'
+  const nodeKind = new Array(N).fill(null); // a key of NODE_RES
 
   const forestA = makeNoise(rng, 9), forestB = makeNoise(rng, 4);
   const lake = makeNoise(rng, 13);
@@ -79,6 +79,14 @@ function tryGenerateMap(seed) {
     }
   }
 
+  // Fish shoals in the shallows next to the shore.
+  const isLand = (x, y) => x >= 0 && y >= 0 && x < MAP_W && y < MAP_H && terrain[y * MAP_W + x] !== T_WATER;
+  for (let y = MAP_H / 2; y < MAP_H; y++) for (let x = 0; x < MAP_W / 2; x++) {
+    if (terrain[y * MAP_W + x] !== T_WATER) continue;
+    if (!(isLand(x + 1, y) || isLand(x - 1, y) || isLand(x, y + 1) || isLand(x, y - 1)) || rng() > 0.09) continue;
+    for (const [rx, ry] of rotations(x, y)) nodeKind[ry * MAP_W + rx] = 'fish';
+  }
+
   // Starting resources around each base (defined for player 0, rotated for the others).
   const place = (x, y, kind) => {
     for (const [px, py] of rotations(x, y)) {
@@ -98,6 +106,9 @@ function tryGenerateMap(seed) {
   cluster(s.x + 7, s.y - 5, 'berries', 6);
   cluster(s.x - 6, s.y - 8, 'gold', 5);
   cluster(s.x + 9, s.y + 5, 'stone', 4);
+  cluster(s.x + 3, s.y + 9, 'iron', 4);
+  // Two small deer herds to hunt early on.
+  for (const [x, y] of [[-9, 8], [-8, 9], [-7, 7], [15, -2], [16, 0], [14, 1]]) place(s.x + x, s.y + y, 'deer');
   // A guaranteed woodline near the base.
   for (let dy = -3; dy <= 3; dy++) for (let dx = 0; dx < 3; dx++) place(s.x + 12 + dx, s.y - 12 + dy + dx, 'tree');
   for (let dx = -4; dx <= 4; dx++) for (let dy = 0; dy < 2; dy++) place(s.x + dx, s.y - 13 - dy, 'tree');
@@ -106,12 +117,15 @@ function tryGenerateMap(seed) {
   cluster(26, 44, 'stone', 5);
   cluster(52, 72, 'gold', 4);
   cluster(44, 48, 'berries', 5);
+  cluster(31, 68, 'iron', 5);
+  cluster(18, 54, 'iron', 4);
+  for (const [x, y] of [[40, 64], [41, 65], [39, 66], [30, 52], [31, 51], [29, 53]]) place(x, y, 'deer');
 
   // Clear immediate surroundings of the Town Centers.
   for (const p of START_POS) {
     for (let y = p.y - 4; y <= p.y + 4; y++) for (let x = p.x - 4; x <= p.x + 4; x++) {
       const i = y * MAP_W + x;
-      if (nodeKind[i] !== 'gold' && nodeKind[i] !== 'stone' && nodeKind[i] !== 'berries') nodeKind[i] = null;
+      if (nodeKind[i] === 'tree') nodeKind[i] = null;
       terrain[i] = T_GRASS;
     }
   }
@@ -120,9 +134,10 @@ function tryGenerateMap(seed) {
   const nodeAt = new Array(N).fill(null);
   let nid = 1;
   for (let i = 0; i < N; i++) {
-    if (terrain[i] === T_WATER) { block[i] = B_WATER; continue; }
+    const water = terrain[i] === T_WATER;
+    if (water) block[i] = B_WATER;
     const kind = nodeKind[i];
-    if (!kind) continue;
+    if (!kind || water !== (kind === 'fish')) continue;
     const x = i % MAP_W, y = Math.floor(i / MAP_W);
     const node = {
       id: -nid++, entity: 'node', kind, res: NODE_RES[kind], amount: NODE_AMOUNT[kind],
@@ -130,9 +145,32 @@ function tryGenerateMap(seed) {
     };
     nodes.push(node);
     nodeAt[i] = node;
-    block[i] = B_NODE;
+    if (!water) block[i] = B_NODE;
   }
-  return { w: MAP_W, h: MAP_H, terrain, block, nodes, nodeAt, seed, version: 0 };
+  const map = { w: MAP_W, h: MAP_H, terrain, block, nodes, nodeAt, seed, version: 0 };
+  indexNodes(map);
+  return map;
+}
+
+// Resource nodes are bucketed in square cells so finding the nearest one stays cheap
+// however big the map gets.
+const NODE_CELL = 8;
+function indexNodes(map) {
+  map.cellCols = Math.ceil(map.w / NODE_CELL);
+  map.cells = Array.from({ length: map.cellCols * Math.ceil(map.h / NODE_CELL) }, () => []);
+  for (const n of map.nodes) map.cells[Math.floor(n.ty / NODE_CELL) * map.cellCols + Math.floor(n.tx / NODE_CELL)].push(n);
+}
+function unindexNode(map, n) {
+  const cell = map.cells[Math.floor(n.ty / NODE_CELL) * map.cellCols + Math.floor(n.tx / NODE_CELL)];
+  const k = cell.indexOf(n);
+  if (k >= 0) cell.splice(k, 1);
+}
+// Calls fn for every node whose tile lies within r pixels (square) of (x, y).
+function forNodesNear(map, x, y, r, fn) {
+  const c0 = Math.max(0, Math.floor((x - r) / TILE / NODE_CELL)), c1 = Math.min(map.cellCols - 1, Math.floor((x + r) / TILE / NODE_CELL));
+  const rows = map.cells.length / map.cellCols;
+  const r0 = Math.max(0, Math.floor((y - r) / TILE / NODE_CELL)), r1 = Math.min(rows - 1, Math.floor((y + r) / TILE / NODE_CELL));
+  for (let cy = r0; cy <= r1; cy++) for (let cx = c0; cx <= c1; cx++) for (const n of map.cells[cy * map.cellCols + cx]) fn(n);
 }
 
 function mapConnected(map) {

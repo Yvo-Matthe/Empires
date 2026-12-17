@@ -52,6 +52,8 @@ class AIController {
     this.ensureBuilders();
     this.planBuildings();
     this.assignIdle();
+    this.research();
+    this.trade();
     this.trainArmy();
     this.useArmy();
   }
@@ -136,7 +138,9 @@ class AIController {
     if (this.needFarm()) want.push('farm');
     if (n >= 13 && !this.count('archeryrange')) want.push('archeryrange');
     if (n >= 16 && !this.count('stable')) want.push('stable');
-    if (t > 540 && this.count('miningcamp') < 2) want.push('miningcamp');
+    if (n >= 12 && this.count('miningcamp') < 2) want.push('miningcamp');
+    if (t > 540 && this.count('miningcamp') < 3) want.push('miningcamp');
+    if (t > 660 && !this.count('market')) want.push('market');
     if (t > 600 && this.count('tower') < 2) want.push('tower');
     if (t > 780 && !this.count('castle')) want.push('castle');
     if (t > 720 && this.count('barracks') < 2 && p.res.wood > 350) want.push('barracks');
@@ -181,7 +185,7 @@ class AIController {
     const g = this.g, { home } = this.ctx;
     const size = BUILDINGS[type].size;
     let anchor = home, minR = 3, maxR = 14;
-    const near = { lumbercamp: 'wood', mill: 'food', miningcamp: this.count('miningcamp') ? 'stone' : 'gold' }[type];
+    const near = { lumbercamp: 'wood', mill: 'food', miningcamp: ['gold', 'iron', 'stone'][this.count('miningcamp') % 3] }[type];
     if (near) {
       const n = this.nearest(near, home, 24);
       if (!n) return null;
@@ -223,10 +227,10 @@ class AIController {
   assignIdle() {
     const g = this.g, { peasants, home } = this.ctx;
     const t = g.time;
-    const ratio = t < 300 ? { food: 0.5, wood: 0.4, gold: 0.1, stone: 0 }
-      : t < 700 ? { food: 0.4, wood: 0.32, gold: 0.2, stone: 0.08 }
-        : { food: 0.38, wood: 0.27, gold: 0.22, stone: 0.13 };
-    const have = { food: 0, wood: 0, gold: 0, stone: 0 };
+    const ratio = t < 300 ? { food: 0.5, wood: 0.4, gold: 0.1, stone: 0, iron: 0 }
+      : t < 700 ? { food: 0.38, wood: 0.3, gold: 0.16, stone: 0.06, iron: 0.1 }
+        : { food: 0.36, wood: 0.25, gold: 0.17, stone: 0.1, iron: 0.12 };
+    const have = { food: 0, wood: 0, gold: 0, stone: 0, iron: 0 };
     const idle = [];
     for (const u of peasants) {
       const o = u.order;
@@ -247,10 +251,36 @@ class AIController {
     }
   }
 
+  // Research economic techs once the basics are covered.
+  research() {
+    const g = this.g, { p, blds, peasants } = this.ctx;
+    if (peasants.length < 10) return;
+    for (const b of blds) {
+      if (!b.complete || b.research) continue;
+      for (const tech of g.researchable(b)) {
+        const cost = TECHS[tech].cost;
+        if (RESOURCES.every((r) => p.res[r] - (cost[r] || 0) >= (r === 'food' || r === 'wood' ? 120 : 0))) { g.cmdResearch(b, tech); return; }
+      }
+    }
+  }
+
+  // Sell what piles up, buy what is badly short.
+  trade() {
+    const g = this.g, { p, blds } = this.ctx;
+    const market = blds.find((b) => b.def.market && b.complete);
+    if (!market) return;
+    for (const r of Object.keys(MARKET.base)) {
+      if (p.res[r] > 1000) { g.cmdTrade(this.pid, market, r, 'sell'); return; }
+    }
+    for (const r of Object.keys(MARKET.base)) {
+      if (p.res[r] < 60 && p.res.gold > 400 + g.market[r]) { g.cmdTrade(this.pid, market, r, 'buy'); return; }
+    }
+  }
+
   trainArmy() {
     const g = this.g, { p, blds, army } = this.ctx;
     // Keep a reserve for houses and new peasants.
-    const reserve = { food: 60, wood: 40, stone: 0, gold: 0 };
+    const reserve = { food: 60, wood: 40, stone: 0, gold: 0, iron: 0 };
     const foes = g.entities.filter((e) => e.entity === 'unit' && g.isEnemy(this.pid, e.owner));
     const enemyCav = foes.filter((e) => e.def.tags.includes('cavalry')).length;
     const enemyArch = foes.filter((e) => e.def.tags.includes('ranged')).length;

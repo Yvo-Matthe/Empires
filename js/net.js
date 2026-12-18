@@ -6,9 +6,15 @@
 const SNAPSHOT_MS = 100;
 
 // ---------- server side ----------
+// Snapshots only carry what changed since the last one (a realm has hundreds of quiet
+// buildings and garrisons), with a full snapshot every FULL_EVERY to heal any gap.
+const FULL_EVERY = 30;
 function makeSnapshot(game) {
   const r2 = (v) => Math.round(v * 100) / 100;
-  const e = game.entities.map((en) => {
+  const cache = game.snapCache || (game.snapCache = new Map());
+  game.snapCount = (game.snapCount || 0) + 1;
+  const full = game.snapCount % FULL_EVERY === 1;
+  const all = game.entities.map((en) => {
     const lh = game.time - en.lastHit < 3 ? r2(en.lastHit) : 0;
     if (en.entity === 'unit') {
       const o = en.order, t = o && o.target;
@@ -25,10 +31,20 @@ function makeSnapshot(game) {
       ry: en.rally ? [Math.round(en.rally.x), Math.round(en.rally.y)] : 0, b: en.blocked ? 1 : 0, wk: en.worker ? 1 : 0,
       rs: en.research ? [en.research.tech, r2(en.research.progress)] : 0,
       bq: en.breed.map((q) => [q.type, r2(q.progress)]),
+      sg: en.siege ? r2(en.siege) : 0,
     };
   });
+  const e = [], alive = new Set();
+  for (const d of all) {
+    alive.add(d.i);
+    const sig = JSON.stringify(d);
+    if (full || cache.get(d.i) !== sig) e.push(d);
+    cache.set(d.i, sig);
+  }
+  const gone = [];
+  for (const id of cache.keys()) if (!alive.has(id)) { gone.push(id); cache.delete(id); }
   const snap = {
-    t: 'snap', time: r2(game.time), e,
+    t: 'snap', time: r2(game.time), e, full, gone,
     dep: game.depleted.map((n) => n.id),
     nd: [...game.dirtyNodes].filter((n) => !n.dead).map((n) => [n.id, Math.ceil(n.amount)]),
     pr: game.projectiles.map((p) => [Math.round(p.x), Math.round(p.y), p.target.id]),
@@ -37,7 +53,7 @@ function makeSnapshot(game) {
       tk: Object.keys(p.techs),
     })),
     mk: Object.fromEntries(Object.entries(game.market).map(([k, v]) => [k, r2(v)])),
-    ev: game.events.filter((ev) => ev.type === 'alert' || ev.type === 'built' || ev.type === 'defeated' || ev.type === 'researched')
+    ev: game.events.filter((ev) => ev.type === 'alert' || ev.type === 'built' || ev.type === 'defeated' || ev.type === 'researched' || ev.type === 'captured' || ev.type === 'council' || ev.type === 'siege')
       .map((ev) => ({ ...ev, x: ev.x && Math.round(ev.x), y: ev.y && Math.round(ev.y) })),
     over: game.over,
   };
@@ -62,6 +78,7 @@ function applySnapshot(game, s) {
     }
     en.hp = d.h;
     en.lastHit = d.lh || -99;
+    en.owner = d.o; // towns change hands
     if (d.k === 0) {
       en.fx = en.x; en.fy = en.y; en.nx = d.x; en.ny = d.y; en.t0 = now;
       if (Math.abs(en.nx - en.x) + Math.abs(en.ny - en.y) > 96) { en.x = en.fx = en.nx; en.y = en.fy = en.ny; }
@@ -81,9 +98,11 @@ function applySnapshot(game, s) {
       en.worker = d.wk ? 1 : null;
       en.research = d.rs ? { tech: d.rs[0], progress: d.rs[1] } : null;
       en.breed = (d.bq || []).map(([type, progress]) => ({ type, progress }));
+      en.siege = d.sg || 0;
     }
   }
-  for (const en of game.entities) if (!seen.has(en.id)) game.kill(en, null);
+  if (s.full === false) for (const id of s.gone || []) { const en = game.byId.get(id); if (en) game.kill(en, null); }
+  else for (const en of game.entities) if (!seen.has(en.id)) game.kill(en, null);
   game.removeDead();
   game.events.length = 0;
 

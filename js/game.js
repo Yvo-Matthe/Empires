@@ -2,14 +2,18 @@
 // The simulation. No DOM access here, so it also runs headless (see tests/).
 
 const INTERACT = 18; // px, edge distance at which peasants gather/build/drop off
+const GRID_CELL = 8; // tiles per side of an entity bucket
 
 class Game {
-  constructor({ seed = 1, empires = ['aldermark', 'valmont'], difficulty = 'normal', ai = [false, true], teams, viewer, battle } = {}) {
+  constructor({ seed = 1, empires = ['aldermark', 'valmont'], difficulty = 'normal', ai = [false, true], teams, viewer, battle, realm } = {}) {
     if (empires.length < 2 || empires.length > MAX_PLAYERS) throw new Error(`A game needs 2-${MAX_PLAYERS} players`);
     // Players on the same team are allies; by default everyone fights alone.
     teams = teams || empires.map((_, i) => i + 1);
     this.seed = seed;
-    this.map = generateMap(seed);
+    // Realm mode (realm.js): one big seamless map with provinces, free towns and a yearly
+    // World Council. realm = { size (tiles), yearLen (seconds) }.
+    this.realm = realm ? { size: realm.size || 384, yearLen: realm.yearLen || 3600 } : null;
+    this.map = this.realm ? generateRealm(seed, { size: this.realm.size, players: empires.length }) : generateMap(seed);
     // Battle mode (from the world map): armies only, no economy. battle = { armies: [{ units: {type: n}, leader }] }
     this.battle = battle || null;
     this.time = 0;
@@ -21,15 +25,16 @@ class Game {
     this.depleted = [];
     this.over = null; // { winner }
     this.difficulty = DIFFICULTY[difficulty];
-    this.occupied = new Int32Array(MAP_W * MAP_H); // building id per tile (incl. walkable farms)
-    this.visible = new Uint8Array(MAP_W * MAP_H);
-    this.explored = new Uint8Array(MAP_W * MAP_H);
+    this.occupied = new Int32Array(this.map.w * this.map.h); // building id per tile (incl. walkable farms)
+    this.visible = new Uint8Array(this.map.w * this.map.h);
+    this.explored = new Uint8Array(this.map.w * this.map.h);
     this.visionT = 0;
     this.lastAlert = {};
     this.dirtyNodes = new Set(); // nodes whose amount changed (for network sync)
     // Whose eyes the fog of war uses: the first human by default, -1 for no fog.
     this.viewer = viewer !== undefined ? viewer : ai.indexOf(false);
     this.defCache = new Map();
+    this.pathCache = new Map(); // recent long paths, shared by nearby units
     this.market = { ...MARKET.base }; // gold per lot, shared by everyone
 
     const usedColors = [];
@@ -41,19 +46,33 @@ class Game {
       pop: 0, popCap: 0, defeated: false, ai: ai[id],
       stats: { trained: 0, killed: 0, lost: 0, gathered: 0, built: 0 },
     }));
+    // The Free Lords hold every town nobody has taken yet. They only defend themselves.
+    if (this.realm) {
+      this.neutral = this.players.length;
+      this.players.push({
+        id: this.neutral, empireKey: 'rebels', empire: EMPIRES.rebels, trim: EMPIRES.rebels.trim, team: -1, color: EMPIRES.rebels.color,
+        res: Object.fromEntries(STOCK.map((r) => [r, 0])), techs: {}, pop: 0, popCap: 0, defeated: false, ai: false, neutral: true,
+        name: EMPIRES.rebels.name, stats: { trained: 0, killed: 0, lost: 0, gathered: 0, built: 0 },
+      });
+    }
+    this.cellCols = Math.ceil(this.map.w / GRID_CELL);
+    this.grid = Array.from({ length: this.cellCols * Math.ceil(this.map.h / GRID_CELL) }, () => []);
 
     if (battle) this.setupBattle(battle);
     else for (const p of this.players) {
-      const s = START_POS[p.id];
+      if (p.neutral) continue;
+      const s = this.map.starts[p.id];
       const tc = this.addBuilding(p.id, 'towncenter', s.x - 2, s.y - 2, true);
       // Two men and two women to work the land, and the leader: the player in the game.
       for (let i = 0; i < 4; i++) {
         const a = (i / 4) * Math.PI * 2 + (p.id ? Math.PI : 0);
         this.addUnit(p.id, 'peasant', tc.x + Math.cos(a) * 3 * TILE, tc.y + Math.sin(a) * 3 * TILE);
       }
-      const toCenter = Math.atan2(MAP_H * TILE / 2 - tc.y, MAP_W * TILE / 2 - tc.x);
+      const toCenter = Math.atan2(this.map.h * TILE / 2 - tc.y, this.map.w * TILE / 2 - tc.x);
       p.leaderId = this.addUnit(p.id, 'leader', tc.x + Math.cos(toCenter) * 4 * TILE, tc.y + Math.sin(toCenter) * 4 * TILE).id;
+      if (this.realm) this.addGroup(p.id, ROYAL_GUARD_REALM, tc.x + Math.cos(toCenter) * 6 * TILE, tc.y + Math.sin(toCenter) * 6 * TILE);
     }
+    if (this.realm) this.setupRealm();
     this.ais = this.players.map((p) => (p.ai ? new AIController(this, p.id) : null));
     this.updatePop();
     this.computeVision();
@@ -61,7 +80,7 @@ class Game {
 
   // Armies face each other across the middle of the map.
   setupBattle(battle) {
-    const c = MAP_W / 2;
+    const c = this.map.w / 2;
     const spots = [[c - 14, c + 14], [c + 13, c - 13]];
     for (const p of this.players) {
       p.res = Object.fromEntries(STOCK.map((r) => [r, 0]));
@@ -84,14 +103,149 @@ class Game {
         p.leaderId = this.addUnit(p.id, 'leader', (sx + 0.5) * TILE + Math.cos(back) * rows * 26, (sy + 0.5) * TILE + Math.sin(back) * rows * 26).id;
       }
     }
-    for (const e of this.entities) e.facing = e.x < MAP_W * TILE / 2 ? 1 : -1;
+    for (const e of this.entities) e.facing = e.x < this.map.w * TILE / 2 ? 1 : -1;
+  }
+
+  // ---------- realm ----------
+  setupRealm() {
+    const map = this.map;
+    this.siteTC = map.sites.map(() => 0);
+    this.taxT = REALM_TAX_PERIOD;
+    this.councils = [];
+    for (const s of map.sites) {
+      let tc;
+      if (s.capital >= 0) tc = this.entities.find((e) => e.type === 'towncenter' && e.owner === s.capital);
+      else {
+        const pid = this.neutral;
+        tc = this.addBuilding(pid, 'towncenter', s.x - 2, s.y - 2, true);
+        // A few houses and watch towers make a town; the garrison stands in the square.
+        const spots = [[-6, -1], [4, -1], [-1, -6], [-1, 4]];
+        for (let k = 0; k < FREE_TOWERS[s.tier]; k++) {
+          const [dx, dy] = spots[k];
+          if (this.canPlace(pid, 'tower', s.x + dx, s.y + dy)) this.addBuilding(pid, 'tower', s.x + dx, s.y + dy, true);
+        }
+        for (const [dx, dy] of [[4, 4], [-6, 4]]) if (this.canPlace(pid, 'house', s.x + dx, s.y + dy)) this.addBuilding(pid, 'house', s.x + dx, s.y + dy, true);
+        this.addGroup(pid, FREE_GARRISON[s.tier], tc.x, tc.y + 3.5 * TILE);
+      }
+      tc.site = s.id;
+      this.siteTC[s.id] = tc.id;
+    }
+  }
+
+  // Place a block of troops around a point.
+  addGroup(pid, units, x, y) {
+    const types = Object.entries(units).flatMap(([t, n]) => Array(n).fill(t));
+    const cols = Math.max(3, Math.ceil(Math.sqrt(types.length)));
+    types.forEach((t, i) => {
+      const px = x + (i % cols - (cols - 1) / 2) * 22, py = y + Math.floor(i / cols) * 22;
+      const tx = Math.floor(px / TILE), ty = Math.floor(py / TILE);
+      if (Pathfinder.passable(this.map, tx, ty)) this.addUnit(pid, t, px, py);
+      else { const b = { tx, ty, size: 1 }; const f = this.freeTileNear(b, px, py); if (f) this.addUnit(pid, t, (f[0] + 0.5) * TILE, (f[1] + 0.5) * TILE); }
+    });
+  }
+
+  // Who holds each province: the owner of its town's Town Center.
+  provinceOwner(site) {
+    const tc = this.byId.get(this.siteTC[site]);
+    return tc && !tc.dead ? tc.owner : this.neutral;
+  }
+  provincesOf(pid) { return this.map.sites.filter((s) => this.provinceOwner(s.id) === pid); }
+  siteAt(x, y) {
+    const tx = Math.floor(x / TILE), ty = Math.floor(y / TILE);
+    if (!this.map.province || tx < 0 || ty < 0 || tx >= this.map.w || ty >= this.map.h) return null;
+    const id = this.map.province[ty * this.map.w + tx];
+    return id === 255 ? null : this.map.sites[id];
+  }
+  // Calendar: a game year lasts realm.yearLen seconds and ends with a World Council vote.
+  realmDate(t = this.time) {
+    const y = this.realm.yearLen, m = Math.floor(((t % y) / y) * 12);
+    return { year: REALM_START_YEAR + Math.floor(t / y), month: m, text: `${REALM_MONTHS[m]} ${REALM_START_YEAR + Math.floor(t / y)}` };
+  }
+  untilCouncil() { return this.realm.yearLen - (this.time % this.realm.yearLen); }
+  // Votes if the Council met now: each province votes for its holder, a capital province has 3 votes.
+  councilVotes() {
+    const byTeam = new Map();
+    let total = 0;
+    for (const s of this.map.sites) {
+      const w = s.capital >= 0 ? REALM_CAPITAL_VOTES : 1;
+      total += w;
+      const o = this.provinceOwner(s.id);
+      if (o === this.neutral || this.players[o].defeated) continue;
+      const team = this.players[o].team;
+      byTeam.set(team, (byTeam.get(team) || 0) + w);
+    }
+    const byPlayer = this.players.map((p) => (p.neutral ? 0 : this.map.sites.reduce((n, s) => n + (this.provinceOwner(s.id) === p.id ? (s.capital >= 0 ? REALM_CAPITAL_VOTES : 1) : 0), 0)));
+    return { byTeam, byPlayer, total, need: Math.ceil((total * 2) / 3) };
+  }
+  holdCouncil() {
+    const v = this.councilVotes();
+    const year = this.realmDate(this.time - 1).year;
+    let winTeam = null;
+    for (const [team, n] of v.byTeam) if (n >= v.need) winTeam = team;
+    this.councils.push({ year, votes: v.byPlayer });
+    this.events.push({ type: 'council', year, votes: v.byPlayer, need: v.need, total: v.total, winTeam });
+    if (winTeam !== null && !this.over) {
+      const winner = this.players.find((p) => p.team === winTeam && !p.defeated);
+      this.over = { winner: winner.id, team: winTeam, time: this.time,
+        reason: `The World Council of ${year} elects ${winner.name || winner.empire.leader} World Leader (${v.byTeam.get(winTeam)} of ${v.total} votes)` };
+    }
+  }
+  realmStep(dt) {
+    this.taxT -= dt;
+    if (this.taxT <= 0) {
+      this.taxT += REALM_TAX_PERIOD;
+      for (const p of this.players) {
+        if (p.neutral || p.defeated) continue;
+        const n = this.provincesOf(p.id).length;
+        p.res.gold += n * REALM_TAX;
+        p.taxed = n * REALM_TAX;
+      }
+    }
+    if (Math.floor(this.time / this.realm.yearLen) !== Math.floor((this.time - dt) / this.realm.yearLen)) this.holdCouncil();
+    if (Math.floor(this.time) !== Math.floor(this.time - dt)) for (const id of this.siteTC) { const b = this.byId.get(id); if (b && !b.dead) this.siegeStep(b, 1); }
+  }
+
+  // Soldiers holding a town's square with no defenders in sight take the town.
+  siegeStep(b, dt) {
+    const count = new Map();
+    let defended = false;
+    this.forEntitiesNear(b.x, b.y, (SIEGE_RANGE + 2) * TILE, (e) => {
+      if (e.entity !== 'unit' || e.dead || e.def.worker || dist(e.x, e.y, b.x, b.y) > (SIEGE_RANGE + 2) * TILE) return;
+      if (!this.isEnemy(e.owner, b.owner)) { defended = true; return; }
+      if (dist(e.x, e.y, b.x, b.y) <= SIEGE_RANGE * TILE) count.set(e.owner, (count.get(e.owner) || 0) + 1);
+    });
+    let best = -1, n = 0;
+    for (const [pid, k] of count) if (k > n) { n = k; best = pid; }
+    if (!defended && n >= SIEGE_MIN) {
+      if (!b.siege) this.events.push({ type: 'siege', site: b.site, owner: b.owner, by: best, x: b.x, y: b.y });
+      b.siege = (b.siege || 0) + dt / SIEGE_TIME;
+      b.lastHit = this.time;
+      if (b.siege >= 1) { b.siege = 0; this.capture(b, { owner: best }); }
+    } else if (b.siege) b.siege = Math.max(0, b.siege - dt / SIEGE_TIME);
+  }
+
+  // A town's Town Center is never destroyed: whoever brings it down takes the town and its province.
+  capture(b, attacker) {
+    const prev = b.owner;
+    const to = attacker && attacker.owner !== undefined && attacker.owner !== prev ? attacker.owner : this.neutral;
+    for (const q of b.queue) if (q.progress === 0) refund(this.players[prev].res, this.unitDef(prev, q.type).cost);
+    b.queue = [];
+    b.research = null;
+    b.rally = null;
+    b.owner = to;
+    b.hp = Math.round(b.maxHp * 0.3);
+    b.complete = true;
+    b.progress = 1;
+    b.siege = 0;
+    if (to !== this.neutral) this.players[to].stats.built++;
+    this.events.push({ type: 'captured', site: b.site, owner: to, prev, x: b.x, y: b.y });
   }
 
   // Remove trees, rocks and water around a tile so armies have room to deploy.
   clearArea(cx, cy, r) {
     for (let y = cy - r; y <= cy + r; y++) for (let x = cx - r; x <= cx + r; x++) {
-      if (x < 1 || y < 1 || x >= MAP_W - 1 || y >= MAP_H - 1 || Math.hypot(x - cx, y - cy) > r) continue;
-      const i = y * MAP_W + x;
+      if (x < 1 || y < 1 || x >= this.map.w - 1 || y >= this.map.h - 1 || Math.hypot(x - cx, y - cy) > r) continue;
+      const i = y * this.map.w + x;
       const n = this.map.nodeAt[i];
       if (n) { this.map.nodeAt[i] = null; n.dead = true; }
       this.map.terrain[i] = T_GRASS;
@@ -211,7 +365,7 @@ class Game {
       queue: [], research: null, breed: [], rally: null, cooldown: 0, worker: null, lastHit: -99, blocked: false,
     };
     for (let y = ty; y < ty + def.size; y++) for (let x = tx; x < tx + def.size; x++) {
-      const i = y * MAP_W + x;
+      const i = y * this.map.w + x;
       this.occupied[i] = b.id;
       if (!def.walkable) this.map.block[i] = B_BUILDING;
     }
@@ -248,9 +402,9 @@ class Game {
 
   canPlace(pid, type, tx, ty) {
     const size = BUILDINGS[type].size;
-    if (tx < 1 || ty < 1 || tx + size > MAP_W - 1 || ty + size > MAP_H - 1) return false;
+    if (tx < 1 || ty < 1 || tx + size > this.map.w - 1 || ty + size > this.map.h - 1) return false;
     for (let y = ty; y < ty + size; y++) for (let x = tx; x < tx + size; x++) {
-      const i = y * MAP_W + x;
+      const i = y * this.map.w + x;
       if (this.map.block[i] !== B_FREE || this.occupied[i]) return false;
       if (pid === this.viewer && !this.explored[i]) return false;
     }
@@ -298,6 +452,16 @@ class Game {
     const spacing = 22;
     const cx = units.reduce((s, u) => s + u.x, 0) / n, cy = units.reduce((s, u) => s + u.y, 0) / n;
     const order = units.slice().sort((a, b) => dist(a.x, a.y, x, y) - dist(b.x, b.y, x, y));
+    // A long march: find the way once for the whole group, and let everyone fall in behind.
+    let shared = null;
+    if (n > 1 && dist(cx, cy, x, y) > 24 * TILE) {
+      const guide = units.reduce((b, u) => (dist(u.x, u.y, cx, cy) < dist(b.x, b.y, cx, cy) ? u : b));
+      let tx = clamp(Math.floor(x / TILE), 0, this.map.w - 1), ty = clamp(Math.floor(y / TILE), 0, this.map.h - 1);
+      if (!Pathfinder.passable(this.map, tx, ty)) [tx, ty] = this.nearestFree(tx, ty, 5) || [tx, ty];
+      const gx = Math.floor(guide.x / TILE), gy = Math.floor(guide.y / TILE);
+      const path = Pathfinder.find(this.map, gx, gy, { x0: tx, y0: ty, x1: tx, y1: ty }, Pathfinder.passable(this.map, tx, ty) ? 0 : 1);
+      if (path.length) shared = { from: [gx, gy], path };
+    }
     order.forEach((u, i) => {
       let px = x, py = y;
       if (n > 1) {
@@ -307,9 +471,9 @@ class Game {
         py = y + (r - (Math.ceil(n / cols) - 1) / 2) * spacing;
         if (dist(cx, cy, x, y) < 3 * TILE) { px = x + (u.x - cx) * 0.6; py = y + (u.y - cy) * 0.6; }
       }
-      px = clamp(px, 4, MAP_W * TILE - 4);
-      py = clamp(py, 4, MAP_H * TILE - 4);
-      this.setOrder(u, { type: attackMove ? 'attackMove' : 'move', x: px, y: py });
+      px = clamp(px, 4, this.map.w * TILE - 4);
+      py = clamp(py, 4, this.map.h * TILE - 4);
+      this.setOrder(u, { type: attackMove ? 'attackMove' : 'move', x: px, y: py }, shared);
     });
   }
 
@@ -430,11 +594,12 @@ class Game {
 
   cmdDelete(e) {
     if (e.type === 'leader') return; // a leader cannot abdicate
+    if (e.site !== undefined) return; // towns are taken, never torn down
     if (e.entity === 'building' && !e.complete) refund(this.players[e.owner].res, this.buildingCost(e.owner, e.type), e.progress < 0.01 ? 1 : 0.5);
     this.kill(e, null);
   }
 
-  setOrder(u, order) {
+  setOrder(u, order, shared) {
     this.releaseFarm(u);
     u.order = order;
     u.path = [];
@@ -443,16 +608,57 @@ class Game {
     u.repathT = 0;
     if (!order) return;
     if (order.type === 'move' || order.type === 'attackMove') {
-      const tx = Math.floor(order.x / TILE), ty = Math.floor(order.y / TILE);
-      const free = Pathfinder.passable(this.map, tx, ty);
-      this.pathTo(u, { x0: tx, y0: ty, x1: tx, y1: ty }, free ? 0 : 1);
-      if (free) u.finalPoint = { x: order.x, y: order.y };
+      let tx = Math.floor(order.x / TILE), ty = Math.floor(order.y / TILE);
+      let free = Pathfinder.passable(this.map, tx, ty);
+      // Sent onto a building or into a wood: aim for the nearest open ground instead, so the
+      // search has somewhere to end (on a big map a search with no end is slow).
+      let moved = false;
+      if (!free) { const t = this.nearestFree(tx, ty, 5); if (t) { [tx, ty] = t; free = moved = true; } }
+      // Soldiers near each other heading to the same far place share one search.
+      const ux0 = Math.floor(u.x / TILE), uy0 = Math.floor(u.y / TILE);
+      const far = Math.max(Math.abs(tx - ux0), Math.abs(ty - uy0)) > 40;
+      const key = far && `${tx},${ty}|${ux0 >> 3},${uy0 >> 3}`;
+      if (!shared && far) {
+        const c = this.pathCache.get(key);
+        if (c && this.time - c.t < 5) shared = c.shared;
+      }
+      if (shared) {
+        // Walk to where the group's guide stood, follow the shared road, then step to our own spot.
+        const [gx, gy] = shared.from;
+        const ux = Math.floor(u.x / TILE), uy = Math.floor(u.y / TILE);
+        const lead = ux === gx && uy === gy ? [] : Pathfinder.find(this.map, ux, uy, { x0: gx, y0: gy, x1: gx, y1: gy }, 0, 800);
+        u.path = lead.concat(shared.path);
+        const [ex, ey] = shared.path[shared.path.length - 1];
+        if (free && (ex !== tx || ey !== ty)) {
+          if (Pathfinder.lineClear(this.map, ex, ey, tx, ty)) u.path.push([tx, ty]);
+          else u.path = u.path.concat(Pathfinder.find(this.map, ex, ey, { x0: tx, y0: ty, x1: tx, y1: ty }, 0, 800));
+        }
+      } else {
+        this.pathTo(u, { x0: tx, y0: ty, x1: tx, y1: ty }, free ? 0 : 1);
+        if (far && u.path.length) {
+          if (this.pathCache.size > 300) this.pathCache.clear();
+          this.pathCache.set(key, { t: this.time, shared: { from: [ux0, uy0], path: u.path.slice() } });
+        }
+      }
+      if (free) u.finalPoint = moved ? { x: (tx + 0.5) * TILE, y: (ty + 0.5) * TILE } : { x: order.x, y: order.y };
     }
   }
 
   // ---------- movement ----------
+  nearestFree(tx, ty, maxR) {
+    for (let r = 1; r <= maxR; r++) {
+      let best = null, bd = Infinity;
+      for (let y = ty - r; y <= ty + r; y++) for (let x = tx - r; x <= tx + r; x++) {
+        if (Math.max(Math.abs(x - tx), Math.abs(y - ty)) !== r || !Pathfinder.passable(this.map, x, y)) continue;
+        const d = Math.hypot(x - tx, y - ty);
+        if (d < bd) { bd = d; best = [x, y]; }
+      }
+      if (best) return best;
+    }
+    return null;
+  }
   pathTo(u, rect, reach) {
-    const tx = clamp(Math.floor(u.x / TILE), 0, MAP_W - 1), ty = clamp(Math.floor(u.y / TILE), 0, MAP_H - 1);
+    const tx = clamp(Math.floor(u.x / TILE), 0, this.map.w - 1), ty = clamp(Math.floor(u.y / TILE), 0, this.map.h - 1);
     u.path = Pathfinder.find(this.map, tx, ty, rect, reach);
     u.finalPoint = null;
   }
@@ -473,7 +679,8 @@ class Game {
     const [tx, ty] = u.path[0];
     let px = (tx + 0.5) * TILE, py = (ty + 0.5) * TILE;
     if (u.path.length === 1 && u.finalPoint) { px = u.finalPoint.x; py = u.finalPoint.y; }
-    const dx = px - u.x, dy = py - u.y, d = Math.hypot(dx, dy), step = u.def.speed * dt;
+    const t = this.map.terrain[Math.floor(u.y / TILE) * this.map.w + Math.floor(u.x / TILE)];
+    const dx = px - u.x, dy = py - u.y, d = Math.hypot(dx, dy), step = u.def.speed * dt * (t === T_ROAD || t === T_BRIDGE ? ROAD_SPEED : 1);
     if (d <= step) { u.x = px; u.y = py; u.path.shift(); } else { u.x += (dx / d) * step; u.y += (dy / d) * step; }
     if (Math.abs(dx) > 0.5) u.facing = dx < 0 ? -1 : 1;
     u.moving = true;
@@ -510,6 +717,8 @@ class Game {
       this.market[r] = this.market[r] > base ? Math.max(base, this.market[r] - d) : Math.min(base, this.market[r] + d);
     }
     this.updatePop();
+    this.buildGrid();
+    if (this.realm) this.realmStep(dt);
     for (const ai of this.ais) if (ai) ai.update(dt);
     for (const e of this.entities) {
       if (e.dead) continue;
@@ -522,6 +731,24 @@ class Game {
     this.visionT -= dt;
     if (this.visionT <= 0) { this.visionT = 0.25; this.computeVision(); }
     if (Math.floor(this.time) !== Math.floor(this.time - dt)) this.checkVictory();
+  }
+
+  // Entities bucketed by area, so finding what is nearby stays cheap on a big map.
+  buildGrid() {
+    for (const c of this.grid) c.length = 0;
+    const cols = this.cellCols, rows = this.grid.length / cols, cs = GRID_CELL * TILE;
+    for (const e of this.entities) {
+      if (e.dead) continue;
+      const cx = clamp(Math.floor(e.x / cs), 0, cols - 1), cy = clamp(Math.floor(e.y / cs), 0, rows - 1);
+      this.grid[cy * cols + cx].push(e);
+    }
+  }
+  // Calls fn for every entity whose centre lies within r pixels (square) of (x, y).
+  forEntitiesNear(x, y, r, fn) {
+    const cols = this.cellCols, rows = this.grid.length / cols, cs = GRID_CELL * TILE;
+    const c0 = Math.max(0, Math.floor((x - r) / cs)), c1 = Math.min(cols - 1, Math.floor((x + r) / cs));
+    const r0 = Math.max(0, Math.floor((y - r) / cs)), r1 = Math.min(rows - 1, Math.floor((y + r) / cs));
+    for (let cy = r0; cy <= r1; cy++) for (let cx = c0; cx <= c1; cx++) for (const e of this.grid[cy * cols + cx]) fn(e);
   }
 
   updatePop() {
@@ -580,22 +807,22 @@ class Game {
   // Nearest enemy unit (preferring armed ones) or building within radius.
   findEnemy(u, radius, includeBuildings = true) {
     let best = null, bestScore = Infinity;
-    for (const e of this.entities) {
-      if (e.dead || !this.isEnemy(u.owner, e.owner)) continue;
-      if (e.entity === 'building' && !includeBuildings) continue;
+    this.forEntitiesNear(u.x, u.y, radius + 3 * TILE, (e) => {
+      if (e.dead || !this.isEnemy(u.owner, e.owner)) return;
+      if (e.entity === 'building' && !includeBuildings) return;
       const d = this.edgeDist(u, e);
-      if (d > radius) continue;
+      if (d > radius) return;
       let score = d;
       if (e.entity === 'building') score += 6 * TILE;
       else if (e.def.worker) score += 2 * TILE;
       if (score < bestScore) { bestScore = score; best = e; }
-    }
+    });
     return best;
   }
 
   doAttack(u, o, dt) {
     const t = o.target;
-    if (!t || t.dead) {
+    if (!t || t.dead || (t.owner !== undefined && !this.isEnemy(u.owner, t.owner))) {
       if (o.resume) { this.setOrder(u, o.resume); return; }
       // Look for the next enemy nearby before giving up.
       const next = this.findEnemy(u, u.def.sight * TILE);
@@ -624,7 +851,8 @@ class Game {
     }
     u.repathT -= dt;
     if (t.entity === 'unit' && d < 1.5 * TILE) { this.stepToward(u, t.x, t.y, dt); return; }
-    if (!u.path.length || (t.entity === 'unit' && u.repathT <= 0)) {
+    // Chasing a unit far away: keep the long path instead of searching again every moment.
+    if (!u.path.length || (t.entity === 'unit' && u.repathT <= 0 && d < 24 * TILE)) {
       u.repathT = 0.8;
       this.pathToEntity(u, t);
       if (!u.path.length) {
@@ -662,10 +890,12 @@ class Game {
 
   applyDamage(attacker, target, amount) {
     if (target.dead) return;
+    if (attacker && attacker.owner !== undefined && !this.isEnemy(attacker.owner, target.owner)) return; // e.g. an arrow at a town just taken
     target.hp -= amount;
     target.lastHit = this.time;
     const owner = this.players[target.owner];
-    if (!owner.ai && this.time - (this.lastAlert[owner.id] ?? -99) > 15) {
+    if (target.hp <= 0 && target.site !== undefined) { this.capture(target, attacker); return; }
+    if (!owner.ai && !owner.neutral && this.time - (this.lastAlert[owner.id] ?? -99) > 15) {
       this.lastAlert[owner.id] = this.time;
       this.events.push({ type: 'alert', owner: owner.id, x: target.x, y: target.y });
     }
@@ -689,7 +919,7 @@ class Game {
       this.releaseFarm(e);
     } else {
       for (let y = e.ty; y < e.ty + e.size; y++) for (let x = e.tx; x < e.tx + e.size; x++) {
-        const i = y * MAP_W + x;
+        const i = y * this.map.w + x;
         this.occupied[i] = 0;
         if (this.map.block[i] === B_BUILDING) this.map.block[i] = B_FREE;
       }
@@ -714,7 +944,7 @@ class Game {
   // Soft collision between units.
   separate() {
     const units = this.entities.filter((e) => e.entity === 'unit');
-    const cell = 2 * TILE, cols = Math.ceil(MAP_W / 2);
+    const cell = 2 * TILE, cols = Math.ceil(this.map.w / 2);
     const grid = new Map();
     for (const u of units) {
       const k = Math.floor(u.y / cell) * cols + Math.floor(u.x / cell);
@@ -745,7 +975,7 @@ class Game {
     const nx = u.x + dx, ny = u.y + dy;
     const ok = Pathfinder.passable(this.map, Math.floor(nx / TILE), Math.floor(ny / TILE));
     const inside = !Pathfinder.passable(this.map, Math.floor(u.x / TILE), Math.floor(u.y / TILE));
-    if (ok || inside) { u.x = clamp(nx, 2, MAP_W * TILE - 2); u.y = clamp(ny, 2, MAP_H * TILE - 2); }
+    if (ok || inside) { u.x = clamp(nx, 2, this.map.w * TILE - 2); u.y = clamp(ny, 2, this.map.h * TILE - 2); }
   }
 
   // ---------- economy ----------
@@ -771,7 +1001,7 @@ class Game {
   findGatherTarget(u, res, x = u.x, y = u.y, maxDist = 14 * TILE) {
     let best = null, bestD = maxDist;
     forNodesNear(this.map, x, y, maxDist, (n) => {
-      if (n.res !== res || n.amount <= 0) return;
+      if (n.res !== res || n.amount <= 0 || n.badUntil > this.time) return;
       const d = Math.abs(n.x - x) + Math.abs(n.y - y);
       if (d < bestD) { bestD = d; best = n; }
     });
@@ -844,7 +1074,8 @@ class Game {
       if (!u.path.length) {
         u.stuck = (u.stuck || 0) + 1;
         if (u.stuck > 3) {
-          // Try a different node of the same type.
+          // Nobody can reach this one for a while: try a different node of the same type.
+          if (t.entity === 'node') t.badUntil = this.time + 90;
           const other = this.findGatherTarget(u, res, u.x, u.y);
           if (other && other !== t && u.stuck < 8) { o.target = other; return; }
           u.order = null;
@@ -858,7 +1089,7 @@ class Game {
   depleteNode(n) {
     n.amount = 0;
     n.dead = true;
-    const i = n.ty * MAP_W + n.tx;
+    const i = n.ty * this.map.w + n.tx;
     if (this.map.block[i] === B_NODE) this.map.block[i] = B_FREE; // fish leave water behind
     this.map.nodeAt[i] = null;
     this.map.nodes = this.map.nodes.filter((m) => m !== n);
@@ -1001,12 +1232,12 @@ class Game {
       if (b.cooldown <= 0) {
         b.cooldown = 0.4;
         let best = null, bestD = atk.range * TILE;
-        for (const e of this.entities) {
-          if (e.entity !== 'unit' || e.dead || !this.isEnemy(b.owner, e.owner)) continue;
+        this.forEntitiesNear(b.x, b.y, (atk.range + b.size / 2 + 1) * TILE, (e) => {
+          if (e.entity !== 'unit' || e.dead || !this.isEnemy(b.owner, e.owner)) return;
           const dx = Math.max(b.x0 - e.x, 0, e.x - b.x1), dy = Math.max(b.y0 - e.y, 0, e.y - b.y1);
           const d = Math.hypot(dx, dy);
           if (d < bestD) { bestD = d; best = e; }
-        }
+        });
         if (best) {
           b.cooldown = atk.cooldown;
           const dmg = Math.max(1, atk.atk - (best.def.armor || 0));
@@ -1044,6 +1275,7 @@ class Game {
 
   // ---------- vision & victory ----------
   computeVision() {
+    this.visionVersion = (this.visionVersion || 0) + 1;
     const human = this.viewer;
     if (human < 0) { this.visible.fill(1); this.explored.fill(1); return; }
     this.visible.fill(0);
@@ -1051,25 +1283,25 @@ class Game {
       if (e.dead || !this.isAlly(e.owner, human)) continue;
       const r = e.def.sight + (e.entity === 'building' ? e.size / 2 : 0);
       const cx = e.x / TILE, cy = e.y / TILE;
-      const x0 = Math.max(0, Math.floor(cx - r)), x1 = Math.min(MAP_W - 1, Math.ceil(cx - 1 + r));
-      const y0 = Math.max(0, Math.floor(cy - r)), y1 = Math.min(MAP_H - 1, Math.ceil(cy - 1 + r));
+      const x0 = Math.max(0, Math.floor(cx - r)), x1 = Math.min(this.map.w - 1, Math.ceil(cx - 1 + r));
+      const y0 = Math.max(0, Math.floor(cy - r)), y1 = Math.min(this.map.h - 1, Math.ceil(cy - 1 + r));
       const r2 = r * r;
       for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) {
         const dx = x + 0.5 - cx, dy = y + 0.5 - cy;
-        if (dx * dx + dy * dy <= r2) { const i = y * MAP_W + x; this.visible[i] = 1; this.explored[i] = 1; }
+        if (dx * dx + dy * dy <= r2) { const i = y * this.map.w + x; this.visible[i] = 1; this.explored[i] = 1; }
       }
     }
   }
 
   isVisible(e) {
-    const i = Math.floor(e.y / TILE) * MAP_W + Math.floor(e.x / TILE);
+    const i = Math.floor(e.y / TILE) * this.map.w + Math.floor(e.x / TILE);
     return this.visible[i] === 1;
   }
 
   // A player is out when their leader dies (see kill) or nothing of theirs is left standing.
   checkVictory() {
     for (const p of this.players) {
-      if (p.defeated) continue;
+      if (p.defeated || p.neutral) continue;
       if (!this.entities.some((e) => e.owner === p.id && !e.dead)) this.forfeit(p.id, `${p.empire.name} has been wiped out`);
     }
     this.checkTeams();
@@ -1078,7 +1310,7 @@ class Game {
   // The game ends once every surviving player is on one team.
   checkTeams(reason) {
     if (this.over) return;
-    const left = this.players.filter((p) => !p.defeated);
+    const left = this.players.filter((p) => !p.defeated && !p.neutral);
     if (new Set(left.map((p) => p.team)).size <= 1) {
       this.over = { winner: left.length ? left[0].id : -1, team: left.length ? left[0].team : null, time: this.time, reason };
     }
@@ -1089,8 +1321,12 @@ class Game {
     if (p.defeated) return;
     p.defeated = true;
     p.defeatReason = reason;
-    // A fallen realm crumbles: everything it still owns is gone.
-    for (const e of this.entities) if (e.owner === pid && !e.dead) this.kill(e, null);
+    // A fallen realm crumbles: everything it still owns is gone, and its towns go back to the Free Lords.
+    for (const e of this.entities) {
+      if (e.owner !== pid || e.dead) continue;
+      if (e.site !== undefined) this.capture(e, null);
+      else this.kill(e, null);
+    }
     this.events.push({ type: 'defeated', player: pid, reason });
     this.checkTeams(reason);
   }

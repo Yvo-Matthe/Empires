@@ -4,12 +4,18 @@
 const T_GRASS = 0;
 const T_WATER = 1;
 const T_DIRT = 2;
+// Realm terrain (see realm.js): mountains block movement, roads and bridges speed it up.
+const T_MOUNTAIN = 3;
+const T_ROAD = 4;
+const T_BRIDGE = 5;
+const ROAD_SPEED = 1.35;
 
 // Blocking values in map.block
 const B_FREE = 0;
 const B_WATER = 1;
 const B_NODE = 2;
 const B_BUILDING = 3;
+const B_ROCK = 4;
 
 // The map has 4-fold rotational symmetry, so up to four players start on equal ground.
 // Players 0 and 1 sit in opposite corners, which keeps 1v1 games as far apart as possible.
@@ -25,9 +31,9 @@ const START_POS = (() => {
 })();
 const MAX_PLAYERS = START_POS.length;
 
-function makeNoise(rng, cell) {
-  const gw = Math.ceil(MAP_W / cell) + 2;
-  const gh = Math.ceil(MAP_H / cell) + 2;
+function makeNoise(rng, cell, w = MAP_W, h = MAP_H) {
+  const gw = Math.ceil(w / cell) + 2;
+  const gh = Math.ceil(h / cell) + 2;
   const g = new Float32Array(gw * gh).map(() => rng());
   const smooth = (t) => t * t * (3 - 2 * t);
   return (x, y) => {
@@ -147,7 +153,7 @@ function tryGenerateMap(seed) {
     nodeAt[i] = node;
     if (!water) block[i] = B_NODE;
   }
-  const map = { w: MAP_W, h: MAP_H, terrain, block, nodes, nodeAt, seed, version: 0 };
+  const map = { w: MAP_W, h: MAP_H, terrain, block, nodes, nodeAt, seed, version: 0, starts: START_POS };
   indexNodes(map);
   return map;
 }

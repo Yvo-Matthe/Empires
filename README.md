@@ -4,6 +4,10 @@ A medieval strategy game for the PC, played in the browser: real-time battles an
 in the spirit of Age of Empires, plus a real-time world map campaign in the spirit of Medieval:
 Total War, alone or with friends. Every player has a **leader**; if the leader dies, that player is out.
 
+![The Realm seen from above: Aldermark (blue) has taken two free towns, Valmont (red) one](docs/realm-map.png)
+
+![Zoomed in on the same Realm: the capital's economy at work](docs/realm-town.png)
+
 ![An Aldermark town fourteen minutes into a match](docs/screenshot.png)
 
 ![The world map campaign](docs/world-map.png)
@@ -24,7 +28,7 @@ npm start            # serves http://localhost:8080
 2. Choose an empire, open the **Multiplayer** tab and press **Create Room**.
 3. Other players enter the four-letter room code and press **Join Room**.
 4. The host can press **Add AI Player** to fill seats with computer opponents or allies and set
-   their difficulty. Everyone picks an empire and a team: players on the same team are allies
+   their difficulty, and pick the map: the skirmish map or a Realm (with its year length). Everyone picks an empire and a team: players on the same team are allies
    and share vision. Up to 4 players, humans and AI in any mix (1v1, 2v2, 1v1v1v1, two friends
    against the computer, ...).
 5. The host presses **Start Battle**. A player who leaves forfeits; their team fights on.
@@ -48,6 +52,20 @@ so a player can only command their own units.
 
 ## Modes
 
+- **Realm:** one huge, seamless map where everything happens live, with no separate battle screens.
+  Pick a size (256, 384 or 512 tiles a side; a skirmish map is 96) and how long a game year lasts.
+  Coasts, lakes, rivers, mountain ranges and forests are generated for every game, the land is split
+  into about 20 to 25 provinces, and roads link every town, crossing rivers on bridges and mountains
+  by passes (troops march 35% faster on roads). You start in your capital with villagers, your leader
+  and a small guard, and build your economy exactly as in a skirmish. Every other town belongs to the
+  **Free Lords**, guarded by towers and a garrison that grows stronger the further it lies from the
+  capitals. Take a town by killing its defenders and holding its square with at least 3 soldiers for
+  20 seconds (or by bringing its Town Center down): the town, its Town Center and its province become
+  yours. Every province pays 20 gold a minute and votes in the **World Council** at the end of each
+  year (a capital's province has 3 votes): two thirds of the votes make you World Leader. Killing the
+  enemy leader also wins, and a fallen ruler's towns go back to the Free Lords. Zoom out with the mouse
+  wheel, or press `M`, to see the whole realm from above, with provinces in their holder's colour, and
+  give orders from there. Realms can also be played in multiplayer battle rooms (the host picks the map).
 - **World Campaign:** rule a country on a real-time world map. The calendar runs (pause it or
   speed it up in single player); your provinces pay gold every month. Recruit troops, then
   right-click any province to march an army there along the roads. When armies meet you choose to
@@ -111,6 +129,7 @@ if it has a unique unit).
 | `Q W E R` / `A S D F` / `Z X C V` | Command buttons (build menu, train units) |
 | `Shift` while placing | Place several buildings |
 | `H` / `L` / `.` | Select Town Center / leader / next idle villager |
+| `M` | Realm: switch between the view of the whole realm and the close-up view |
 | `Ctrl+1-9`, `1-9` | Assign / select control group (double-tap to jump) |
 | `Del`, `Esc`, `P` | Delete selection, cancel, pause / menu |
 | `Enter` | Chat (multiplayer) |
@@ -122,19 +141,20 @@ DOM access, so the server and the tests load the same files with Node's `vm` mod
 (`server/sim.js`).
 
 ```sh
-npm test   # maps, empires, leaders, economy (resources, techs, market), AI games, world rules, multiplayer rooms and worlds
+npm test   # maps, realms, empires, leaders, economy (resources, techs, market), AI games, world rules, multiplayer rooms and worlds
 ```
 
 | File | Purpose |
 | --- | --- |
 | `js/data.js` | Resources, units, buildings, economic techs, market, empires, balance |
-| `js/map.js` | Procedural map with 4-fold symmetry (4 start positions) |
+| `js/map.js` | Procedural skirmish map with 4-fold symmetry (4 start positions) |
+| `js/realm.js` | Realm maps: coasts, rivers, mountains, provinces, towns and roads |
 | `js/pathfinding.js` | A* on the tile grid |
 | `js/game.js` | Simulation and player commands |
 | `js/ai.js` | Computer opponent (base building and battle mode) |
 | `js/campaign.js` | World map rules: calendar, provinces, marching armies, World Council, auto-resolve, computer rulers |
 | `js/campaign-ui.js` | World map screen |
-| `js/render.js` | Procedural canvas art, fog of war, minimap |
+| `js/render.js` | Procedural canvas art (terrain drawn in cached chunks, plus an overview for far zoom), fog of war, minimap |
 | `js/ui.js` | HUD, selection, input |
 | `js/net.js` | Multiplayer snapshots and client |
 | `server/index.js` | Static file server, multiplayer battle rooms and multiplayer worlds |

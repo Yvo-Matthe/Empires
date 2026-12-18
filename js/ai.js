@@ -167,18 +167,19 @@ class AIController {
     const { peasants, blds, home } = this.ctx;
     if (peasants.length < 8) return false;
     const farms = blds.filter((b) => b.type === 'farm').length;
-    const berries = this.g.map.nodes.some((n) => n.kind === 'berries' && dist(n.x, n.y, home.x, home.y) < 14 * TILE);
+    let berries = false;
+    forNodesNear(this.g.map, home.x, home.y, 14 * TILE, (n) => { if (n.kind === 'berries' && dist(n.x, n.y, home.x, home.y) < 14 * TILE) berries = true; });
     const target = Math.round(peasants.length * (berries ? 0.15 : 0.4));
     return farms < target;
   }
 
   nearest(res, from, maxTiles) {
     let best = null, bestD = maxTiles * TILE;
-    for (const n of this.g.map.nodes) {
-      if (n.res !== res) continue;
+    forNodesNear(this.g.map, from.x, from.y, maxTiles * TILE, (n) => {
+      if (n.res !== res) return;
       const d = dist(n.x, n.y, from.x, from.y);
       if (d < bestD) { bestD = d; best = n; }
-    }
+    });
     return best;
   }
 
@@ -219,8 +220,8 @@ class AIController {
     if (!g.canPlace(this.pid, type, tx, ty)) return false;
     // Leave a walkable ring so the base does not wall itself in.
     for (let y = ty - 1; y <= ty + size; y++) for (let x = tx - 1; x <= tx + size; x++) {
-      if (x < 0 || y < 0 || x >= MAP_W || y >= MAP_H) return false;
-      const i = y * MAP_W + x;
+      if (x < 0 || y < 0 || x >= this.g.map.w || y >= this.g.map.h) return false;
+      const i = y * this.g.map.w + x;
       if (g.occupied[i] || (type !== 'lumbercamp' && type !== 'miningcamp' && type !== 'mill' && g.map.block[i] === B_NODE)) return false;
     }
     return true;
@@ -239,6 +240,16 @@ class AIController {
       if (!o) { idle.push(u); continue; }
       if (o.type === 'gather' && o.target) have[o.target.entity === 'node' ? o.target.res : 'food']++;
       else if (o.type === 'return' && u.carry.res) have[u.carry.res]++;
+    }
+    // Move a villager off a resource that piles up onto one that runs short.
+    if (!idle.length && t > 120) {
+      const rich = RESOURCES.filter((r) => this.ctx.p.res[r] > 500 && have[r] > 2).sort((a, b) => this.ctx.p.res[b] - this.ctx.p.res[a])[0];
+      const poor = ['wood', 'food', 'gold'].filter((r) => this.ctx.p.res[r] < 150).sort((a, b) => this.ctx.p.res[a] - this.ctx.p.res[b])[0];
+      if (rich && poor && rich !== poor) {
+        const u = peasants.find((v) => v.order && v.order.type === 'gather' && v.order.target && (v.order.target.res || 'food') === rich);
+        const target = u && g.findGatherTarget(u, poor, home.x, home.y, 26 * TILE);
+        if (target) { g.cmdGather([u], target); have[rich]--; have[poor]++; }
+      }
     }
     for (const u of idle) {
       const order = RESOURCES.slice().sort((a, b) => (have[a] - ratio[a] * peasants.length) - (have[b] - ratio[b] * peasants.length));
@@ -361,9 +372,9 @@ class AIController {
 
   // Start position of the nearest player still in the fight against us.
   enemyStart() {
-    const g = this.g, me = START_POS[this.pid];
-    const foes = g.players.filter((p) => g.isEnemy(this.pid, p.id) && !p.defeated).map((p) => START_POS[p.id]);
-    if (!foes.length) return START_POS[(this.pid + 1) % g.players.length];
+    const g = this.g, starts = g.map.starts, me = starts[this.pid];
+    const foes = g.players.filter((p) => g.isEnemy(this.pid, p.id) && !p.defeated && !p.neutral).map((p) => starts[p.id]);
+    if (!foes.length) return starts[(this.pid + 1) % starts.length];
     return foes.sort((a, b) => dist(a.x, a.y, me.x, me.y) - dist(b.x, b.y, me.x, me.y))[0];
   }
 

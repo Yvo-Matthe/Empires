@@ -107,6 +107,7 @@ class Match {
       case 'smart': g.cmdSmart(slot, units, num(m.x), num(m.y), target && !target.dead ? target : null); break;
       case 'move': if (units.length) g.cmdMove(units, num(m.x), num(m.y), !!m.am); break;
       case 'stop': g.cmdStop(units); break;
+      case 'dismount': g.cmdDismount(units); break;
       case 'place': {
         if (!S.BUILDINGS[m.type]) return;
         const r = g.cmdPlace(slot, m.type, num(m.tx) | 0, num(m.ty) | 0, units);
@@ -116,8 +117,6 @@ class Match {
       case 'train': if (own(b) && b.entity === 'building') { const r = g.cmdTrain(b, m.type); if (r.error) notice(r.error); } break;
       case 'cancel': if (own(b) && b.entity === 'building') g.cmdCancel(b, num(m.i)); break;
       case 'research': if (own(b) && b.entity === 'building' && typeof m.tech === 'string') { const r = g.cmdResearch(b, m.tech); if (r.error) notice(r.error); } break;
-      case 'breed': if (own(b) && b.entity === 'building' && typeof m.horse === 'string') { const r = g.cmdBreed(b, m.horse); if (r.error) notice(r.error); } break;
-      case 'cancelBreed': if (own(b) && b.entity === 'building') g.cmdCancelBreed(b, num(m.i)); break;
       case 'cancelResearch': if (own(b) && b.entity === 'building') g.cmdCancelResearch(b); break;
       case 'trade': {
         if (!own(b) || b.entity !== 'building' || typeof m.res !== 'string') return;

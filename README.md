@@ -90,12 +90,17 @@ if it has a unique unit).
   (Lumber Camp), Iron Picks and Shaft Mining (Mining Camp: stone, gold, iron).
 - **Market:** buy and sell food, wood, stone and iron for gold in lots of 100. Prices are shared by
   every player: buying raises them, selling lowers them, and they drift back over time.
-- **Horses:** a Paddock breeds three kinds of horse, which wait in your stables (top bar 🐎 L/M/H)
-  until a rider needs one. Every cavalry unit takes one horse, and the breed decides how it fights:
-  **light** horses are fast with no armour (Light Rider), **medium** horses are slower with some
-  armour (Knight), **heavy** horses are slowest but heavily barded (Armoured Lancer, Royal Paladin).
+- **Horses:** a Paddock breeds light, medium and heavy horses. They are units of their own that
+  stand on the map. Right-click a horse with a villager or soldier to mount it, and press
+  **Dismount** (`C`) to get off. A rider adds the horse's hp and armour and moves at its speed:
+  **light** horses are fastest with no armour, **medium** ones slower with some armour, **heavy**
+  ones slowest but heavily barded. Mounted villagers cannot gather or build, but they can **haul**:
+  right-click a resource and they wait there, take the loads of villagers working it and ride them
+  to a drop-off (30 / 50 / 70 per trip), so the gatherers keep working. Knights and Royal Paladins
+  leave their building already mounted and can dismount to fight on foot. Riderless horses take no
+  population.
 - **Build menu:** villagers have an economy page and a military page; `X` flips between them.
-- **Army:** Barracks (Spearman, Man-at-Arms), Archery Range (Archer), Stable (Light Rider, Knight, Armoured Lancer) and the
+- **Army:** Barracks (Spearman, Man-at-Arms), Archery Range (Archer), Stable (Knight, on a medium horse) and the
   Castle (your empire's unique unit). Spearmen counter cavalry, cavalry counters archers,
   archers counter infantry. Watch Towers, Town Centers and Castles shoot arrows.
 - **Victory:** kill the enemy leader (or destroy everything they have). When a leader dies, that

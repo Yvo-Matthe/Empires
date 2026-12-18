@@ -75,6 +75,10 @@ h2 { color: var(--gold); font-weight: normal; letter-spacing: 2px; }
 #topbar .crest { width: 14px; height: 17px; background: var(--pc); clip-path: polygon(0 0, 100% 0, 100% 55%, 50% 100%, 0 55%); }
 #topbar .res b { display: inline-block; min-width: 38px; }
 #topbar .res b.capped { color: var(--bad); }
+#topbar .res small { color: var(--muted); font-size: 11px; margin-left: -4px; }
+#topbar .res b { min-width: 34px; }
+#topbar .idle-btn b { min-width: 0; }
+#topbar .idle-btn.alert b { color: var(--gold); }
 #topbar .clock { margin-left: auto; color: var(--muted); font-variant-numeric: tabular-nums; }
 #topbar button { padding: 2px 10px; }
 #bottom { height: 196px; display: flex; gap: 10px; padding: 8px 10px; background: linear-gradient(#33271b, #1d160f); border-top: 2px solid var(--edge); }
@@ -94,6 +98,9 @@ h2 { color: var(--gold); font-weight: normal; letter-spacing: 2px; }
 .hpbar span { position: absolute; inset: 0; text-align: center; font-size: 12px; line-height: 15px; text-shadow: 0 1px 2px #000; }
 .queue { display: flex; gap: 4px; margin: 6px 0; }
 .queue .q { position: relative; width: 40px; height: 40px; padding: 0; font-size: 20px; overflow: hidden; }
+.queue { align-items: center; }
+.queue .rq { position: relative; width: 40px; height: 40px; padding: 0; font-size: 20px; overflow: hidden; }
+.queue .rq i { position: absolute; left: 0; bottom: 0; height: 4px; background: var(--good); }
 .queue .q i { position: absolute; left: 0; bottom: 0; height: 4px; background: var(--good); }
 .multi { display: flex; flex-wrap: wrap; gap: 4px; }
 .unit-chip { width: 46px; height: 46px; padding: 0; font-size: 20px; position: relative; }
@@ -103,6 +110,7 @@ h2 { color: var(--gold); font-weight: normal; letter-spacing: 2px; }
 .cmd.empty { visibility: hidden; }
 .cmd.poor .icon { opacity: 0.4; filter: grayscale(1); }
 .cmd .key { position: absolute; right: 3px; bottom: 1px; font-size: 10px; color: var(--muted); }
+.cmd .lbl { position: absolute; left: 3px; top: 1px; font-size: 10px; font-weight: bold; color: var(--gold); }
 #tooltip { position: fixed; z-index: 10; width: 260px; padding: 8px 10px; background: #1b150f; border: 1px solid var(--edge); border-radius: 4px; pointer-events: none; }
 #tooltip .k { color: var(--muted); font-size: 12px; }
 #tooltip .cost { margin: 4px 0; display: flex; gap: 10px; }

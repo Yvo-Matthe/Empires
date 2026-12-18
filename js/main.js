@@ -16,6 +16,9 @@ function localCommands(game, pid) {
     place: (type, tx, ty, units) => game.cmdPlace(pid, type, tx, ty, units),
     train: (b, type) => game.cmdTrain(b, type),
     cancel: (b, i) => game.cmdCancel(b, i),
+    research: (b, tech) => game.cmdResearch(b, tech),
+    cancelResearch: (b) => game.cmdCancelResearch(b),
+    trade: (b, res, action) => game.cmdTrade(pid, b, res, action),
     rally: (b, x, y, target) => game.cmdRally(b, x, y, target),
     del: (e) => game.cmdDelete(e),
   };

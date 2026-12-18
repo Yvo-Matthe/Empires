@@ -115,6 +115,14 @@ class Match {
       }
       case 'train': if (own(b) && b.entity === 'building') { const r = g.cmdTrain(b, m.type); if (r.error) notice(r.error); } break;
       case 'cancel': if (own(b) && b.entity === 'building') g.cmdCancel(b, num(m.i)); break;
+      case 'research': if (own(b) && b.entity === 'building' && typeof m.tech === 'string') { const r = g.cmdResearch(b, m.tech); if (r.error) notice(r.error); } break;
+      case 'cancelResearch': if (own(b) && b.entity === 'building') g.cmdCancelResearch(b); break;
+      case 'trade': {
+        if (!own(b) || b.entity !== 'building' || typeof m.res !== 'string') return;
+        const r = g.cmdTrade(slot, b, m.res, m.a === 'buy' ? 'buy' : 'sell');
+        if (r.error) notice(r.error);
+        break;
+      }
       case 'rally': if (own(b) && b.entity === 'building') g.cmdRally(b, num(m.x), num(m.y), target && !target.dead ? target : null); break;
       case 'delete': { const e = lookup(m.id); if (own(e)) g.cmdDelete(e); break; }
     }

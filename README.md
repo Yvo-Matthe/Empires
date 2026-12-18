@@ -80,8 +80,17 @@ if it has a unique unit).
 ## How to play
 
 - **Start:** a Town Center, two men and two women villagers, and your leader.
-- **Economy:** villagers gather food (berries, farms), wood (trees), stone and gold, and carry it
-  to a Town Center or a Mill / Lumber Camp / Mining Camp. Houses raise your population cap.
+- **Economy:** five resources. Villagers gather **food** (berry bushes, hunting deer, fishing
+  shoals from the shore, and farms, which never run out), **wood** (trees), **stone**, **gold** and
+  **iron** (iron veins pay for armoured troops: Men-at-Arms, Knights and Paladins), and carry it to
+  a Town Center or a Mill / Lumber Camp / Mining Camp. Houses raise your population cap. The top bar
+  shows how many villagers work each resource, and the 💤 button jumps to idle villagers.
+- **Economic upgrades:** Handcarts (Town Center: carry more, walk faster), Horse Collar and Heavy
+  Plough (Mill: farms), Hunting and Nets (Mill: berries, deer, fish), Felling Axes and Bow Saws
+  (Lumber Camp), Iron Picks and Shaft Mining (Mining Camp: stone, gold, iron).
+- **Market:** buy and sell food, wood, stone and iron for gold in lots of 100. Prices are shared by
+  every player: buying raises them, selling lowers them, and they drift back over time.
+- **Build menu:** villagers have an economy page and a military page; `X` flips between them.
 - **Army:** Barracks (Spearman, Man-at-Arms), Archery Range (Archer), Stable (Knight) and the
   Castle (your empire's unique unit). Spearmen counter cavalry, cavalry counters archers,
   archers counter infantry. Watch Towers, Town Centers and Castles shoot arrows.
@@ -109,12 +118,12 @@ DOM access, so the server and the tests load the same files with Node's `vm` mod
 (`server/sim.js`).
 
 ```sh
-npm test   # maps, empires, leaders, economy, AI games, world rules, multiplayer rooms and worlds
+npm test   # maps, empires, leaders, economy (resources, techs, market), AI games, world rules, multiplayer rooms and worlds
 ```
 
 | File | Purpose |
 | --- | --- |
-| `js/data.js` | Units, buildings, empires, balance |
+| `js/data.js` | Resources, units, buildings, economic techs, market, empires, balance |
 | `js/map.js` | Procedural map with 4-fold symmetry (4 start positions) |
 | `js/pathfinding.js` | A* on the tile grid |
 | `js/game.js` | Simulation and player commands |

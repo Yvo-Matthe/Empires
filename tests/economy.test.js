@@ -131,3 +131,40 @@ test('snapshots carry techs, research and market prices', () => {
   assert.strictEqual(snap.e.find((e) => e.i === tc.id).rs[0], 'handcarts');
   assert.strictEqual(snap.mk.food, 140);
 });
+
+test('a paddock breeds three kinds of horse and cavalry needs the right one', () => {
+  const g = new S.Game({ seed: 5, ai: [false, false] });
+  const p = g.players[0];
+  p.res.food = p.res.gold = p.res.iron = 2000;
+  const tc = g.entities.find((e) => e.owner === 0 && e.type === 'towncenter');
+  const paddock = g.addBuilding(0, 'paddock', tc.tx + 6, tc.ty, true);
+  const stable = g.addBuilding(0, 'stable', tc.tx - 6, tc.ty, true);
+  g.addBuilding(0, 'house', tc.tx, tc.ty + 6, true);
+  assert.match(g.cmdTrain(stable, 'knight').error, /medium horse/);
+  for (const h of ['lighthorse', 'mediumhorse', 'heavyhorse']) assert.ok(g.cmdBreed(paddock, h).ok);
+  assert.strictEqual(p.res.food, 2000 - 40 - 60 - 80);
+  g.cmdCancelBreed(paddock, 2);
+  assert.strictEqual(p.res.food, 2000 - 40 - 60, 'cancelling refunds');
+  run(g, 40);
+  assert.strictEqual(p.res.lighthorse, 1);
+  assert.strictEqual(p.res.mediumhorse, 1);
+  assert.strictEqual(p.res.heavyhorse, 0);
+  assert.ok(g.cmdTrain(stable, 'knight').ok);
+  assert.strictEqual(p.res.mediumhorse, 0, 'the knight takes its horse');
+  assert.match(g.cmdTrain(stable, 'lancer').error, /heavy horse/);
+  // Light horses are fastest, heavy horses carry the most armour.
+  const [l, m, h] = ['lightcav', 'knight', 'lancer'].map((t) => S.UNITS[t]);
+  assert.ok(l.speed > m.speed && m.speed > h.speed);
+  assert.ok(l.armor < m.armor && m.armor < h.armor);
+});
+
+test('snapshots carry horses and the breeding queue', () => {
+  const g = new S.Game({ seed: 5, ai: [false, false] });
+  const tc = g.entities.find((e) => e.owner === 0 && e.type === 'towncenter');
+  const paddock = g.addBuilding(0, 'paddock', tc.tx + 6, tc.ty, true);
+  g.players[0].res.heavyhorse = 2;
+  g.cmdBreed(paddock, 'lighthorse');
+  const snap = JSON.parse(JSON.stringify(S.makeSnapshot(g)));
+  assert.strictEqual(snap.pl[0].r.heavyhorse, 2);
+  assert.strictEqual(snap.e.find((e) => e.i === paddock.id).bq[0][0], 'lighthorse');
+});

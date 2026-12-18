@@ -53,6 +53,7 @@ class AIController {
     this.planBuildings();
     this.assignIdle();
     this.research();
+    this.breedHorses();
     this.trade();
     this.trainArmy();
     this.useArmy();
@@ -138,6 +139,7 @@ class AIController {
     if (this.needFarm()) want.push('farm');
     if (n >= 13 && !this.count('archeryrange')) want.push('archeryrange');
     if (n >= 16 && !this.count('stable')) want.push('stable');
+    if (this.count('stable') && !this.count('paddock')) want.push('paddock');
     if (n >= 12 && this.count('miningcamp') < 2) want.push('miningcamp');
     if (t > 540 && this.count('miningcamp') < 3) want.push('miningcamp');
     if (t > 660 && !this.count('market')) want.push('market');
@@ -184,7 +186,7 @@ class AIController {
   findSpot(type) {
     const g = this.g, { home } = this.ctx;
     const size = BUILDINGS[type].size;
-    let anchor = home, minR = 3, maxR = 14;
+    let anchor = home, minR = 3, maxR = 22; // a grown base needs room further out
     const near = { lumbercamp: 'wood', mill: 'food', miningcamp: ['gold', 'iron', 'stone'][this.count('miningcamp') % 3] }[type];
     if (near) {
       const n = this.nearest(near, home, 24);
@@ -192,7 +194,7 @@ class AIController {
       anchor = n; minR = 1; maxR = 5;
     } else if (type === 'farm') {
       anchor = this.ctx.blds.find((b) => b.type === 'mill' && b.complete) || home;
-      minR = 2; maxR = 12;
+      minR = 2; maxR = 16;
     } else if (type === 'tower') {
       const enemy = this.enemyStart();
       const a = Math.atan2(enemy.y * TILE - home.y, enemy.x * TILE - home.x) + (this.rng() - 0.5) * 1.6;
@@ -264,6 +266,20 @@ class AIController {
     }
   }
 
+  // Keep a couple of horses of every breed ready for the stables (and the castle).
+  breedHorses() {
+    const g = this.g, { p, blds } = this.ctx;
+    const paddock = blds.find((b) => b.def.breeds && b.complete && b.breed.length < 2);
+    if (!paddock || !this.count('stable', true)) return;
+    const queued = (k) => blds.reduce((s, b) => s + (b.breed || []).filter((q) => q.type === k).length, 0);
+    const target = { lighthorse: 2, mediumhorse: 3, heavyhorse: this.count('castle') ? 3 : 2 };
+    const horse = HORSE_KEYS.filter((k) => p.res[k] + queued(k) < target[k])
+      .sort((a, b) => (p.res[a] + queued(a)) / target[a] - (p.res[b] + queued(b)) / target[b])[0];
+    if (!horse) return;
+    const cost = HORSES[horse].cost;
+    if (p.res.food - (cost.food || 0) >= 60 && p.res.gold - (cost.gold || 0) >= 0) g.cmdBreed(paddock, horse);
+  }
+
   // Sell what piles up, buy what is badly short.
   trade() {
     const g = this.g, { p, blds } = this.ctx;
@@ -290,7 +306,12 @@ class AIController {
       const options = g.trainable(b);
       let type = options[0];
       if (b.type === 'barracks') type = enemyCav > 3 && this.rng() < 0.6 ? 'spearman' : this.rng() < 0.65 ? 'manatarms' : 'spearman';
-      if (b.type === 'stable' && enemyArch > 4) type = 'knight';
+      if (b.type === 'stable') {
+        // Ride whatever breed is in the stables, favouring fast riders against archers.
+        const mix = enemyArch > 4 ? ['lightcav', 'knight', 'lancer'] : this.rng() < 0.5 ? ['knight', 'lancer', 'lightcav'] : ['lancer', 'knight', 'lightcav'];
+        type = mix.find((t) => HORSE_KEYS.every((k) => !g.unitDef(this.pid, t).cost[k] || p.res[k] >= g.unitDef(this.pid, t).cost[k]));
+        if (!type) continue;
+      }
       const cost = g.unitDef(this.pid, type).cost;
       let ok = true;
       for (const k in cost) if (p.res[k] - cost[k] < reserve[k]) ok = false;

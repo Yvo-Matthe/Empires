@@ -24,6 +24,7 @@ function makeSnapshot(game) {
       c: en.complete ? 1 : 0, p: r2(en.progress), q: en.queue.map((q) => [q.type, r2(q.progress)]),
       ry: en.rally ? [Math.round(en.rally.x), Math.round(en.rally.y)] : 0, b: en.blocked ? 1 : 0, wk: en.worker ? 1 : 0,
       rs: en.research ? [en.research.tech, r2(en.research.progress)] : 0,
+      bq: en.breed.map((q) => [q.type, r2(q.progress)]),
     };
   });
   const snap = {
@@ -32,7 +33,7 @@ function makeSnapshot(game) {
     nd: [...game.dirtyNodes].filter((n) => !n.dead).map((n) => [n.id, Math.ceil(n.amount)]),
     pr: game.projectiles.map((p) => [Math.round(p.x), Math.round(p.y), p.target.id]),
     pl: game.players.map((p) => ({
-      r: Object.fromEntries(RESOURCES.map((k) => [k, Math.floor(p.res[k])])), p: p.pop, c: p.popCap, d: p.defeated, s: p.stats,
+      r: Object.fromEntries(STOCK.map((k) => [k, Math.floor(p.res[k])])), p: p.pop, c: p.popCap, d: p.defeated, s: p.stats,
       tk: Object.keys(p.techs),
     })),
     mk: Object.fromEntries(Object.entries(game.market).map(([k, v]) => [k, r2(v)])),
@@ -79,6 +80,7 @@ function applySnapshot(game, s) {
       en.blocked = !!d.b;
       en.worker = d.wk ? 1 : null;
       en.research = d.rs ? { tech: d.rs[0], progress: d.rs[1] } : null;
+      en.breed = (d.bq || []).map(([type, progress]) => ({ type, progress }));
     }
   }
   for (const en of game.entities) if (!seen.has(en.id)) game.kill(en, null);
@@ -164,6 +166,8 @@ function netCommands(net, game, pid) {
     },
     train(b, type) {
       const p = game.players[pid], cost = game.unitDef(pid, type).cost;
+      const horse = HORSE_KEYS.find((k) => cost[k] && (p.res[k] || 0) < cost[k]);
+      if (horse) return { error: `Needs a ${HORSES[horse].name.toLowerCase()} from a Paddock` };
       if (!canAfford(p.res, cost)) return { error: 'Not enough resources' };
       if (b.queue.length >= 5) return { error: 'Queue is full' };
       pay(p.res, cost);
@@ -182,6 +186,16 @@ function netCommands(net, game, pid) {
       return { ok: true };
     },
     cancelResearch(b) { send('cancelResearch', { b: b.id }); },
+    breed(b, horse) {
+      const p = game.players[pid], cost = HORSES[horse].cost;
+      if (!canAfford(p.res, cost)) return { error: 'Not enough resources' };
+      if (b.breed.length >= 5) return { error: 'Queue is full' };
+      pay(p.res, cost);
+      b.breed.push({ type: horse, progress: 0 });
+      send('breed', { b: b.id, horse });
+      return { ok: true };
+    },
+    cancelBreed(b, i) { send('cancelBreed', { b: b.id, i }); },
     trade(b, res, action) {
       const p = game.players[pid];
       if (action === 'buy' && p.res.gold < Math.round(game.market[res])) return { error: 'Not enough gold' };

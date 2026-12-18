@@ -458,6 +458,30 @@ class Renderer {
         c.fillStyle = '#222'; c.beginPath(); c.arc(x + 13, y + h - 5, 3, 0, Math.PI * 2); c.arc(x + 27, y + h - 5, 3, 0, Math.PI * 2); c.fill();
         banner(x + w - 6, y + 14);
         break;
+      case 'paddock': {
+        c.fillStyle = '#7d9a4a'; c.fillRect(x + 3, y + 3, w - 6, h - 6);
+        c.fillStyle = '#9a8556'; c.fillRect(x + 8, y + h - 22, 22, 14);
+        roof(x + 6, y + h - 32, 26, 12, woodD);
+        // Grazing horses of three breeds.
+        const graze = (hx, hy, body, bar) => {
+          c.strokeStyle = shade(body, -0.15); c.lineWidth = 2;
+          c.beginPath(); c.moveTo(hx - 6, hy); c.lineTo(hx - 6, hy + 6); c.moveTo(hx + 5, hy); c.lineTo(hx + 5, hy + 6); c.stroke();
+          c.fillStyle = body; c.beginPath(); c.ellipse(hx, hy - 2, 9, 4.5, 0, 0, Math.PI * 2); c.fill();
+          c.beginPath(); c.moveTo(hx + 6, hy - 4); c.lineTo(hx + 12, hy + 3); c.lineTo(hx + 9, hy + 5); c.lineTo(hx + 4, hy); c.fill();
+          if (bar) { c.fillStyle = col; c.fillRect(hx - 4, hy - 6, 7, 4); }
+        };
+        const sway = Math.sin(t * 0.7 + b.id) * 3;
+        graze(x + w - 26 + sway, y + 22, '#a8754a', false);
+        graze(x + w / 2 + 6 - sway, y + 44, '#6b4226', true);
+        graze(x + w - 22, y + h - 18 + sway * 0.5, '#4a3020', true);
+        c.strokeStyle = '#7a5530'; c.lineWidth = 2;
+        c.strokeRect(x + 3, y + 3, w - 6, h - 6);
+        c.beginPath(); c.moveTo(x + 3, y + 10); c.lineTo(x + w - 3, y + 10); c.moveTo(x + 3, y + h - 3 - 7); c.lineTo(x + w - 3, y + h - 10); c.stroke();
+        c.fillStyle = '#5c4026';
+        for (let k = 0; k <= 4; k++) { c.fillRect(x + 1 + k * (w - 6) / 4, y + 1, 4, 12); c.fillRect(x + 1 + k * (w - 6) / 4, y + h - 13, 4, 12); }
+        banner(x + 12, y + 14, 14);
+        break;
+      }
       case 'market': {
         shadow();
         // Three stalls with striped awnings around a little square.
@@ -589,21 +613,36 @@ class Renderer {
     if (cav) {
       // Horse
       const leg = u.moving ? Math.sin(u.anim * 16) * 4 : 0;
-      const horse = u.type === 'paladin' ? '#ece6da' : leader ? '#2b2420' : '#6b4226';
-      c.strokeStyle = shade(horse === '#6b4226' ? horse : '#a8a090', -0.1);
-      c.lineWidth = 2.5;
+      // The breed shows: light horses are slim and bare, heavy ones bulky and barded in steel.
+      const breed = u.type === 'lightcav' ? 'light' : u.type === 'lancer' || u.type === 'paladin' ? 'heavy' : 'medium';
+      const horse = u.type === 'paladin' ? '#ece6da' : leader ? '#2b2420' : breed === 'light' ? '#a8754a' : breed === 'heavy' ? '#4a3020' : '#6b4226';
+      const bulk = breed === 'light' ? 0.85 : breed === 'heavy' ? 1.15 : 1;
+      c.strokeStyle = shade(horse === '#ece6da' ? '#a8a090' : horse, -0.1);
+      c.lineWidth = 2.5 * bulk;
       c.beginPath();
       c.moveTo(-7, 0); c.lineTo(-7 + leg, 7); c.moveTo(-3, 0); c.lineTo(-3 - leg, 7);
       c.moveTo(5, 0); c.lineTo(5 + leg, 7); c.moveTo(8, 0); c.lineTo(8 - leg, 7);
       c.stroke();
       c.fillStyle = horse;
-      c.beginPath(); c.ellipse(0, -3 + bob * 0.5, 11, 5.5, 0, 0, Math.PI * 2); c.fill();
+      c.beginPath(); c.ellipse(0, -3 + bob * 0.5, 11 * bulk, 5.5 * bulk, 0, 0, Math.PI * 2); c.fill();
       c.beginPath(); c.moveTo(7, -6); c.lineTo(14, -13); c.lineTo(17, -11); c.lineTo(11, -3); c.closePath(); c.fill();
       c.fillStyle = '#2a1a10'; c.fillRect(-12, -6, 2, 7);
-      // Caparison in player colors
-      c.fillStyle = col;
-      c.beginPath(); c.moveTo(-9, -6); c.lineTo(7, -6); c.lineTo(8, 1); c.lineTo(-10, 1); c.closePath(); c.fill();
-      c.fillStyle = trim; c.fillRect(-9, 0, 17, 1.5);
+      if (breed === 'light') {
+        // Just a saddle blanket.
+        c.fillStyle = col; c.fillRect(-5, -7, 9, 5);
+      } else {
+        // Caparison in player colors
+        c.fillStyle = col;
+        c.beginPath(); c.moveTo(-9, -6); c.lineTo(7, -6); c.lineTo(8, 1); c.lineTo(-10, 1); c.closePath(); c.fill();
+        c.fillStyle = trim; c.fillRect(-9, 0, 17, 1.5);
+      }
+      if (breed === 'heavy') {
+        // Steel barding on the head, neck and chest.
+        c.fillStyle = '#b8bec4';
+        c.beginPath(); c.moveTo(8, -6); c.lineTo(14, -13); c.lineTo(17, -11); c.lineTo(12, -4); c.closePath(); c.fill();
+        c.fillRect(7, -6, 5, 6);
+        c.fillStyle = 'rgba(255,255,255,0.35)'; c.fillRect(-9, -6, 16, 1.5);
+      }
       c.translate(0, -10 + bob * 0.5);
     } else {
       // Legs
@@ -659,7 +698,7 @@ class Renderer {
       c.fillStyle = u.type === 'paladin' ? '#e6c25a' : '#8e969e';
       c.beginPath(); c.arc(0, -15, 4.2, Math.PI, 0); c.fill();
       c.fillRect(-4.2, -15, 8.4, 2);
-      if (u.type === 'knight' || u.type === 'paladin') {
+      if (u.type === 'knight' || u.type === 'paladin' || u.type === 'lancer') {
         c.fillStyle = u.type === 'paladin' ? '#fff' : col;
         c.fillRect(-0.8, -22, 1.6, 4);
       }
@@ -700,6 +739,7 @@ class Renderer {
         c.fillStyle = shade(col, -0.2); c.beginPath(); c.arc(-5, -6, 4, 0, Math.PI * 2); c.fill();
         break;
       case 'manatarms':
+      case 'lightcav':
       case 'paladin':
       case 'leader':
         c.rotate(-0.8 + swing * 1.8);
@@ -726,6 +766,7 @@ class Renderer {
         break;
       }
       case 'knight':
+      case 'lancer':
         c.rotate(0.15 - swing * 0.4);
         c.strokeStyle = '#7a5530'; c.lineWidth = 2;
         c.beginPath(); c.moveTo(-6, 2); c.lineTo(18, -4); c.stroke();

@@ -116,6 +116,8 @@ class Match {
       case 'train': if (own(b) && b.entity === 'building') { const r = g.cmdTrain(b, m.type); if (r.error) notice(r.error); } break;
       case 'cancel': if (own(b) && b.entity === 'building') g.cmdCancel(b, num(m.i)); break;
       case 'research': if (own(b) && b.entity === 'building' && typeof m.tech === 'string') { const r = g.cmdResearch(b, m.tech); if (r.error) notice(r.error); } break;
+      case 'breed': if (own(b) && b.entity === 'building' && typeof m.horse === 'string') { const r = g.cmdBreed(b, m.horse); if (r.error) notice(r.error); } break;
+      case 'cancelBreed': if (own(b) && b.entity === 'building') g.cmdCancelBreed(b, num(m.i)); break;
       case 'cancelResearch': if (own(b) && b.entity === 'building') g.cmdCancelResearch(b); break;
       case 'trade': {
         if (!own(b) || b.entity !== 'building' || typeof m.res !== 'string') return;

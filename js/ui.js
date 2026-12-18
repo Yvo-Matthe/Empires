@@ -333,6 +333,7 @@ class UI {
       <div class="empire" style="--pc:${p.color}"><span class="crest"></span>${p.empire.name}</div>
       ${this.game.battle ? `<div class="res">⚔️ <b>${this.game.battleName || 'Battle'}</b></div><div class="res" id="battle-count"></div>` :
     `${RESOURCES.map((r) => `<div class="res" id="restip-${r}" title="${r}">${RES_ICON[r]} <b id="res-${r}">0</b><small id="vil-${r}">0</small></div>`).join('')}
+      <div class="res horses" id="res-horses" title="Horses in your stables">🐎 ${HORSE_KEYS.map((k) => `<span>${HORSES[k].tag}<b id="res-${k}">0</b></span>`).join('')}</div>
       <div class="res" title="Population">👥 <b id="res-pop">0</b></div>
       <button class="res idle-btn" id="idle-btn" title="Idle villagers (.)">💤 <b id="res-idle">0</b></button>`}
       <div class="clock" id="clock">00:00</div>
@@ -370,6 +371,8 @@ class UI {
         $('restip-' + r).title = `${r[0].toUpperCase() + r.slice(1)}: ${wf[r]} villager${wf[r] === 1 ? '' : 's'} gathering`;
       }
       $('res-idle').textContent = wf.idle;
+      for (const k of HORSE_KEYS) $('res-' + k).textContent = p.res[k] || 0;
+      $('res-horses').title = 'Horses in your stables: ' + HORSE_KEYS.map((k) => `${p.res[k] || 0} ${HORSES[k].name.toLowerCase()}`).join(', ');
       $('idle-btn').classList.toggle('alert', wf.idle > 0);
       const popEl = $('res-pop');
       popEl.textContent = `${p.pop}/${p.popCap}`;
@@ -421,6 +424,19 @@ class UI {
           if (r && r.error) this.message(r.error + '.', 'warn');
         },
       });
+    }
+    if (b.def.breeds) {
+      for (const horse of HORSE_KEYS) {
+        const def = HORSES[horse];
+        out.push({
+          icon: def.icon, label: def.tag, name: `Breed a ${def.name.toLowerCase()}`, cost: def.cost,
+          desc: `${def.desc} Takes ${def.time} seconds. You have ${this.me.res[horse] || 0}.`,
+          poor: !canAfford(this.me.res, def.cost), action: () => {
+            const r = this.cmd.breed(b, horse);
+            if (r && r.error) this.message(r.error + '.', 'warn');
+          },
+        });
+      }
     }
     for (const tech of g.researchable(b)) {
       const def = TECHS[tech];
@@ -483,7 +499,7 @@ class UI {
   showTip(el, c, key) {
     const tip = $('tooltip');
     tip.innerHTML = `<b>${c.name}</b> <span class="k">[${key}]</span>` +
-      (c.cost ? `<div class="cost">${RESOURCES.filter((r) => c.cost[r]).map((r) => `<span class="${this.me.res[r] < c.cost[r] ? 'short' : ''}">${RES_ICON[r]} ${c.cost[r]}</span>`).join(' ')}</div>` : '') +
+      (c.cost ? `<div class="cost">${STOCK.filter((r) => c.cost[r]).map((r) => `<span class="${(this.me.res[r] || 0) < c.cost[r] ? 'short' : ''}">${HORSES[r] ? `🐎 ${c.cost[r]} ${HORSES[r].name.toLowerCase()}` : `${RES_ICON[r]} ${c.cost[r]}`}</span>`).join(' ')}</div>` : '') +
       `<div>${c.desc}</div>`;
     const r = el.getBoundingClientRect();
     tip.style.left = Math.min(window.innerWidth - 270, r.left) + 'px';
@@ -534,6 +550,10 @@ class UI {
           html += `<div class="queue">${e.queue.map((q, i) => `<button class="q" data-i="${i}" title="Click to cancel">${UNITS[q.type].icon}${i === 0 ? `<i style="width:${Math.floor(q.progress * 100)}%"></i>` : ''}</button>`).join('')}</div>`;
           if (e.blocked) html += `<div class="warn">Need more houses!</div>`;
         } else if (e.def.trains) html += `<div class="status">Right-click to set a rally point.</div>`;
+        if (e.breed && e.breed.length) {
+          html += `<div class="queue">${e.breed.map((q, i) => `<button class="bq" data-i="${i}" title="${HORSES[q.type].name}: click to cancel">${HORSES[q.type].icon}<small>${HORSES[q.type].tag}</small>${i === 0 ? `<i style="width:${Math.floor(q.progress * 100)}%"></i>` : ''}</button>`).join('')}</div>`;
+        }
+        if (e.def.breeds) html += `<div class="status">In your stables: ${HORSE_KEYS.map((k) => `${this.me.res[k] || 0} ${HORSES[k].name.toLowerCase()}`).join(', ')}</div>`;
         if (e.research) {
           const t = TECHS[e.research.tech];
           html += `<div class="queue"><button class="rq" title="Click to cancel">${t.icon}<i style="width:${Math.floor(e.research.progress * 100)}%"></i></button> Researching ${t.name}</div>`;
@@ -549,6 +569,7 @@ class UI {
     }
     info.innerHTML = html;
     info.querySelectorAll('.q').forEach((b) => { b.onclick = () => this.cmd.cancel(e, +b.dataset.i); });
+    info.querySelectorAll('.bq').forEach((b) => { b.onclick = () => this.cmd.cancelBreed(e, +b.dataset.i); });
     info.querySelectorAll('.rq').forEach((b) => { b.onclick = () => this.cmd.cancelResearch(e); });
   }
 

@@ -90,8 +90,12 @@ if it has a unique unit).
   (Lumber Camp), Iron Picks and Shaft Mining (Mining Camp: stone, gold, iron).
 - **Market:** buy and sell food, wood, stone and iron for gold in lots of 100. Prices are shared by
   every player: buying raises them, selling lowers them, and they drift back over time.
+- **Horses:** a Paddock breeds three kinds of horse, which wait in your stables (top bar 🐎 L/M/H)
+  until a rider needs one. Every cavalry unit takes one horse, and the breed decides how it fights:
+  **light** horses are fast with no armour (Light Rider), **medium** horses are slower with some
+  armour (Knight), **heavy** horses are slowest but heavily barded (Armoured Lancer, Royal Paladin).
 - **Build menu:** villagers have an economy page and a military page; `X` flips between them.
-- **Army:** Barracks (Spearman, Man-at-Arms), Archery Range (Archer), Stable (Knight) and the
+- **Army:** Barracks (Spearman, Man-at-Arms), Archery Range (Archer), Stable (Light Rider, Knight, Armoured Lancer) and the
   Castle (your empire's unique unit). Spearmen counter cavalry, cavalry counters archers,
   archers counter infantry. Watch Towers, Town Centers and Castles shoot arrows.
 - **Victory:** kill the enemy leader (or destroy everything they have). When a leader dies, that

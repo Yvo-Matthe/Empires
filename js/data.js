@@ -10,22 +10,7 @@ const MAX_POP = 200;
 const CARRY_CAP = 10;
 const RESOURCES = ['food', 'wood', 'stone', 'gold', 'iron'];
 const RES_ICON = { food: '🍖', wood: '🪵', stone: '🪨', gold: '🪙', iron: '⚙️' };
-const START_RES = { food: 200, wood: 200, stone: 150, gold: 100, iron: 50, lighthorse: 0, mediumhorse: 0, heavyhorse: 0 };
-
-// Horses are bred at a Paddock and kept in the player's stables like a resource. Every
-// cavalry unit needs one, and the breed decides how fast and how armoured the rider is.
-const HORSES = {
-  lighthorse: { name: 'Light horse', icon: '🐎', tag: 'L', cost: { food: 40 }, time: 15,
-    desc: 'Fast and cheap, but no armour.' },
-  mediumhorse: { name: 'Medium horse', icon: '🐎', tag: 'M', cost: { food: 60, gold: 10 }, time: 22,
-    desc: 'Slower, carries some armour.' },
-  heavyhorse: { name: 'Heavy horse', icon: '🐎', tag: 'H', cost: { food: 80, gold: 25 }, time: 30,
-    desc: 'Slowest, wears heavy barding.' },
-};
-const HORSE_KEYS = Object.keys(HORSES);
-// Everything a player stockpiles: the five resources plus horses.
-const STOCK = [...RESOURCES, ...HORSE_KEYS];
-for (const k of HORSE_KEYS) RES_ICON[k] = HORSES[k].icon + HORSES[k].tag;
+const START_RES = { food: 200, wood: 200, stone: 150, gold: 100, iron: 50 };
 
 // Gather rates in resource per second, keyed by node kind. Hunting and fishing are the
 // fastest food but run out; farms are slow but never do.
@@ -93,27 +78,35 @@ const UNITS = {
     sight: 7, cost: { wood: 25, gold: 45 }, time: 14, tags: ['ranged'], bonus: { infantry: 2 },
     projectile: true, desc: 'Ranged unit. Strong against infantry, weak against cavalry.',
   },
-  // Cavalry: each rides one horse, and the breed sets speed and armour.
-  lightcav: {
-    name: 'Light Rider', icon: '🏇', hp: 90, atk: 7, armor: 0, range: 0.4, cooldown: 1.6, speed: 104,
-    sight: 9, cost: { food: 30, gold: 20, lighthorse: 1 }, time: 16, tags: ['cavalry'], bonus: { ranged: 3, civilian: 4 },
-    desc: 'Rides a light horse. The fastest unit: scouts, raids villagers and hunts archers.',
-  },
+  // Knights and Paladins leave the stable already mounted (stats below are on foot).
   knight: {
-    name: 'Knight', icon: '🐎', hp: 120, atk: 10, armor: 2, range: 0.4, cooldown: 1.8, speed: 84,
-    sight: 7, cost: { food: 40, gold: 50, iron: 30, mediumhorse: 1 }, time: 20, tags: ['cavalry'], bonus: { ranged: 4 },
-    desc: 'Rides a medium horse with some armour. Runs down archers, fears spearmen.',
+    name: 'Knight', icon: '🐎', hp: 70, atk: 10, armor: 2, range: 0.4, cooldown: 1.8, speed: 54,
+    sight: 7, cost: { food: 60, gold: 60, iron: 30 }, time: 20, tags: ['infantry'], bonus: { ranged: 4 }, mounted: 'mediumhorse',
+    desc: 'Comes riding a medium horse. Runs down archers, fears spearmen. Can dismount and fight on foot.',
   },
-  lancer: {
-    name: 'Armoured Lancer', icon: '🦄', hp: 150, atk: 12, armor: 5, range: 0.4, cooldown: 2, speed: 66,
-    sight: 7, cost: { food: 40, gold: 70, iron: 50, heavyhorse: 1 }, time: 26, tags: ['cavalry'], bonus: { ranged: 4, infantry: 2 },
-    desc: 'Rides a heavy horse in full barding. Slow, but very hard to bring down.',
+  // Horses are units of their own, bred at the Paddock. Any villager or soldier can mount one
+  // (right-click the horse) and dismount again. A rider adds the horse's hp and armour and
+  // moves at its speed. Mounted villagers cannot gather or build, but they haul resources.
+  lighthorse: {
+    name: 'Light Horse', icon: '🐎', hp: 40, atk: 0, armor: 0, range: 0.4, cooldown: 99, speed: 112, sight: 5,
+    cost: { food: 50 }, time: 15, tags: ['horse'], horse: true, haul: 30,
+    desc: 'Fast, but no armour. A mounted villager hauls 30.',
+  },
+  mediumhorse: {
+    name: 'Medium Horse', icon: '🐎', hp: 50, atk: 0, armor: 1, range: 0.4, cooldown: 99, speed: 92, sight: 5,
+    cost: { food: 70, gold: 15 }, time: 22, tags: ['horse'], horse: true, haul: 50,
+    desc: 'Slower, with some armour. A mounted villager hauls 50.',
+  },
+  heavyhorse: {
+    name: 'Heavy Horse', icon: '🐎', hp: 70, atk: 0, armor: 3, range: 0.4, cooldown: 99, speed: 74, sight: 5,
+    cost: { food: 90, gold: 30, iron: 15 }, time: 30, tags: ['horse'], horse: true, haul: 70,
+    desc: 'Slowest, in heavy barding. A mounted villager hauls 70.',
   },
   // Unique units, trained at the Castle by their empire only.
   paladin: {
-    name: 'Royal Paladin', icon: '🛡️', hp: 170, atk: 13, armor: 4, range: 0.4, cooldown: 1.7, speed: 80,
-    sight: 7, cost: { food: 50, gold: 70, iron: 30, heavyhorse: 1 }, time: 24, tags: ['cavalry'], bonus: { ranged: 5, infantry: 2 },
-    unique: true, desc: 'Aldermark unique unit. Elite holy cavalry in gilded plate.',
+    name: 'Royal Paladin', icon: '🛡️', hp: 100, atk: 13, armor: 3, range: 0.4, cooldown: 1.7, speed: 52,
+    sight: 7, cost: { food: 80, gold: 80, iron: 30 }, time: 24, tags: ['infantry'], bonus: { ranged: 5, infantry: 2 },
+    mounted: 'heavyhorse', unique: true, desc: 'Aldermark unique unit. Elite holy knight in gilded plate on a heavy horse.',
   },
   longbowman: {
     name: 'Longbowman', icon: '🎯', hp: 40, atk: 6, armor: 1, range: 7, cooldown: 2, speed: 54,
@@ -146,10 +139,10 @@ const BUILDINGS = {
   archeryrange: { name: 'Archery Range', icon: '🏹', size: 3, hp: 1200, armor: 2, cost: { wood: 175, gold: 25 },
     time: 35, sight: 5, trains: ['archer'], requires: 'barracks', desc: 'Trains archers.' },
   stable: { name: 'Stable', icon: '🐎', size: 3, hp: 1200, armor: 2, cost: { wood: 175, stone: 50 }, time: 35,
-    sight: 5, trains: ['lightcav', 'knight', 'lancer'], requires: 'barracks',
-    desc: 'Trains cavalry. Each rider needs a horse of the right breed from a Paddock.' },
+    sight: 5, trains: ['knight'], requires: 'barracks', desc: 'Trains knights, who come riding a medium horse.' },
   paddock: { name: 'Paddock', icon: '🐴', size: 3, hp: 700, armor: 1, cost: { wood: 120 }, time: 25, sight: 4,
-    breeds: true, requires: 'mill', desc: 'Breeds light, medium and heavy horses for your cavalry.' },
+    trains: ['lighthorse', 'mediumhorse', 'heavyhorse'], requires: 'mill',
+    desc: 'Breeds light, medium and heavy horses. Right-click a horse with a villager or soldier to mount it.' },
   tower: { name: 'Watch Tower', icon: '🗼', size: 2, hp: 900, armor: 3, cost: { wood: 25, stone: 125 }, time: 40,
     sight: 9, attack: { atk: 6, range: 7, cooldown: 2, arrows: 1 }, desc: 'Defensive tower that shoots arrows.' },
   castle: {

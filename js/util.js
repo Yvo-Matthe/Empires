@@ -24,5 +24,5 @@ function refund(res, cost, factor = 1) {
   for (const k in cost) res[k] += Math.floor(cost[k] * factor);
 }
 function costText(cost) {
-  return STOCK.filter((r) => cost[r]).map((r) => `${cost[r]} ${r}`).join(', ');
+  return RESOURCES.filter((r) => cost[r]).map((r) => `${cost[r]} ${r}`).join(', ');
 }

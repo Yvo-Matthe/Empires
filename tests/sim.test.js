@@ -17,8 +17,10 @@ test('maps are connected and symmetric for several seeds', () => {
 
 test('empires apply their bonuses', () => {
   const g = new S.Game({ seed: 3, empires: ['aldermark', 'valmont'] });
-  assert.strictEqual(g.unitDef(0, 'knight').hp, Math.round(S.UNITS.knight.hp * 1.2));
-  assert.strictEqual(g.unitDef(1, 'knight').hp, S.UNITS.knight.hp);
+  // Knights ride a medium horse, which adds its hp.
+  const knightHp = S.UNITS.knight.hp + S.UNITS.mediumhorse.hp;
+  assert.strictEqual(g.unitDef(0, 'knight').hp, Math.round(knightHp * 1.2));
+  assert.strictEqual(g.unitDef(1, 'knight').hp, knightHp);
   assert.strictEqual(g.unitDef(1, 'archer').range, S.UNITS.archer.range + 1);
   assert.strictEqual(g.buildingCost(1, 'castle').stone, 480);
   assert.strictEqual(JSON.stringify(g.trainable({ def: S.BUILDINGS.castle, owner: 0 })), JSON.stringify(['paladin']));

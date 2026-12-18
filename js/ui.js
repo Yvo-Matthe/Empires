@@ -120,6 +120,17 @@ class UI {
     }
     if (e.button !== 0) return;
     if (this.placing) { this.tryPlace(e.shiftKey); return; }
+    if (this.mode === 'haul') {
+      const t = this.pick(w.x, w.y);
+      const res = t && (t.entity === 'node' || (t.entity === 'building' && t.def.farm && t.owner === this.player)) ? t
+        : t && t.entity === 'unit' && t.owner === this.player && t.order && t.order.type === 'gather' ? t.order.target : null;
+      if (res) {
+        this.cmd.haul(this.myUnits().filter((u) => u.def.worker && u.mount), res);
+        this.r.markers.push({ x: res.x, y: res.y, t: performance.now(), color: '#ffe680' });
+      } else this.message('Click a resource or one of your gatherers to haul for.', 'warn');
+      this.mode = null;
+      return;
+    }
     if (this.mode === 'attackMove') {
       const units = this.myUnits();
       const t = this.pick(w.x, w.y);
@@ -315,7 +326,7 @@ class UI {
       this.mouseWorld = this.r.toWorld(this.mouse.x, this.mouse.y);
       this.hover = this.placing ? null : this.pick(this.mouseWorld.x, this.mouseWorld.y);
     }
-    this.r.canvas.style.cursor = this.mode === 'attackMove' ? 'crosshair' :
+    this.r.canvas.style.cursor = this.mode === 'attackMove' || this.mode === 'haul' ? 'crosshair' :
       this.hover && this.hover.entity !== 'node' && this.game.isEnemy(this.player, this.hover.owner) && this.myUnits().length ? 'crosshair' : 'default';
 
     this.panelT -= dt;
@@ -333,7 +344,6 @@ class UI {
       <div class="empire" style="--pc:${p.color}"><span class="crest"></span>${p.empire.name}</div>
       ${this.game.battle ? `<div class="res">⚔️ <b>${this.game.battleName || 'Battle'}</b></div><div class="res" id="battle-count"></div>` :
     `${RESOURCES.map((r) => `<div class="res" id="restip-${r}" title="${r}">${RES_ICON[r]} <b id="res-${r}">0</b><small id="vil-${r}">0</small></div>`).join('')}
-      <div class="res horses" id="res-horses" title="Horses in your stables">🐎 ${HORSE_KEYS.map((k) => `<span>${HORSES[k].tag}<b id="res-${k}">0</b></span>`).join('')}</div>
       <div class="res" title="Population">👥 <b id="res-pop">0</b></div>
       <button class="res idle-btn" id="idle-btn" title="Idle villagers (.)">💤 <b id="res-idle">0</b></button>`}
       <div class="clock" id="clock">00:00</div>
@@ -350,8 +360,8 @@ class UI {
       if (u.owner !== this.player || u.entity !== 'unit' || !u.def.worker) continue;
       const o = u.order;
       if (!o) out.idle++;
-      else if (o.type === 'gather' || o.type === 'return') {
-        const r = o.type === 'gather' && o.target ? (o.target.res || 'food') : u.carry.res;
+      else if (o.type === 'gather' || o.type === 'return' || o.type === 'haul') {
+        const r = o.type !== 'return' && o.target ? (o.target.res || 'food') : u.carry.res;
         if (r) out[r]++;
       }
     }
@@ -371,8 +381,6 @@ class UI {
         $('restip-' + r).title = `${r[0].toUpperCase() + r.slice(1)}: ${wf[r]} villager${wf[r] === 1 ? '' : 's'} gathering`;
       }
       $('res-idle').textContent = wf.idle;
-      for (const k of HORSE_KEYS) $('res-' + k).textContent = p.res[k] || 0;
-      $('res-horses').title = 'Horses in your stables: ' + HORSE_KEYS.map((k) => `${p.res[k] || 0} ${HORSES[k].name.toLowerCase()}`).join(', ');
       $('idle-btn').classList.toggle('alert', wf.idle > 0);
       const popEl = $('res-pop');
       popEl.textContent = `${p.pop}/${p.popCap}`;
@@ -405,8 +413,21 @@ class UI {
           icon: other === 'military' ? '🛡️' : '🌾', name: other === 'military' ? 'Military buildings' : 'Economic buildings',
           desc: 'Show the other page of buildings.', action: () => { this.buildPage = other; this.updatePanel(); },
         };
-      } else {
+      } else if (units.some((u) => !u.def.horse)) {
         out.push({ icon: '⚔️', name: 'Attack-move', desc: 'Move and fight anything on the way.', action: () => { this.mode = 'attackMove'; this.placing = null; } });
+      }
+      const riders = units.filter((u) => u.mount);
+      if (riders.some((u) => u.def.worker)) {
+        out[8] = {
+          icon: '📦', name: 'Haul', desc: 'Click a resource (or one of your gatherers): the rider waits there, takes the gatherers\' loads and rides them to a drop-off. Right-clicking a gatherer does the same. Riders hunt deer from the saddle, but get off the horse to gather anything else.',
+          action: () => { this.mode = 'haul'; this.placing = null; },
+        };
+      }
+      if (riders.length) {
+        out[10] = {
+          icon: '🦶', name: 'Dismount', desc: 'Get off the horse. It waits here and anyone can ride it again (right-click it). Villagers must dismount to gather or build.',
+          action: () => this.cmd.dismount(riders),
+        };
       }
       out[SLOT_KEYS.length - 1] = { icon: '✋', name: 'Stop', desc: 'Stop current orders.', action: () => this.cmd.stop(units) };
       return out;
@@ -424,19 +445,6 @@ class UI {
           if (r && r.error) this.message(r.error + '.', 'warn');
         },
       });
-    }
-    if (b.def.breeds) {
-      for (const horse of HORSE_KEYS) {
-        const def = HORSES[horse];
-        out.push({
-          icon: def.icon, label: def.tag, name: `Breed a ${def.name.toLowerCase()}`, cost: def.cost,
-          desc: `${def.desc} Takes ${def.time} seconds. You have ${this.me.res[horse] || 0}.`,
-          poor: !canAfford(this.me.res, def.cost), action: () => {
-            const r = this.cmd.breed(b, horse);
-            if (r && r.error) this.message(r.error + '.', 'warn');
-          },
-        });
-      }
     }
     for (const tech of g.researchable(b)) {
       const def = TECHS[tech];
@@ -499,7 +507,7 @@ class UI {
   showTip(el, c, key) {
     const tip = $('tooltip');
     tip.innerHTML = `<b>${c.name}</b> <span class="k">[${key}]</span>` +
-      (c.cost ? `<div class="cost">${STOCK.filter((r) => c.cost[r]).map((r) => `<span class="${(this.me.res[r] || 0) < c.cost[r] ? 'short' : ''}">${HORSES[r] ? `🐎 ${c.cost[r]} ${HORSES[r].name.toLowerCase()}` : `${RES_ICON[r]} ${c.cost[r]}`}</span>`).join(' ')}</div>` : '') +
+      (c.cost ? `<div class="cost">${RESOURCES.filter((r) => c.cost[r]).map((r) => `<span class="${this.me.res[r] < c.cost[r] ? 'short' : ''}">${RES_ICON[r]} ${c.cost[r]}</span>`).join(' ')}</div>` : '') +
       `<div>${c.desc}</div>`;
     const r = el.getBoundingClientRect();
     tip.style.left = Math.min(window.innerWidth - 270, r.left) + 'px';
@@ -536,10 +544,13 @@ class UI {
       <div class="hpbar"><i style="width:${hpPct}%"></i><span>${Math.ceil(e.hp)} / ${e.maxHp}</span></div>`;
     if (e.entity === 'unit') {
       html += `<div class="stats">⚔️ ${e.def.atk} &nbsp; 🛡️ ${e.def.armor}${e.def.range > 1 ? ` &nbsp; 🎯 ${e.def.range}` : ''} &nbsp; 👁️ ${e.def.sight}</div>`;
+      if (e.mount) html += `<div class="status">🐎 Riding a ${UNITS[e.mount].name.toLowerCase()}${e.def.worker ? ` · hauls up to ${UNITS[e.mount].haul}` : ''}</div>`;
+      if (e.def.horse && e.owner === this.player) html += `<div class="status">No rider. Right-click it with a villager or soldier to mount.</div>`;
       if (e.def.worker && e.owner === this.player) {
         const o = e.order;
         const what = !o ? 'Idle' : o.type === 'build' ? 'Building' : o.type === 'gather' ? `Gathering ${o.target && o.target.res ? o.target.res : 'food'}` :
-          o.type === 'return' ? 'Returning resources' : 'Moving';
+          o.type === 'return' ? 'Returning resources' : o.type === 'haul' ? `Hauling ${o.target && o.target.res ? o.target.res : 'food'} for the gatherers` :
+          o.type === 'mount' ? 'Going to mount a horse' : 'Moving';
         html += `<div class="status">${what}${e.carry.amount > 0 ? ` · carrying ${Math.floor(e.carry.amount)} ${e.carry.res}` : ''}</div>`;
       }
       html += `<div class="desc">${e.def.desc}</div>`;
@@ -550,10 +561,6 @@ class UI {
           html += `<div class="queue">${e.queue.map((q, i) => `<button class="q" data-i="${i}" title="Click to cancel">${UNITS[q.type].icon}${i === 0 ? `<i style="width:${Math.floor(q.progress * 100)}%"></i>` : ''}</button>`).join('')}</div>`;
           if (e.blocked) html += `<div class="warn">Need more houses!</div>`;
         } else if (e.def.trains) html += `<div class="status">Right-click to set a rally point.</div>`;
-        if (e.breed && e.breed.length) {
-          html += `<div class="queue">${e.breed.map((q, i) => `<button class="bq" data-i="${i}" title="${HORSES[q.type].name}: click to cancel">${HORSES[q.type].icon}<small>${HORSES[q.type].tag}</small>${i === 0 ? `<i style="width:${Math.floor(q.progress * 100)}%"></i>` : ''}</button>`).join('')}</div>`;
-        }
-        if (e.def.breeds) html += `<div class="status">In your stables: ${HORSE_KEYS.map((k) => `${this.me.res[k] || 0} ${HORSES[k].name.toLowerCase()}`).join(', ')}</div>`;
         if (e.research) {
           const t = TECHS[e.research.tech];
           html += `<div class="queue"><button class="rq" title="Click to cancel">${t.icon}<i style="width:${Math.floor(e.research.progress * 100)}%"></i></button> Researching ${t.name}</div>`;
@@ -569,7 +576,6 @@ class UI {
     }
     info.innerHTML = html;
     info.querySelectorAll('.q').forEach((b) => { b.onclick = () => this.cmd.cancel(e, +b.dataset.i); });
-    info.querySelectorAll('.bq').forEach((b) => { b.onclick = () => this.cmd.cancelBreed(e, +b.dataset.i); });
     info.querySelectorAll('.rq').forEach((b) => { b.onclick = () => this.cmd.cancelResearch(e); });
   }
 

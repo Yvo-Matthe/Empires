@@ -854,7 +854,7 @@ class Renderer {
   drawUnit(c, u) {
     const p = this.game.players[u.owner];
     const col = p.color, trim = p.trim;
-    const cav = u.def.tags.includes('cavalry');
+    const cav = u.def.tags.includes('cavalry') || u.def.horse;
     const bob = u.moving ? Math.sin(u.anim * 14) * 1.5 : 0;
     const swing = u.attackAnim > 0 ? Math.sin((u.attackAnim / 0.25) * Math.PI) : (u.working ? Math.abs(Math.sin(u.anim * 6)) : 0);
     c.save();
@@ -873,7 +873,8 @@ class Renderer {
       // Horse
       const leg = u.moving ? Math.sin(u.anim * 16) * 4 : 0;
       // The breed shows: light horses are slim and bare, heavy ones bulky and barded in steel.
-      const breed = u.type === 'lightcav' ? 'light' : u.type === 'lancer' || u.type === 'paladin' ? 'heavy' : 'medium';
+      const ride = u.def.horse ? u.type : u.mount;
+      const breed = ride === 'lighthorse' ? 'light' : ride === 'heavyhorse' ? 'heavy' : 'medium';
       const horse = u.type === 'paladin' ? '#ece6da' : leader ? '#2b2420' : breed === 'light' ? '#a8754a' : breed === 'heavy' ? '#4a3020' : '#6b4226';
       const bulk = breed === 'light' ? 0.85 : breed === 'heavy' ? 1.15 : 1;
       c.strokeStyle = shade(horse === '#ece6da' ? '#a8a090' : horse, -0.1);
@@ -886,8 +887,8 @@ class Renderer {
       c.beginPath(); c.ellipse(0, -3 + bob * 0.5, 11 * bulk, 5.5 * bulk, 0, 0, Math.PI * 2); c.fill();
       c.beginPath(); c.moveTo(7, -6); c.lineTo(14, -13); c.lineTo(17, -11); c.lineTo(11, -3); c.closePath(); c.fill();
       c.fillStyle = '#2a1a10'; c.fillRect(-12, -6, 2, 7);
-      if (breed === 'light') {
-        // Just a saddle blanket.
+      if (breed === 'light' || u.def.horse) {
+        // Just a saddle blanket (riderless horses wear their owner's color here too).
         c.fillStyle = col; c.fillRect(-5, -7, 9, 5);
       } else {
         // Caparison in player colors
@@ -902,6 +903,7 @@ class Renderer {
         c.fillRect(7, -6, 5, 6);
         c.fillStyle = 'rgba(255,255,255,0.35)'; c.fillRect(-9, -6, 16, 1.5);
       }
+      if (u.def.horse) { c.restore(); return; } // no rider
       c.translate(0, -10 + bob * 0.5);
     } else {
       // Legs
@@ -957,7 +959,7 @@ class Renderer {
       c.fillStyle = u.type === 'paladin' ? '#e6c25a' : '#8e969e';
       c.beginPath(); c.arc(0, -15, 4.2, Math.PI, 0); c.fill();
       c.fillRect(-4.2, -15, 8.4, 2);
-      if (u.type === 'knight' || u.type === 'paladin' || u.type === 'lancer') {
+      if (u.type === 'knight' || u.type === 'paladin') {
         c.fillStyle = u.type === 'paladin' ? '#fff' : col;
         c.fillRect(-0.8, -22, 1.6, 4);
       }
@@ -998,7 +1000,6 @@ class Renderer {
         c.fillStyle = shade(col, -0.2); c.beginPath(); c.arc(-5, -6, 4, 0, Math.PI * 2); c.fill();
         break;
       case 'manatarms':
-      case 'lightcav':
       case 'paladin':
       case 'leader':
         c.rotate(-0.8 + swing * 1.8);
@@ -1025,7 +1026,6 @@ class Renderer {
         break;
       }
       case 'knight':
-      case 'lancer':
         c.rotate(0.15 - swing * 0.4);
         c.strokeStyle = '#7a5530'; c.lineWidth = 2;
         c.beginPath(); c.moveTo(-6, 2); c.lineTo(18, -4); c.stroke();

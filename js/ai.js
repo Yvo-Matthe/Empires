@@ -39,7 +39,7 @@ class AIController {
     const mine = g.entities.filter((e) => e.owner === pid && !e.dead);
     const units = mine.filter((e) => e.entity === 'unit');
     const peasants = units.filter((u) => u.def.worker);
-    const army = units.filter((u) => !u.def.worker && u.type !== 'leader');
+    const army = units.filter((u) => !u.def.worker && !u.def.horse && u.type !== 'leader');
     const leader = units.find((u) => u.type === 'leader');
     const blds = mine.filter((e) => e.entity === 'building');
     if (g.battle) { this.battleThink(army, leader); return; }
@@ -53,7 +53,7 @@ class AIController {
     this.planBuildings();
     this.assignIdle();
     this.research();
-    this.breedHorses();
+    this.haulers();
     this.trade();
     this.trainArmy();
     this.useArmy();
@@ -139,10 +139,10 @@ class AIController {
     if (this.needFarm()) want.push('farm');
     if (n >= 13 && !this.count('archeryrange')) want.push('archeryrange');
     if (n >= 16 && !this.count('stable')) want.push('stable');
-    if (this.count('stable') && !this.count('paddock')) want.push('paddock');
     if (n >= 12 && this.count('miningcamp') < 2) want.push('miningcamp');
     if (t > 540 && this.count('miningcamp') < 3) want.push('miningcamp');
     if (t > 660 && !this.count('market')) want.push('market');
+    if (t > 600 && !this.count('paddock')) want.push('paddock');
     if (t > 600 && this.count('tower') < 2) want.push('tower');
     if (t > 780 && !this.count('castle')) want.push('castle');
     if (t > 720 && this.count('barracks') < 2 && p.res.wood > 350) want.push('barracks');
@@ -237,6 +237,12 @@ class AIController {
     const idle = [];
     for (const u of peasants) {
       const o = u.order;
+      if (!o && u.mount) {
+        // Riders haul wood for the lumberjacks.
+        const t = g.findGatherTarget(u, 'wood', u.x, u.y, 26 * TILE, false);
+        if (t) g.cmdHaul([u], t);
+        continue;
+      }
       if (!o) { idle.push(u); continue; }
       if (o.type === 'gather' && o.target) have[o.target.entity === 'node' ? o.target.res : 'food']++;
       else if (o.type === 'return' && u.carry.res) have[u.carry.res]++;
@@ -277,18 +283,21 @@ class AIController {
     }
   }
 
-  // Keep a couple of horses of every breed ready for the stables (and the castle).
-  breedHorses() {
-    const g = this.g, { p, blds } = this.ctx;
-    const paddock = blds.find((b) => b.def.breeds && b.complete && b.breed.length < 2);
-    if (!paddock || !this.count('stable', true)) return;
-    const queued = (k) => blds.reduce((s, b) => s + (b.breed || []).filter((q) => q.type === k).length, 0);
-    const target = { lighthorse: 2, mediumhorse: 3, heavyhorse: this.count('castle') ? 3 : 2 };
-    const horse = HORSE_KEYS.filter((k) => p.res[k] + queued(k) < target[k])
-      .sort((a, b) => (p.res[a] + queued(a)) / target[a] - (p.res[b] + queued(b)) / target[b])[0];
-    if (!horse) return;
-    const cost = HORSES[horse].cost;
-    if (p.res.food - (cost.food || 0) >= 60 && p.res.gold - (cost.gold || 0) >= 0) g.cmdBreed(paddock, horse);
+  // Two villagers on light horses haul wood for the lumberjacks.
+  haulers() {
+    const g = this.g, { p, blds, peasants } = this.ctx;
+    const paddock = blds.find((b) => b.type === 'paddock' && b.complete);
+    if (!paddock) return;
+    const horses = g.entities.filter((e) => e.owner === this.pid && !e.dead && e.def.horse);
+    const riding = peasants.filter((u) => u.mount);
+    const queued = paddock.queue.length;
+    if (horses.length + riding.length + queued < 2 && p.res.food > 150) g.cmdTrain(paddock, 'lighthorse');
+    for (const h of horses) {
+      if (peasants.some((u) => u.order && u.order.type === 'mount' && u.order.target === h)) continue;
+      const rider = peasants.filter((u) => !u.mount && u.order && u.order.type === 'gather' && u.order.target && u.order.target.res === 'wood' && u.carry.amount < 3)
+        .sort((a, b) => dist(a.x, a.y, h.x, h.y) - dist(b.x, b.y, h.x, h.y))[0];
+      if (rider) g.cmdMount([rider], h);
+    }
   }
 
   // Sell what piles up, buy what is badly short.
@@ -313,16 +322,11 @@ class AIController {
     const enemyArch = foes.filter((e) => e.def.tags.includes('ranged')).length;
     if (army.length >= 60) return;
     for (const b of blds) {
-      if (!b.complete || !b.def.trains || b.type === 'towncenter' || b.queue.length >= 2) continue;
+      if (!b.complete || !b.def.trains || b.type === 'towncenter' || b.type === 'paddock' || b.queue.length >= 2) continue;
       const options = g.trainable(b);
       let type = options[0];
       if (b.type === 'barracks') type = enemyCav > 3 && this.rng() < 0.6 ? 'spearman' : this.rng() < 0.65 ? 'manatarms' : 'spearman';
-      if (b.type === 'stable') {
-        // Ride whatever breed is in the stables, favouring fast riders against archers.
-        const mix = enemyArch > 4 ? ['lightcav', 'knight', 'lancer'] : this.rng() < 0.5 ? ['knight', 'lancer', 'lightcav'] : ['lancer', 'knight', 'lightcav'];
-        type = mix.find((t) => HORSE_KEYS.every((k) => !g.unitDef(this.pid, t).cost[k] || p.res[k] >= g.unitDef(this.pid, t).cost[k]));
-        if (!type) continue;
-      }
+      if (b.type === 'stable' && enemyArch > 4) type = 'knight';
       const cost = g.unitDef(this.pid, type).cost;
       let ok = true;
       for (const k in cost) if (p.res[k] - cost[k] < reserve[k]) ok = false;

@@ -83,6 +83,29 @@ test('a town brought down by force changes hands instead of being destroyed', ()
   assert.ok(!tc.dead, 'towns cannot be torn down');
 });
 
+test('horses can be ridden in a realm, but riderless horses cannot hold a town', () => {
+  const g = realm();
+  const tc = g.entities.find((e) => e.owner === 0 && e.type === 'towncenter');
+  const spear = g.addUnit(0, 'spearman', tc.x, tc.y1 + 2 * S.TILE);
+  const horse = g.addUnit(0, 'lighthorse', tc.x + S.TILE, tc.y1 + 2 * S.TILE);
+  const foot = spear.def.speed;
+  g.cmdSmart(0, [spear], horse.x, horse.y, horse);
+  run(g, 10);
+  assert.strictEqual(spear.mount, 'lighthorse', 'the spearman rides');
+  assert.ok(spear.def.speed > foot, 'and rides faster than he walks');
+  // Horses alone in an empty town square do not take it.
+  const site = g.map.sites.find((s) => s.capital < 0);
+  const town = g.byId.get(g.siteTC[site.id]);
+  for (const e of g.entities) if (e.owner === g.neutral && e.type !== 'towncenter' && Math.hypot(e.x - town.x, e.y - town.y) < 20 * S.TILE) g.kill(e, null);
+  for (let i = 0; i < 4; i++) g.addUnit(0, 'mediumhorse', town.x - 40 + i * 20, town.y + 3 * S.TILE);
+  run(g, 30);
+  assert.strictEqual(town.owner, g.neutral);
+  // Mounted soldiers do.
+  for (let i = 0; i < 3; i++) g.addUnit(0, 'knight', town.x - 30 + i * 20, town.y + 4 * S.TILE);
+  run(g, 30);
+  assert.strictEqual(town.owner, 0);
+});
+
 test('provinces pay taxes every minute', () => {
   const g = realm();
   const gold = g.players[0].res.gold;

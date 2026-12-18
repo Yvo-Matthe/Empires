@@ -51,7 +51,7 @@ class Game {
       this.neutral = this.players.length;
       this.players.push({
         id: this.neutral, empireKey: 'rebels', empire: EMPIRES.rebels, trim: EMPIRES.rebels.trim, team: -1, color: EMPIRES.rebels.color,
-        res: Object.fromEntries(STOCK.map((r) => [r, 0])), techs: {}, pop: 0, popCap: 0, defeated: false, ai: false, neutral: true,
+        res: Object.fromEntries(RESOURCES.map((r) => [r, 0])), techs: {}, pop: 0, popCap: 0, defeated: false, ai: false, neutral: true,
         name: EMPIRES.rebels.name, stats: { trained: 0, killed: 0, lost: 0, gathered: 0, built: 0 },
       });
     }
@@ -83,7 +83,7 @@ class Game {
     const c = this.map.w / 2;
     const spots = [[c - 14, c + 14], [c + 13, c - 13]];
     for (const p of this.players) {
-      p.res = Object.fromEntries(STOCK.map((r) => [r, 0]));
+      p.res = Object.fromEntries(RESOURCES.map((r) => [r, 0]));
       const [sx, sy] = spots[p.id];
       this.clearArea(sx, sy, 8);
       const army = battle.armies[p.id];
@@ -210,7 +210,7 @@ class Game {
     const count = new Map();
     let defended = false;
     this.forEntitiesNear(b.x, b.y, (SIEGE_RANGE + 2) * TILE, (e) => {
-      if (e.entity !== 'unit' || e.dead || e.def.worker || dist(e.x, e.y, b.x, b.y) > (SIEGE_RANGE + 2) * TILE) return;
+      if (e.entity !== 'unit' || e.dead || e.def.worker || e.def.horse || dist(e.x, e.y, b.x, b.y) > (SIEGE_RANGE + 2) * TILE) return; // riderless horses neither hold nor defend a town
       if (!this.isEnemy(e.owner, b.owner)) { defended = true; return; }
       if (dist(e.x, e.y, b.x, b.y) <= SIEGE_RANGE * TILE) count.set(e.owner, (count.get(e.owner) || 0) + 1);
     });
@@ -262,6 +262,7 @@ class Game {
       let leader = false;
       for (const u of this.entities) {
         if (u.owner !== p.id || u.dead || u.entity !== 'unit') continue;
+        if (u.def.horse) continue; // riderless horses stay behind
         if (u.type === 'leader') leader = true;
         else units[u.type] = (units[u.type] || 0) + 1;
       }
@@ -279,16 +280,26 @@ class Game {
   isAlly(a, b) { return a === b || this.players[a].team === this.players[b].team; }
 
   // ---------- stats with empire modifiers ----------
-  unitDef(pid, type) {
-    const key = pid + ':' + type;
+  // Stats of a unit type, optionally riding a horse (by default the horse it is trained on).
+  unitDef(pid, type, mount = UNITS[type].mounted || null) {
+    const key = pid + ':' + type + ':' + (mount || '');
     let d = this.defCache.get(key);
     if (!d) {
       const mods = this.players[pid].empire.mods;
-      d = { ...UNITS[type], type };
-      d.hp = Math.round(d.hp * ((mods.unitHp || {})[type] || 1));
-      d.range += (mods.unitRange || {})[type] || 0;
+      d = { ...UNITS[type], type, mount };
       d.speed *= (mods.unitSpeed || {})[type] || 1;
       if (d.worker) d.speed *= this.techEffect(pid, 'speed');
+      if (mount) {
+        // The rider adds the horse's hp and armour and moves at the horse's pace.
+        const h = UNITS[mount];
+        d.hp += h.hp;
+        d.armor += h.armor;
+        d.speed = h.speed * 0.93;
+        d.sight += 1;
+        d.tags = [...d.tags.filter((t) => t !== 'infantry'), 'cavalry'];
+      }
+      d.hp = Math.round(d.hp * ((mods.unitHp || {})[type] || 1));
+      d.range += (mods.unitRange || {})[type] || 0;
       const cm = (mods.unitCost || {})[type] || 1;
       d.cost = Object.fromEntries(Object.entries(d.cost).map(([k, v]) => [k, Math.round(v * cm)]));
       if (type === 'leader') d.name = this.players[pid].empire.leader;
@@ -340,11 +351,11 @@ class Game {
   }
 
   // ---------- entity creation ----------
-  addUnit(pid, type, x, y, id = this.nextId++) {
-    const def = this.unitDef(pid, type);
+  addUnit(pid, type, x, y, id = this.nextId++, mount = UNITS[type].mounted || null) {
+    const def = this.unitDef(pid, type, mount);
     const u = {
-      id, entity: 'unit', type, def, owner: pid, x, y, hp: def.hp, maxHp: def.hp,
-      radius: def.tags.includes('cavalry') ? 10 : 7, order: null, path: [], finalPoint: null,
+      id, entity: 'unit', type, def, mount, owner: pid, x, y, hp: def.hp, maxHp: def.hp,
+      radius: def.tags.includes('cavalry') || def.horse ? 10 : 7, order: null, path: [], finalPoint: null,
       carry: { res: null, amount: 0 }, cooldown: 0, scanT: Math.random() * 0.5, repathT: 0,
       facing: 1, moving: false, anim: Math.random() * 10, lastHit: -99, attackAnim: 0,
     };
@@ -362,7 +373,7 @@ class Game {
       x: (tx + def.size / 2) * TILE, y: (ty + def.size / 2) * TILE,
       x0: tx * TILE, y0: ty * TILE, x1: (tx + def.size) * TILE, y1: (ty + def.size) * TILE,
       maxHp: def.hp, hp: complete ? def.hp : Math.max(1, def.hp * 0.1), complete, progress: complete ? 1 : 0,
-      queue: [], research: null, breed: [], rally: null, cooldown: 0, worker: null, lastHit: -99, blocked: false,
+      queue: [], research: null, rally: null, cooldown: 0, worker: null, lastHit: -99, blocked: false,
     };
     for (let y = ty; y < ty + def.size; y++) for (let x = tx; x < tx + def.size; x++) {
       const i = y * this.map.w + x;
@@ -423,22 +434,142 @@ class Game {
     if (!this.buildingUnlocked(pid, type)) return { error: `Requires ${BUILDINGS[BUILDINGS[type].requires].name}` };
     if (!canAfford(p.res, cost)) return { error: 'Not enough resources' };
     if (!this.canPlace(pid, type, tx, ty)) return { error: 'Cannot build there' };
+    if (builders.length && builders.every((u) => u.mount)) return { error: 'Dismount to build' };
     pay(p.res, cost);
     const b = this.addBuilding(pid, type, tx, ty, false);
     this.cmdBuild(builders, b);
     return { building: b };
   }
 
+  // Riders must dismount to build.
   cmdBuild(units, b) {
-    for (const u of units) if (u.def.worker) this.setOrder(u, { type: 'build', target: b });
+    for (const u of units) if (u.def.worker && !u.mount) this.setOrder(u, { type: 'build', target: b });
   }
 
+  // Mounted villagers hunt from the saddle; for anything else they get off the horse first.
   cmdGather(units, target) {
-    for (const u of units) if (u.def.worker) this.setOrder(u, { type: 'gather', target });
+    for (const u of units) {
+      if (!u.def.worker) continue;
+      if (u.mount && !this.huntable(target)) this.cmdDismount([u]);
+      this.setOrder(u, { type: 'gather', target });
+    }
+  }
+  huntable(t) { return !!t && t.entity === 'node' && t.kind === 'deer'; }
+
+  // Mounted villagers wait at a resource and carry the gatherers' loads to a drop-off.
+  cmdHaul(units, target) {
+    if (!target || (target.entity !== 'node' && !(target.entity === 'building' && target.def.farm))) return;
+    for (const u of units) if (u.def.worker && u.mount) this.setOrder(u, { type: 'haul', target });
+  }
+
+  canMount(u) { return u.entity === 'unit' && !u.dead && !u.mount && !u.def.horse && u.type !== 'leader'; }
+
+  // Send the nearest unit that can ride to each horse; anyone left over just walks there.
+  cmdMount(units, horse) {
+    const riders = units.filter((u) => this.canMount(u)).sort((a, b) => dist(a.x, a.y, horse.x, horse.y) - dist(b.x, b.y, horse.x, horse.y));
+    if (riders.length) this.setOrder(riders[0], { type: 'mount', target: horse });
+    return riders[0] || null;
+  }
+
+  cmdDismount(units) {
+    for (const u of units) {
+      if (u.dead || !u.mount || u.entity !== 'unit') continue;
+      const ratio = u.hp / u.maxHp, mount = u.mount;
+      const t = this.freeTileNear({ tx: Math.floor(u.x / TILE), ty: Math.floor(u.y / TILE), size: 1 }, u.x + TILE, u.y);
+      const [hx, hy] = t ? [(t[0] + 0.5) * TILE, (t[1] + 0.5) * TILE] : [u.x + 12, u.y];
+      const h = this.addUnit(u.owner, mount, hx, hy, this.nextId++, null);
+      h.hp = Math.max(1, h.maxHp * ratio);
+      this.setMount(u, null);
+      this.setOrder(u, null);
+    }
+  }
+
+  // Change what a unit rides, keeping its share of health.
+  setMount(u, mount, hp) {
+    const ratio = u.hp / u.maxHp;
+    u.mount = mount;
+    u.def = this.unitDef(u.owner, u.type, mount);
+    u.maxHp = u.def.hp;
+    u.hp = Math.max(1, Math.min(u.maxHp, hp !== undefined ? hp : ratio * u.maxHp));
+    u.radius = u.def.tags.includes('cavalry') ? 10 : 7;
+  }
+
+  doMount(u, o, dt) {
+    const h = o.target;
+    if (!h || h.dead || h.owner !== u.owner || !h.def.horse || !this.canMount(u)) { u.order = null; return; }
+    if (this.edgeDist(u, h) <= INTERACT) {
+      // Rider and horse become one unit: their health adds up.
+      const hp = u.hp + h.hp * (this.unitDef(u.owner, u.type, h.type).hp - this.unitDef(u.owner, u.type, null).hp) / h.maxHp;
+      h.dead = true; // the horse is not lost, it is ridden
+      this.events.push({ type: 'mounted', id: h.id, owner: u.owner });
+      this.setMount(u, h.type, hp);
+      u.order = null;
+      return;
+    }
+    u.repathT -= dt;
+    if (this.edgeDist(u, h) < 1.5 * TILE) { this.stepToward(u, h.x, h.y, dt); return; }
+    if (!u.path.length || u.repathT <= 0) {
+      u.repathT = 0.8;
+      this.pathToEntity(u, h);
+      if (!u.path.length) {
+        // Already next to the horse's tile: walk straight up to it.
+        if (this.edgeDist(u, h) < 3 * TILE) { this.stepToward(u, h.x, h.y, dt); return; }
+        if (++u.stuck > 6) u.order = null;
+        return;
+      }
+    }
+    this.follow(u, dt);
+  }
+
+  // A mounted villager waits by a resource, takes the loads of villagers gathering there and
+  // rides them to a drop-off, so the gatherers never have to walk.
+  haulCap(u) { return u.mount ? UNITS[u.mount].haul : 0; }
+  doHaul(u, o, dt) {
+    let t = o.target;
+    const res = t ? (t.entity === 'node' ? t.res : 'food') : u.carry.res;
+    if (!u.mount) { this.setOrder(u, t ? { type: 'gather', target: t } : null); return; }
+    if (!t || t.dead || (t.entity === 'node' && t.amount <= 0)) {
+      t = o.target = res ? this.findGatherTarget(u, res, t ? t.x : u.x, t ? t.y : u.y, 14 * TILE, false) : null;
+      u.path = [];
+      if (!t) { if (u.carry.amount > 0) this.setOrder(u, { type: 'return', next: null, haul: true }); else u.order = null; return; }
+    }
+    if (u.carry.amount > 0 && u.carry.res !== res) u.carry.amount = 0;
+    const cap = this.haulCap(u);
+    o.wait = (o.wait || 0) + dt;
+    if (u.carry.amount >= cap - 0.01 || (u.carry.amount > 0 && o.wait > 25)) {
+      this.setOrder(u, { type: 'return', next: t, haul: true });
+      return;
+    }
+    if (dist(u.x, u.y, t.x, t.y) > 2.5 * TILE) {
+      if (!u.path.length) {
+        this.pathToEntity(u, t);
+        if (!u.path.length) {
+          if (dist(u.x, u.y, t.x, t.y) < 4 * TILE) { this.stepToward(u, t.x, t.y, dt); return; }
+          if (++u.stuck > 6) u.order = null;
+          return;
+        }
+      }
+      this.follow(u, dt);
+      return;
+    }
+    u.path = [];
+    // Take over loads from villagers on foot working this resource nearby.
+    for (const v of this.entities) {
+      if (v === u || v.dead || v.entity !== 'unit' || v.owner !== u.owner || !v.def.worker || v.mount) continue;
+      if (v.carry.res !== res || v.carry.amount < 2 || dist(u.x, u.y, v.x, v.y) > 4 * TILE) continue;
+      if (!v.order || (v.order.type !== 'gather' && v.order.type !== 'return')) continue;
+      const amt = Math.min(v.carry.amount, cap - u.carry.amount);
+      if (amt <= 0) break;
+      v.carry.amount -= amt;
+      u.carry.res = res;
+      u.carry.amount += amt;
+      o.wait = 0;
+      if (v.order.type === 'return' && v.carry.amount <= 0) this.afterDropoff(v, v.order);
+    }
   }
 
   cmdAttack(units, target) {
-    for (const u of units) this.setOrder(u, { type: 'attack', target });
+    for (const u of units) if (!u.def.horse) this.setOrder(u, { type: 'attack', target });
   }
 
   cmdStop(units) {
@@ -485,7 +616,22 @@ class Game {
       this.cmdAttack(units, target);
       return 'attack';
     }
+    // Right-click your own riderless horse to mount it.
+    if (target && target.entity === 'unit' && target.owner === pid && target.def.horse && units.some((u) => this.canMount(u))) {
+      const rider = this.cmdMount(units, target);
+      const rest = units.filter((u) => u !== rider);
+      if (rest.length) this.cmdMove(rest, x, y);
+      return 'mount';
+    }
     const workers = units.filter((u) => u.def.worker), others = units.filter((u) => !u.def.worker);
+    // Right-click one of your gatherers with a mounted villager to haul for them.
+    if (target && target.entity === 'unit' && target.owner === pid && target.def.worker && !target.mount &&
+        target.order && target.order.type === 'gather' && workers.some((u) => u.mount)) {
+      this.cmdHaul(workers.filter((u) => u.mount), target.order.target);
+      const rest = units.filter((u) => !(u.def.worker && u.mount));
+      if (rest.length) this.cmdMove(rest, x, y);
+      return 'haul';
+    }
     let kind = 'move';
     if (target && target.entity === 'node') {
       this.cmdGather(workers, target);
@@ -519,8 +665,6 @@ class Game {
     if (!b.complete || !this.trainable(b).includes(type)) return { error: 'Cannot train that here' };
     if (b.queue.length >= 5) return { error: 'Queue is full' };
     const def = this.unitDef(b.owner, type);
-    const horse = HORSE_KEYS.find((k) => def.cost[k] && (p.res[k] || 0) < def.cost[k]);
-    if (horse) return { error: `Needs a ${HORSES[horse].name.toLowerCase()} from a Paddock` };
     if (!canAfford(p.res, def.cost)) return { error: 'Not enough resources' };
     pay(p.res, def.cost);
     b.queue.push({ type, progress: 0 });
@@ -541,24 +685,6 @@ class Game {
     pay(p.res, def.cost);
     b.research = { tech, progress: 0 };
     return { ok: true };
-  }
-
-  // Queue a horse at a Paddock. Horses go to the player's stock, not onto the map.
-  cmdBreed(b, horse) {
-    const p = this.players[b.owner];
-    if (!Object.prototype.hasOwnProperty.call(HORSES, horse) || !b.complete || !b.def.breeds) return { error: 'Cannot breed that here' };
-    if (b.breed.length >= 5) return { error: 'Queue is full' };
-    if (!canAfford(p.res, HORSES[horse].cost)) return { error: 'Not enough resources' };
-    pay(p.res, HORSES[horse].cost);
-    b.breed.push({ type: horse, progress: 0 });
-    return { ok: true };
-  }
-
-  cmdCancelBreed(b, index) {
-    const q = b.breed && b.breed[index];
-    if (!q) return;
-    refund(this.players[b.owner].res, HORSES[q.type].cost);
-    b.breed.splice(index, 1);
   }
 
   cmdCancelResearch(b) {
@@ -756,10 +882,10 @@ class Game {
     for (const e of this.entities) {
       if (e.dead) continue;
       const p = this.players[e.owner];
-      if (e.entity === 'unit') p.pop++;
-      else {
+      // Riderless horses take no population.
+      if (e.entity === 'unit') { if (!e.def.horse) p.pop++; } else {
         if (e.complete && e.def.pop) p.popCap += e.def.pop;
-        if (e.queue.length && e.queue[0].progress > 0) p.pop++;
+        if (e.queue.length && e.queue[0].progress > 0 && !UNITS[e.queue[0].type].horse) p.pop++;
       }
     }
     for (const p of this.players) p.popCap = Math.min(MAX_POP, p.popCap);
@@ -792,6 +918,8 @@ class Game {
       case 'gather': this.doGather(u, o, dt); break;
       case 'return': this.doReturn(u, o, dt); break;
       case 'build': this.doBuild(u, o, dt); break;
+      case 'mount': this.doMount(u, o, dt); break;
+      case 'haul': this.doHaul(u, o, dt); break;
     }
   }
 
@@ -799,7 +927,7 @@ class Game {
     u.scanT -= dt;
     if (u.scanT > 0) return;
     u.scanT = 0.5;
-    if (u.def.worker) return;
+    if (u.def.worker || u.def.horse) return;
     const t = this.findEnemy(u, u.def.sight * TILE);
     if (t) this.setOrder(u, { type: 'attack', target: t, auto: { x: u.x, y: u.y } });
   }
@@ -901,7 +1029,7 @@ class Game {
     }
     if (target.hp <= 0) { this.kill(target, attacker); return; }
     // Idle soldiers fight back; peasants keep working.
-    if (target.entity === 'unit' && !target.def.worker && attacker && attacker.entity === 'unit' && !attacker.dead &&
+    if (target.entity === 'unit' && !target.def.worker && !target.def.horse && attacker && attacker.entity === 'unit' && !attacker.dead &&
         (!target.order || target.order.type === 'move' && this.players[target.owner].ai)) {
       this.setOrder(target, { type: 'attack', target: attacker, auto: { x: target.x, y: target.y } });
     }
@@ -927,8 +1055,6 @@ class Game {
       e.queue = [];
       if (e.research && !killer) refund(p.res, TECHS[e.research.tech].cost);
       e.research = null;
-      if (!killer) for (const q of e.breed) refund(p.res, HORSES[q.type].cost);
-      e.breed = [];
     }
     if (killer && killer.owner !== undefined && killer.owner !== e.owner) this.players[killer.owner].stats.killed++;
     this.events.push({ type: 'death', id: e.id, owner: e.owner });
@@ -998,14 +1124,15 @@ class Game {
   nodeKind(t) { return t.entity === 'node' ? t.kind : 'farm'; }
 
   // Nearest gatherable thing for a resource type.
-  findGatherTarget(u, res, x = u.x, y = u.y, maxDist = 14 * TILE) {
+  // A mounted villager only looks for deer to hunt, unless it is hauling.
+  findGatherTarget(u, res, x = u.x, y = u.y, maxDist = 14 * TILE, huntOnly = !!u.mount) {
     let best = null, bestD = maxDist;
     forNodesNear(this.map, x, y, maxDist, (n) => {
-      if (n.res !== res || n.amount <= 0 || n.badUntil > this.time) return;
+      if (n.res !== res || n.amount <= 0 || n.badUntil > this.time || (huntOnly && n.kind !== 'deer')) return;
       const d = Math.abs(n.x - x) + Math.abs(n.y - y);
       if (d < bestD) { bestD = d; best = n; }
     });
-    if (res === 'food') {
+    if (res === 'food' && !huntOnly) {
       for (const b of this.entities) {
         if (b.entity !== 'building' || !b.def.farm || b.owner !== u.owner || !this.validGatherTarget(u, b)) continue;
         if (b.worker !== null && b.worker !== u.id) continue;
@@ -1027,6 +1154,8 @@ class Game {
   }
 
   doGather(u, o, dt) {
+    // Riders only hunt; any other resource means getting off the horse.
+    if (u.mount && o.target && !this.huntable(o.target) && this.validGatherTarget(u, o.target)) { this.cmdDismount([u]); u.order = o; }
     let t = o.target;
     if (!this.validGatherTarget(u, t)) {
       const res = t ? (t.entity === 'node' ? t.res : 'food') : u.carry.res;
@@ -1044,7 +1173,7 @@ class Game {
     }
     const res = t.entity === 'node' ? t.res : 'food';
     if (u.carry.amount > 0 && u.carry.res !== res) { u.carry.amount = 0; }
-    if (u.carry.amount >= this.carryCap(u.owner)) {
+    if (u.carry.amount >= (u.mount ? this.haulCap(u) : this.carryCap(u.owner))) {
       u.lastNode = t;
       this.releaseFarm(u);
       this.setOrder(u, { type: 'return', next: t });
@@ -1126,12 +1255,19 @@ class Game {
   }
 
   afterDropoff(u, o) {
+    if (u.mount && o.haul) {
+      const next = o.next && !o.next.dead && (o.next.entity !== 'node' || o.next.amount > 0) ? o.next : null;
+      if (next) this.setOrder(u, { type: 'haul', target: next });
+      else u.order = null;
+      return;
+    }
     const next = o.next && this.validGatherTarget(u, o.next) ? o.next : this.findGatherTarget(u, u.carry.res || (o.next && o.next.res) || 'food', o.next ? o.next.x : u.x, o.next ? o.next.y : u.y);
     if (next) this.setOrder(u, { type: 'gather', target: next });
     else u.order = null;
   }
 
   doBuild(u, o, dt) {
+    if (u.mount) { u.order = null; return; }
     const b = o.target;
     if (!b || b.dead || (b.complete && b.hp >= b.maxHp)) {
       if (b && !b.dead && b.complete) this.afterBuild(u, b);
@@ -1195,15 +1331,6 @@ class Game {
   // ---------- buildings ----------
   updateBuilding(b, dt) {
     if (!b.complete) return;
-    if (b.breed.length) {
-      const q = b.breed[0];
-      q.progress += dt / HORSES[q.type].time;
-      if (q.progress >= 1) {
-        b.breed.shift();
-        this.players[b.owner].res[q.type]++;
-        this.events.push({ type: 'bred', owner: b.owner, horse: q.type });
-      }
-    }
     if (b.research) {
       const r = b.research;
       r.progress += dt / TECHS[r.tech].time;
@@ -1215,9 +1342,10 @@ class Game {
     if (b.queue.length) {
       const q = b.queue[0];
       const p = this.players[b.owner];
-      if (q.progress === 0 && p.pop >= p.popCap) b.blocked = true;
+      const horse = UNITS[q.type].horse;
+      if (q.progress === 0 && !horse && p.pop >= p.popCap) b.blocked = true;
       else {
-        if (q.progress === 0) p.pop++;
+        if (q.progress === 0 && !horse) p.pop++;
         b.blocked = false;
         q.progress += dt / this.unitDef(b.owner, q.type).time;
         if (q.progress >= 1) {
@@ -1253,7 +1381,7 @@ class Game {
     this.players[pid].techs[tech] = true;
     // Speed techs change unit stats: rebuild this player's cached definitions.
     for (const k of [...this.defCache.keys()]) if (k.startsWith(pid + ':')) this.defCache.delete(k);
-    for (const u of this.entities) if (u.entity === 'unit' && u.owner === pid) u.def = this.unitDef(pid, u.type);
+    for (const u of this.entities) if (u.entity === 'unit' && u.owner === pid) u.def = this.unitDef(pid, u.type, u.mount);
     this.events.push({ type: 'researched', owner: pid, tech });
   }
 

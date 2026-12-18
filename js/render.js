@@ -2,6 +2,10 @@
 // Canvas renderer. All art is drawn procedurally, so the game ships without image assets.
 
 const SKIN = '#e8b98f';
+const CHUNK = 16; // tiles per side of a cached terrain chunk
+const OVERVIEW = 4; // overview pixels per tile
+const OVERVIEW_ZOOM = 0.2; // below this zoom the map is shown as the painted overview
+const FULL_ZOOM = 0.6; // from this zoom up, terrain is drawn at full resolution
 
 function shade(hex, amt) {
   const n = parseInt(hex.slice(1), 16);
@@ -14,22 +18,27 @@ class Renderer {
     this.canvas = canvas;
     this.ctx = canvas.getContext('2d');
     this.game = game;
+    this.W = game.map.w;
+    this.H = game.map.h;
     this.cam = { x: 0, y: 0, zoom: 1 };
     this.rng = mulberry32(game.seed + 99);
-    this.tileNoise = new Float32Array(MAP_W * MAP_H).map(() => this.rng());
+    this.tileNoise = new Float32Array(this.W * this.H).map(() => this.rng());
     this.markers = []; // command feedback
     this.pings = []; // minimap alerts
     this.buildTerrain();
+    this.visionSeen = -1;
     this.fog = document.createElement('canvas');
-    this.fog.width = MAP_W;
-    this.fog.height = MAP_H;
+    this.fog.width = this.W;
+    this.fog.height = this.H;
     this.fogCtx = this.fog.getContext('2d');
-    this.fogImg = this.fogCtx.createImageData(MAP_W, MAP_H);
+    this.fogImg = this.fogCtx.createImageData(this.W, this.H);
     this.miniBase = null;
   }
 
   get viewW() { return this.canvas.width / this.cam.zoom; }
   get viewH() { return this.canvas.height / this.cam.zoom; }
+  // Zoomed far enough out to see the whole map, but no further.
+  get minZoom() { return Math.min(0.5, Math.min(this.canvas.width / (this.W * TILE), this.canvas.height / (this.H * TILE)) * 0.9); }
 
   centerOn(x, y) {
     this.cam.x = x - this.viewW / 2;
@@ -37,27 +46,59 @@ class Renderer {
     this.clampCam();
   }
   clampCam() {
-    this.cam.x = clamp(this.cam.x, -64, MAP_W * TILE - this.viewW + 64);
-    this.cam.y = clamp(this.cam.y, -64, MAP_H * TILE - this.viewH + 64);
+    this.cam.zoom = clamp(this.cam.zoom, this.minZoom, 1.6);
+    const mw = this.W * TILE, mh = this.H * TILE;
+    this.cam.x = this.viewW > mw ? (mw - this.viewW) / 2 : clamp(this.cam.x, -64, mw - this.viewW + 64);
+    this.cam.y = this.viewH > mh ? (mh - this.viewH) / 2 : clamp(this.cam.y, -64, mh - this.viewH + 64);
   }
   toWorld(sx, sy) { return { x: this.cam.x + sx / this.cam.zoom, y: this.cam.y + sy / this.cam.zoom }; }
 
   // ---------- terrain ----------
+  // The ground is drawn in chunks of CHUNK x CHUNK tiles, on demand, at full or half
+  // resolution depending on the zoom, so even the biggest realm fits in memory. Far out, a
+  // painted overview of the whole map takes over.
   buildTerrain() {
-    this.terrain = document.createElement('canvas');
-    this.terrain.width = MAP_W * TILE;
-    this.terrain.height = MAP_H * TILE;
-    this.tctx = this.terrain.getContext('2d');
-    for (let y = 0; y < MAP_H; y++) for (let x = 0; x < MAP_W; x++) this.drawGround(x, y);
-    for (const n of this.game.map.nodes) this.drawNode(this.tctx, n);
+    this.chunks = [new Map(), new Map()]; // [half resolution, full resolution]
+    this.chunkBudget = 0;
+    this.buildOverview();
   }
 
-  drawGround(tx, ty) {
-    const c = this.tctx, map = this.game.map, i = ty * MAP_W + tx;
+  chunk(cx, cy, full) {
+    const cache = this.chunks[full ? 1 : 0], key = cy * 10000 + cx;
+    let ch = cache.get(key);
+    if (ch) { cache.delete(key); cache.set(key, ch); return ch; }
+    if (this.chunkBudget <= 0) return null;
+    this.chunkBudget--;
+    const scale = full ? 1 : 0.5, px = CHUNK * TILE * scale;
+    ch = document.createElement('canvas');
+    ch.width = px; ch.height = px;
+    const c = ch.getContext('2d');
+    c.scale(scale, scale);
+    c.translate(-cx * CHUNK * TILE, -cy * CHUNK * TILE);
+    this.paintArea(c, cx * CHUNK, cy * CHUNK, cx * CHUNK + CHUNK - 1, cy * CHUNK + CHUNK - 1);
+    cache.set(key, ch);
+    const cap = full ? 90 : 220;
+    while (cache.size > cap) cache.delete(cache.keys().next().value);
+    return ch;
+  }
+
+  // Ground, then the resources standing on it (a one-tile margin catches art that overhangs).
+  paintArea(c, x0, y0, x1, y1) {
+    const W = this.W, H = this.H, map = this.game.map;
+    for (let y = Math.max(0, y0); y <= Math.min(H - 1, y1); y++) for (let x = Math.max(0, x0); x <= Math.min(W - 1, x1); x++) this.drawGround(c, x, y);
+    for (let y = Math.max(0, y0 - 1); y <= Math.min(H - 1, y1 + 1); y++) for (let x = Math.max(0, x0 - 1); x <= Math.min(W - 1, x1 + 1); x++) {
+      const n = map.nodeAt[y * W + x];
+      if (n && !n.dead) this.drawNode(c, n);
+    }
+  }
+
+  drawGround(c, tx, ty) {
+    const map = this.game.map, i = ty * this.W + tx;
     const nz = this.tileNoise[i];
     const px = tx * TILE, py = ty * TILE;
     const t = map.terrain[i];
-    if (t === T_WATER) {
+    const land = (x, y) => { if (x < 0 || y < 0 || x >= this.W || y >= this.H) return false; const k = map.terrain[y * this.W + x]; return k !== T_WATER && k !== T_BRIDGE; };
+    if (t === T_WATER || t === T_BRIDGE) {
       c.fillStyle = `hsl(205, 55%, ${32 + nz * 5}%)`;
       c.fillRect(px, py, TILE, TILE);
       c.strokeStyle = 'rgba(255,255,255,0.12)';
@@ -67,24 +108,107 @@ class Renderer {
       c.stroke();
       // Sandy shore on land-facing edges.
       c.fillStyle = '#c9b47a';
-      const land = (x, y) => x >= 0 && y >= 0 && x < MAP_W && y < MAP_H && map.terrain[y * MAP_W + x] !== T_WATER;
       if (land(tx, ty - 1)) c.fillRect(px, py, TILE, 4);
       if (land(tx, ty + 1)) c.fillRect(px, py + TILE - 4, TILE, 4);
       if (land(tx - 1, ty)) c.fillRect(px, py, 4, TILE);
       if (land(tx + 1, ty)) c.fillRect(px + TILE - 4, py, 4, TILE);
+      if (t === T_BRIDGE) {
+        // Wooden planks across the water.
+        c.fillStyle = '#7a5532';
+        c.fillRect(px, py + 2, TILE, TILE - 4);
+        c.fillStyle = '#5c3d22';
+        for (let k = 0; k < 4; k++) c.fillRect(px + k * 8 + 1, py + 2, 1.5, TILE - 4);
+        c.fillStyle = '#3e2a17';
+        c.fillRect(px, py + 1, TILE, 2); c.fillRect(px, py + TILE - 3, TILE, 2);
+      }
       return;
     }
-    if (t === T_DIRT) c.fillStyle = `hsl(${38 + nz * 6}, 32%, ${36 + nz * 5}%)`;
+    if (t === T_MOUNTAIN) {
+      // Rocky crags, lighter on top: shaded by the height of the land.
+      const h = map.height ? map.height[i] : 0.5;
+      c.fillStyle = `hsl(${30 + nz * 10}, ${10 + nz * 6}%, ${30 + h * 18 + nz * 6}%)`;
+      c.fillRect(px, py, TILE, TILE);
+      const r = mulberry32(i * 11 + 5);
+      for (let k = 0; k < 2; k++) {
+        const cx = px + 6 + r() * 20, cy = py + 10 + r() * 16, s = 7 + r() * 7;
+        c.fillStyle = `hsl(30, 8%, ${22 + r() * 8}%)`;
+        c.beginPath(); c.moveTo(cx - s, cy + s * 0.5); c.lineTo(cx, cy - s); c.lineTo(cx + s, cy + s * 0.5); c.closePath(); c.fill();
+        c.fillStyle = `hsl(30, 6%, ${48 + r() * 12}%)`;
+        c.beginPath(); c.moveTo(cx - s * 0.2, cy - s * 0.6); c.lineTo(cx, cy - s); c.lineTo(cx + s * 0.45, cy - s * 0.3); c.closePath(); c.fill();
+      }
+      return;
+    }
+    if (t === T_ROAD) c.fillStyle = `hsl(${36 + nz * 5}, 30%, ${46 + nz * 5}%)`;
+    else if (t === T_DIRT) c.fillStyle = `hsl(${38 + nz * 6}, 32%, ${36 + nz * 5}%)`;
     else c.fillStyle = `hsl(${92 + nz * 14}, ${38 + nz * 8}%, ${33 + nz * 5}%)`;
     c.fillRect(px, py, TILE, TILE);
-    // Grass tufts / pebbles
+    // Grass tufts / pebbles, wheel ruts on roads.
     const r = mulberry32(i * 7 + 3);
-    c.fillStyle = t === T_DIRT ? 'rgba(80,60,30,0.35)' : 'rgba(30,60,20,0.35)';
+    c.fillStyle = t === T_GRASS ? 'rgba(30,60,20,0.35)' : 'rgba(80,60,30,0.35)';
     for (let k = 0; k < 4; k++) c.fillRect(px + r() * 30, py + r() * 30, 2, 2);
-    if (t !== T_DIRT && r() < 0.15) {
+    if (t === T_GRASS && r() < 0.15) {
       c.fillStyle = ['#f4e04d', '#ffffff', '#c86dd7'][Math.floor(r() * 3)];
       c.fillRect(px + 4 + r() * 24, py + 4 + r() * 24, 2, 2);
     }
+  }
+
+  // The whole map painted at OVERVIEW pixels per tile: the view from far above.
+  buildOverview() {
+    const W = this.W, H = this.H, S = OVERVIEW, map = this.game.map;
+    this.overview = document.createElement('canvas');
+    this.overview.width = W * S; this.overview.height = H * S;
+    const oc = this.overview.getContext('2d');
+    const img = oc.createImageData(W * S, H * S), d = img.data;
+    const NODE_RGB = { tree: [34, 72, 32], berries: [150, 60, 70], deer: [150, 110, 60], fish: [120, 170, 210], stone: [175, 175, 175],
+      gold: [235, 200, 60], iron: [160, 85, 55] };
+    for (let ty = 0; ty < H; ty++) for (let tx = 0; tx < W; tx++) {
+      const i = ty * W + tx, t = map.terrain[i], nz = this.tileNoise[i];
+      const h = map.height ? map.height[i] : 0.5;
+      const shade = map.height && tx > 0 && ty > 0 ? (h - map.height[i - W - 1]) * 60 : 0;
+      let rgb;
+      if (t === T_WATER) rgb = [34 + h * 30, 78 + h * 50, 128 + h * 40];
+      else if (t === T_BRIDGE) rgb = [120, 85, 50];
+      else if (t === T_MOUNTAIN) { const v = 92 + h * 60 + shade * 4; rgb = [v + 8, v, v - 10]; }
+      else if (t === T_ROAD) rgb = [176, 150, 102];
+      else if (t === T_DIRT) rgb = [112, 98, 66];
+      else rgb = [64 + nz * 12 + shade * 3, 104 + nz * 14 + shade * 3, 48 + nz * 8];
+      const n = map.nodeAt[i];
+      for (let sy = 0; sy < S; sy++) for (let sx = 0; sx < S; sx++) {
+        let c = rgb;
+        // Trees and deposits as little dots on their tile.
+        if (n && !n.dead && (n.kind === 'tree' ? (sx + sy + tx) % 2 === 0 : sx > 0 && sy > 0 && sx < S - 1 && sy < S - 1)) c = NODE_RGB[n.kind];
+        else if (n && n.kind === 'tree') c = [44, 86, 38];
+        const k = ((ty * S + sy) * W * S + tx * S + sx) * 4;
+        d[k] = c[0]; d[k + 1] = c[1]; d[k + 2] = c[2]; d[k + 3] = 255;
+      }
+    }
+    oc.putImageData(img, 0, 0);
+  }
+
+  // Provinces tinted in the colour of whoever holds them, with their borders drawn.
+  provinceLayer() {
+    const g = this.game, map = g.map;
+    if (!map.province) return null;
+    const owners = map.sites.map((s) => g.provinceOwner(s.id));
+    const sig = owners.join(',');
+    if (this.provSig === sig) return this.provCanvas;
+    this.provSig = sig;
+    const W = this.W, H = this.H;
+    if (!this.provCanvas) { this.provCanvas = document.createElement('canvas'); this.provCanvas.width = W; this.provCanvas.height = H; }
+    const pc = this.provCanvas.getContext('2d'), img = pc.createImageData(W, H), d = img.data;
+    const rgb = g.players.map((p) => { const n = parseInt(p.color.slice(1), 16); return [n >> 16, (n >> 8) & 255, n & 255]; });
+    for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+      const i = y * W + x, pv = map.province[i];
+      if (pv === 255) continue;
+      const o = owners[pv], neutral = o === g.neutral;
+      const edge = (x + 1 < W && map.province[i + 1] !== pv && map.province[i + 1] !== 255) || (y + 1 < H && map.province[i + W] !== pv && map.province[i + W] !== 255) ||
+        (x > 0 && map.province[i - 1] !== pv && map.province[i - 1] !== 255) || (y > 0 && map.province[i - W] !== pv && map.province[i - W] !== 255);
+      const c = rgb[o];
+      d[i * 4] = edge && neutral ? 40 : c[0]; d[i * 4 + 1] = edge && neutral ? 30 : c[1]; d[i * 4 + 2] = edge && neutral ? 20 : c[2];
+      d[i * 4 + 3] = edge ? (neutral ? 110 : 230) : neutral ? 0 : 60;
+    }
+    pc.putImageData(img, 0, 0);
+    return this.provCanvas;
   }
 
   drawNode(c, n) {
@@ -176,18 +300,35 @@ class Renderer {
     const d = this.game.depleted;
     if (!d.length) return;
     for (const n of d) {
-      this.drawGround(n.tx, n.ty);
-      // Stump
-      if (n.kind === 'tree') {
-        this.tctx.fillStyle = '#6b4a2b';
-        this.tctx.beginPath(); this.tctx.ellipse(n.tx * TILE + 16, n.ty * TILE + 20, 4, 3, 0, 0, Math.PI * 2); this.tctx.fill();
+      // Repaint the tile (and its neighbours, whose art may overhang it) in every cached chunk.
+      const cx = Math.floor(n.tx / CHUNK), cy = Math.floor(n.ty / CHUNK);
+      for (const full of [0, 1]) {
+        const ch = this.chunks[full].get(cy * 10000 + cx);
+        if (!ch) continue;
+        const c = ch.getContext('2d');
+        c.save();
+        c.setTransform(1, 0, 0, 1, 0, 0);
+        c.scale(full ? 1 : 0.5, full ? 1 : 0.5);
+        c.translate(-cx * CHUNK * TILE, -cy * CHUNK * TILE);
+        c.beginPath(); c.rect(cx * CHUNK * TILE, cy * CHUNK * TILE, CHUNK * TILE, CHUNK * TILE); c.clip();
+        this.paintArea(c, n.tx - 1, n.ty - 1, n.tx + 1, n.ty + 1);
+        // A stump, or a few bones where a deer was.
+        if (n.kind === 'tree') {
+          c.fillStyle = '#6b4a2b';
+          c.beginPath(); c.ellipse(n.tx * TILE + 16, n.ty * TILE + 20, 4, 3, 0, 0, Math.PI * 2); c.fill();
+        }
+        if (n.kind === 'deer') {
+          c.fillStyle = '#e8e0cc';
+          c.fillRect(n.tx * TILE + 11, n.ty * TILE + 18, 10, 2);
+          c.fillRect(n.tx * TILE + 14, n.ty * TILE + 15, 2, 8);
+        }
+        c.restore();
       }
-      if (n.kind === 'deer') {
-        // A few bones are left where the deer was.
-        this.tctx.fillStyle = '#e8e0cc';
-        this.tctx.fillRect(n.tx * TILE + 11, n.ty * TILE + 18, 10, 2);
-        this.tctx.fillRect(n.tx * TILE + 14, n.ty * TILE + 15, 2, 8);
-      }
+      // The overview: plain ground where the node stood.
+      const oc = this.overview.getContext('2d'), S = OVERVIEW;
+      const nb = this.game.map.terrain[n.ty * this.W + n.tx];
+      oc.fillStyle = nb === T_WATER ? 'rgb(50,100,150)' : nb === T_DIRT ? 'rgb(112,98,66)' : 'rgb(70,110,52)';
+      oc.fillRect(n.tx * S, n.ty * S, S, S);
       if (this.miniBase) this.setMiniPixel(n.tx, n.ty);
     }
     d.length = 0;
@@ -202,13 +343,25 @@ class Renderer {
     c.fillRect(0, 0, this.canvas.width, this.canvas.height);
     c.setTransform(cam.zoom, 0, 0, cam.zoom, -cam.x * cam.zoom, -cam.y * cam.zoom);
     c.imageSmoothingEnabled = false;
-    const vx0 = Math.max(0, cam.x), vy0 = Math.max(0, cam.y);
-    const vx1 = Math.min(MAP_W * TILE, cam.x + this.viewW), vy1 = Math.min(MAP_H * TILE, cam.y + this.viewH);
-    c.drawImage(this.terrain, vx0, vy0, vx1 - vx0, vy1 - vy0, vx0, vy0, vx1 - vx0, vy1 - vy0);
+    const far = cam.zoom < OVERVIEW_ZOOM;
+    this.drawTerrain(c, far);
 
     const inView = (e, pad) => e.x > cam.x - pad && e.x < cam.x + this.viewW + pad && e.y > cam.y - pad && e.y < cam.y + this.viewH + pad;
-    const shown = (e) => g.isAlly(e.owner, ui.player) || (e.entity === 'building' ? g.explored[Math.floor(e.y / TILE) * MAP_W + Math.floor(e.x / TILE)] : g.isVisible(e));
+    const shown = (e) => g.isAlly(e.owner, ui.player) || (e.entity === 'building' ? g.explored[Math.floor(e.y / TILE) * this.W + Math.floor(e.x / TILE)] : g.isVisible(e));
     const sel = ui.selection;
+
+    // Provinces, seen from above.
+    const prov = cam.zoom < FULL_ZOOM && this.provinceLayer();
+    if (prov) {
+      c.globalAlpha = far ? 1 : 0.6;
+      c.drawImage(prov, 0, 0, this.W * TILE, this.H * TILE);
+      c.globalAlpha = 1;
+    }
+
+    if (far) {
+      this.renderFar(c, ui, inView, shown);
+      return;
+    }
 
     // Ground-level things first.
     const list = [];
@@ -232,6 +385,7 @@ class Renderer {
     c.lineWidth = 1.5;
     for (const p of g.projectiles) {
       const t = p.target;
+      if (!inView(p, 64)) continue;
       const a = Math.atan2(t.y - p.y, t.x - p.x);
       c.beginPath();
       c.moveTo(p.x - Math.cos(a) * 7, p.y - Math.sin(a) * 7);
@@ -243,7 +397,7 @@ class Renderer {
     for (const e of list) {
       if (e.entity === 'node') continue;
       const recent = g.time - e.lastHit < 3;
-      if (sel.includes(e) || recent || (e.entity === 'building' && e.hp < e.maxHp && e.complete) || ui.hover === e) this.drawHp(c, e);
+      if (sel.includes(e) || recent || e.siege > 0 || (e.entity === 'building' && e.hp < e.maxHp && e.complete) || ui.hover === e) this.drawHp(c, e);
     }
 
     // Rally point
@@ -257,18 +411,7 @@ class Renderer {
       }
     }
 
-    // Command markers
-    const now = performance.now();
-    this.markers = this.markers.filter((m) => now - m.t < 600);
-    for (const m of this.markers) {
-      const k = (now - m.t) / 600;
-      c.strokeStyle = m.color;
-      c.globalAlpha = 1 - k;
-      c.lineWidth = 2;
-      c.beginPath(); c.ellipse(m.x, m.y, 4 + k * 10, (4 + k * 10) * 0.6, 0, 0, Math.PI * 2); c.stroke();
-      c.globalAlpha = 1;
-    }
-
+    this.drawMarkers(c, 1);
     this.drawFog(c);
 
     // Placement ghost
@@ -287,8 +430,114 @@ class Renderer {
       ui.placeTile = { tx, ty, ok };
     }
 
-    // Drag box (screen space)
     c.setTransform(1, 0, 0, 1, 0, 0);
+    this.drawTownLabels(c, false);
+    this.drawDragBox(c, ui);
+  }
+
+  // Terrain chunks in view; where a chunk is not painted yet, the overview stands in.
+  drawTerrain(c, far) {
+    const cam = this.cam;
+    const vx0 = Math.max(0, cam.x), vy0 = Math.max(0, cam.y);
+    const vx1 = Math.min(this.W * TILE, cam.x + this.viewW), vy1 = Math.min(this.H * TILE, cam.y + this.viewH);
+    if (vx1 <= vx0 || vy1 <= vy0) return;
+    const S = OVERVIEW / TILE;
+    if (far) {
+      c.imageSmoothingEnabled = true;
+      c.drawImage(this.overview, vx0 * S, vy0 * S, (vx1 - vx0) * S, (vy1 - vy0) * S, vx0, vy0, vx1 - vx0, vy1 - vy0);
+      c.imageSmoothingEnabled = false;
+      return;
+    }
+    const full = cam.zoom >= FULL_ZOOM, CW = CHUNK * TILE;
+    this.chunkBudget = 6;
+    const cx0 = Math.floor(vx0 / CW), cx1 = Math.floor((vx1 - 1) / CW), cy0 = Math.floor(vy0 / CW), cy1 = Math.floor((vy1 - 1) / CW);
+    // Paint the chunks nearest the centre of the screen first.
+    const mx = (cx0 + cx1) / 2, my = (cy0 + cy1) / 2, todo = [];
+    for (let cy = cy0; cy <= cy1; cy++) for (let cx = cx0; cx <= cx1; cx++) todo.push([cx, cy, Math.hypot(cx - mx, cy - my)]);
+    todo.sort((a, b) => a[2] - b[2]);
+    for (const [cx, cy] of todo) {
+      const ch = this.chunk(cx, cy, full) || this.chunks[full ? 0 : 1].get(cy * 10000 + cx);
+      if (ch) c.drawImage(ch, cx * CW, cy * CW, CW, CW);
+      else {
+        c.imageSmoothingEnabled = true;
+        c.drawImage(this.overview, cx * CHUNK * OVERVIEW, cy * CHUNK * OVERVIEW, CHUNK * OVERVIEW, CHUNK * OVERVIEW, cx * CW, cy * CW, CW, CW);
+        c.imageSmoothingEnabled = false;
+      }
+    }
+  }
+
+  // The view from far above: buildings as blocks, troops as dots, towns as banners.
+  renderFar(c, ui, inView, shown) {
+    const g = this.game, z = this.cam.zoom;
+    const dot = 2.6 / z;
+    for (const e of g.entities) {
+      if (e.entity !== 'building' || !inView(e, 200) || !shown(e)) continue;
+      c.fillStyle = g.players[e.owner].color;
+      const pad = Math.max(0, 3 / z - (e.x1 - e.x0)) / 2;
+      c.fillRect(e.x0 - pad, e.y0 - pad, e.x1 - e.x0 + pad * 2, e.y1 - e.y0 + pad * 2);
+      c.strokeStyle = 'rgba(0,0,0,0.6)'; c.lineWidth = 1 / z;
+      c.strokeRect(e.x0 - pad, e.y0 - pad, e.x1 - e.x0 + pad * 2, e.y1 - e.y0 + pad * 2);
+    }
+    const sel = new Set(ui.selection);
+    for (const e of g.entities) {
+      if (e.entity !== 'unit' || !inView(e, 50) || !shown(e)) continue;
+      c.fillStyle = sel.has(e) ? '#ffffff' : g.players[e.owner].color;
+      c.beginPath(); c.arc(e.x, e.y, e.type === 'leader' ? dot * 1.6 : dot, 0, Math.PI * 2); c.fill();
+      c.strokeStyle = 'rgba(0,0,0,0.7)'; c.lineWidth = 0.8 / z; c.stroke();
+      if (e.type === 'leader') {
+        c.fillStyle = '#ffd34d';
+        c.beginPath(); c.arc(e.x, e.y, dot * 0.6, 0, Math.PI * 2); c.fill();
+      }
+    }
+    this.drawMarkers(c, 1 / z);
+    c.globalAlpha = 0.55; // from far above, the fog only dims the map
+    this.drawFog(c);
+    c.globalAlpha = 1;
+    c.setTransform(1, 0, 0, 1, 0, 0);
+    this.drawTownLabels(c, true);
+    this.drawDragBox(c, ui);
+  }
+
+  drawMarkers(c, scale) {
+    const now = performance.now();
+    this.markers = this.markers.filter((m) => now - m.t < 600);
+    for (const m of this.markers) {
+      const k = (now - m.t) / 600;
+      c.strokeStyle = m.color;
+      c.globalAlpha = 1 - k;
+      c.lineWidth = 2 * scale;
+      const r = (4 + k * 10) * scale;
+      c.beginPath(); c.ellipse(m.x, m.y, r, r * 0.6, 0, 0, Math.PI * 2); c.stroke();
+      c.globalAlpha = 1;
+    }
+  }
+
+  // Town names on banners in their holder's colour (screen space).
+  drawTownLabels(c, far) {
+    const g = this.game, map = g.map;
+    if (!map.sites) return;
+    const z = this.cam.zoom;
+    c.textAlign = 'center';
+    c.textBaseline = 'middle';
+    for (const s of map.sites) {
+      const wx = (s.x) * TILE, wy = (s.y - (far ? 0 : 3)) * TILE;
+      const sx = (wx - this.cam.x) * z, sy = (wy - this.cam.y) * z;
+      if (sx < -100 || sy < -40 || sx > this.canvas.width + 100 || sy > this.canvas.height + 40) continue;
+      const o = g.provinceOwner(s.id), p = g.players[o];
+      const label = (s.capital >= 0 ? '♛ ' : '') + s.name;
+      c.font = `bold ${far ? 13 : 12}px Georgia, serif`;
+      const w = c.measureText(label).width + 14, y = far ? sy - 16 : sy - 4;
+      c.fillStyle = 'rgba(20,16,10,0.78)';
+      c.fillRect(sx - w / 2, y - 9, w, 18);
+      c.fillStyle = p.color;
+      c.fillRect(sx - w / 2, y - 9, 4, 18);
+      c.fillRect(sx + w / 2 - 4, y - 9, 4, 18);
+      c.fillStyle = o === g.neutral ? '#d8d2c4' : '#fff3c4';
+      c.fillText(label, sx, y + 1);
+    }
+  }
+
+  drawDragBox(c, ui) {
     if (ui.drag && ui.drag.active) {
       const { sx, sy, ex, ey } = ui.drag;
       c.strokeStyle = '#7CFC6A';
@@ -299,14 +548,17 @@ class Renderer {
     }
   }
 
+  // Fog of war. In a realm the land itself is known from maps, so unexplored ground is only dimmed.
   drawFog(c) {
-    const g = this.game, d = this.fogImg.data;
-    for (let i = 0; i < MAP_W * MAP_H; i++) {
-      d[i * 4 + 3] = g.visible[i] ? 0 : g.explored[i] ? 120 : 255;
+    const g = this.game;
+    if (this.visionSeen !== g.visionVersion) {
+      this.visionSeen = g.visionVersion;
+      const d = this.fogImg.data, dark = g.map.realm ? 165 : 255;
+      for (let i = 0, n = this.W * this.H; i < n; i++) d[i * 4 + 3] = g.visible[i] ? 0 : g.explored[i] ? 110 : dark;
+      this.fogCtx.putImageData(this.fogImg, 0, 0);
     }
-    this.fogCtx.putImageData(this.fogImg, 0, 0);
     c.imageSmoothingEnabled = true;
-    c.drawImage(this.fog, -0.5 * TILE, -0.5 * TILE, MAP_W * TILE + TILE, MAP_H * TILE + TILE);
+    c.drawImage(this.fog, -0.5 * TILE, -0.5 * TILE, this.W * TILE + TILE, this.H * TILE + TILE);
     c.imageSmoothingEnabled = false;
   }
 
@@ -330,6 +582,13 @@ class Renderer {
     c.fillRect(e.x - w / 2 - 1, top - 1, w + 2, 5);
     c.fillStyle = k > 0.6 ? '#4cd137' : k > 0.3 ? '#fbc531' : '#e84118';
     c.fillRect(e.x - w / 2, top, w * k, 3);
+    if (e.siege > 0) {
+      // A town under siege: how close it is to falling.
+      c.fillStyle = 'rgba(0,0,0,0.6)';
+      c.fillRect(e.x - w / 2 - 1, top + 5, w + 2, 5);
+      c.fillStyle = '#ff9f1a';
+      c.fillRect(e.x - w / 2, top + 6, w * Math.min(1, e.siege), 3);
+    }
   }
 
   drawFlag(c, x, y, color) {
@@ -782,13 +1041,16 @@ class Renderer {
 
   // ---------- minimap ----------
   setMiniPixel(tx, ty) {
-    const g = this.game, i = ty * MAP_W + tx, d = this.miniBase.data;
+    const g = this.game, i = ty * this.W + tx, d = this.miniBase.data;
     const n = g.map.nodeAt[i];
     let rgb;
     if (n) rgb = { tree: [28, 70, 30], berries: [170, 60, 70], deer: [160, 110, 60], fish: [120, 180, 220], stone: [170, 170, 170],
       gold: [235, 200, 60], iron: [150, 80, 60] }[n.kind];
     else if (g.map.terrain[i] === T_WATER) rgb = [40, 90, 140];
     else if (g.map.terrain[i] === T_DIRT) rgb = [110, 96, 64];
+    else if (g.map.terrain[i] === T_MOUNTAIN) rgb = [125, 115, 104];
+    else if (g.map.terrain[i] === T_ROAD) rgb = [180, 152, 100];
+    else if (g.map.terrain[i] === T_BRIDGE) rgb = [120, 85, 50];
     else rgb = [70, 110, 50];
     d.set([rgb[0], rgb[1], rgb[2], 255], i * 4);
   }
@@ -796,31 +1058,32 @@ class Renderer {
   drawMinimap(mc, size, player) {
     const g = this.game;
     if (!this.miniBase) {
-      this.miniBase = mc.createImageData(MAP_W, MAP_H);
-      for (let y = 0; y < MAP_H; y++) for (let x = 0; x < MAP_W; x++) this.setMiniPixel(x, y);
+      this.miniBase = mc.createImageData(this.W, this.H);
+      for (let y = 0; y < this.H; y++) for (let x = 0; x < this.W; x++) this.setMiniPixel(x, y);
       this.miniCanvas = document.createElement('canvas');
-      this.miniCanvas.width = MAP_W; this.miniCanvas.height = MAP_H;
+      this.miniCanvas.width = this.W; this.miniCanvas.height = this.H;
     }
     const m = this.miniCanvas.getContext('2d');
     m.putImageData(this.miniBase, 0, 0);
     for (const e of g.entities) {
-      if (e.owner !== player && !(e.entity === 'building' ? g.explored[Math.floor(e.y / TILE) * MAP_W + Math.floor(e.x / TILE)] : g.isVisible(e))) continue;
+      if (e.owner !== player && !(e.entity === 'building' ? g.explored[Math.floor(e.y / TILE) * this.W + Math.floor(e.x / TILE)] : g.isVisible(e))) continue;
       m.fillStyle = g.players[e.owner].color;
-      if (e.entity === 'building') m.fillRect(e.tx, e.ty, e.size, e.size);
-      else m.fillRect(Math.floor(e.x / TILE), Math.floor(e.y / TILE), 1, 1);
+      const big = this.W > 160 ? 2 : 0; // keep things visible on a big map
+      if (e.entity === 'building') m.fillRect(e.tx - big, e.ty - big, e.size + big * 2, e.size + big * 2);
+      else m.fillRect(Math.floor(e.x / TILE) - big / 2, Math.floor(e.y / TILE) - big / 2, 1 + big, 1 + big);
     }
     // Fog
-    const fd = m.getImageData(0, 0, MAP_W, MAP_H), d = fd.data;
-    for (let i = 0; i < MAP_W * MAP_H; i++) {
+    const fd = m.getImageData(0, 0, this.W, this.H), d = fd.data;
+    for (let i = 0; i < this.W * this.H; i++) {
       if (g.visible[i]) continue;
-      const k = g.explored[i] ? 0.55 : 0;
+      const k = g.explored[i] ? 0.55 : g.map.realm ? 0.3 : 0;
       d[i * 4] *= k; d[i * 4 + 1] *= k; d[i * 4 + 2] *= k;
     }
     m.putImageData(fd, 0, 0);
     mc.imageSmoothingEnabled = false;
     mc.clearRect(0, 0, size, size);
     mc.drawImage(this.miniCanvas, 0, 0, size, size);
-    const s = size / (MAP_W * TILE);
+    const s = size / (this.W * TILE);
     mc.strokeStyle = '#fff';
     mc.lineWidth = 1;
     mc.strokeRect(this.cam.x * s + 0.5, this.cam.y * s + 0.5, this.viewW * s, this.viewH * s);

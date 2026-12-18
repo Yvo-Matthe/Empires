@@ -40,6 +40,18 @@ class UI {
       this.r.pings.push({ x: ev.x, y: ev.y, t: performance.now() });
     } else if (ev.type === 'built' && ev.owner === this.player) {
       this.message(`${BUILDINGS[ev.btype].name} completed.`);
+    } else if (ev.type === 'captured') {
+      const name = this.game.map.sites[ev.site].name;
+      if (ev.owner === this.player) this.message(`🏰 We have taken ${name}!`, 'good');
+      else if (ev.prev === this.player) { this.message(`🏰 ${name} has fallen to ${this.ownerName(ev.owner)}!`, 'warn'); this.r.pings.push({ x: ev.x, y: ev.y, t: performance.now() }); }
+      else this.message(`🏰 ${name} has been taken by ${this.ownerName(ev.owner)}.`);
+    } else if (ev.type === 'siege') {
+      const name = this.game.map.sites[ev.site].name;
+      if (ev.owner === this.player) { this.message(`⚔️ ${name} is under siege!`, 'warn'); this.r.pings.push({ x: ev.x, y: ev.y, t: performance.now() }); }
+      else if (ev.by === this.player) this.message(`⚔️ Our troops hold the square of ${name}. Keep them there to take the town.`);
+    } else if (ev.type === 'council') {
+      const mine = ev.votes[this.player];
+      this.message(`🗳️ The World Council of ${ev.year} has met: you have ${mine} of ${ev.total} votes, ${ev.need} are needed.`, ev.winTeam === null ? '' : 'good');
     } else if (ev.type === 'defeated') {
       const p = this.game.players[ev.player];
       if (ev.player !== this.player) this.message(`${ev.reason || (p.name || p.empire.name) + ' has been defeated'}!`, 'good');
@@ -68,7 +80,7 @@ class UI {
     cv.addEventListener('wheel', (e) => {
       e.preventDefault();
       const before = this.r.toWorld(e.offsetX, e.offsetY);
-      this.r.cam.zoom = clamp(this.r.cam.zoom * (e.deltaY < 0 ? 1.1 : 1 / 1.1), 0.5, 1.6);
+      this.r.cam.zoom = clamp(this.r.cam.zoom * (e.deltaY < 0 ? 1.15 : 1 / 1.15), this.r.minZoom, 1.6);
       this.r.cam.x = before.x - e.offsetX / this.r.cam.zoom;
       this.r.cam.y = before.y - e.offsetY / this.r.cam.zoom;
       this.r.clampCam();
@@ -81,7 +93,7 @@ class UI {
     const mm = $('minimap');
     const miniTo = (e) => {
       const rect = mm.getBoundingClientRect();
-      return { x: ((e.clientX - rect.left) / rect.width) * MAP_W * TILE, y: ((e.clientY - rect.top) / rect.height) * MAP_H * TILE };
+      return { x: ((e.clientX - rect.left) / rect.width) * this.game.map.w * TILE, y: ((e.clientY - rect.top) / rect.height) * this.game.map.h * TILE };
     };
     mm.oncontextmenu = (e) => e.preventDefault();
     mm.onmousedown = (e) => {
@@ -181,7 +193,8 @@ class UI {
   // Entity under a world point: units first, then buildings, then resources.
   pick(x, y) {
     const g = this.game;
-    let best = null, bestD = 16;
+    // Far out, troops are small dots: grab them from a little further away.
+    let best = null, bestD = Math.max(16, 7 / this.r.cam.zoom);
     for (const e of g.entities) {
       if (e.entity !== 'unit' || (e.owner !== this.player && !g.isVisible(e))) continue;
       const d = dist(e.x, e.y - 6, x, y);
@@ -189,13 +202,13 @@ class UI {
     }
     if (best) return best;
     const tx = Math.floor(x / TILE), ty = Math.floor(y / TILE);
-    if (tx < 0 || ty < 0 || tx >= MAP_W || ty >= MAP_H) return null;
-    const i = ty * MAP_W + tx;
+    if (tx < 0 || ty < 0 || tx >= this.game.map.w || ty >= this.game.map.h) return null;
+    const i = ty * this.game.map.w + tx;
     const bid = g.occupied[i];
     if (bid && g.byId.get(bid) && (g.explored[i] || g.byId.get(bid).owner === this.player)) return g.byId.get(bid);
     // Tall buildings: also check the tile below the cursor.
-    const below = ty + 1 < MAP_H ? g.occupied[i + MAP_W] : 0;
-    if (below && g.byId.get(below) && g.explored[i + MAP_W] && !g.byId.get(below).def.walkable) return g.byId.get(below);
+    const below = ty + 1 < this.game.map.h ? g.occupied[i + this.game.map.w] : 0;
+    if (below && g.byId.get(below) && g.explored[i + this.game.map.w] && !g.byId.get(below).def.walkable) return g.byId.get(below);
     if (g.explored[i] && g.map.nodeAt[i]) return g.map.nodeAt[i];
     return null;
   }
@@ -260,6 +273,7 @@ class UI {
       return;
     }
     if (k === '.' || k === ',') { this.nextIdle(); return; }
+    if (k === 'm' || k === 'M') { this.toggleOverview(); return; }
     if (k === 'l' || k === 'L') {
       const ld = this.game.entities.find((u) => u.owner === this.player && u.type === 'leader');
       if (ld) { this.select([ld]); this.r.centerOn(ld.x, ld.y); }
@@ -282,6 +296,21 @@ class UI {
     if (slot >= 0 && !e.ctrlKey && !e.metaKey) {
       const c = this.commands()[slot];
       if (c && !c.disabled) c.action();
+    }
+  }
+
+  // Jump between the view from above (the whole realm) and the close-up view.
+  toggleOverview() {
+    const cam = this.r.cam;
+    const at = this.mouse.inside && this.mouseWorld ? this.mouseWorld : this.r.toWorld(this.r.canvas.width / 2, this.r.canvas.height / 2);
+    if (cam.zoom >= OVERVIEW_ZOOM) {
+      this.closeZoom = cam.zoom;
+      const c = this.r.toWorld(this.r.canvas.width / 2, this.r.canvas.height / 2);
+      cam.zoom = this.r.minZoom;
+      this.r.centerOn(c.x, c.y);
+    } else {
+      cam.zoom = this.closeZoom || 1;
+      this.r.centerOn(at.x, at.y);
     }
   }
 
@@ -346,6 +375,7 @@ class UI {
     `${RESOURCES.map((r) => `<div class="res" id="restip-${r}" title="${r}">${RES_ICON[r]} <b id="res-${r}">0</b><small id="vil-${r}">0</small></div>`).join('')}
       <div class="res" title="Population">👥 <b id="res-pop">0</b></div>
       <button class="res idle-btn" id="idle-btn" title="Idle villagers (.)">💤 <b id="res-idle">0</b></button>`}
+      ${this.game.realm ? `<div class="res" id="res-prov" title="Provinces you hold">🏰 <b>0</b></div><div class="res where" id="where"></div>` : ''}
       <div class="clock" id="clock">00:00</div>
       <button id="menu-btn" title="Menu (P)">☰</button>`;
     $('menu-btn').onclick = () => this.onPause && this.onPause();
@@ -387,7 +417,24 @@ class UI {
       popEl.classList.toggle('capped', p.pop >= p.popCap);
     }
     const t = Math.floor(this.game.time);
-    $('clock').textContent = `${String(Math.floor(t / 60)).padStart(2, '0')}:${String(t % 60).padStart(2, '0')}`;
+    const clock = `${String(Math.floor(t / 60)).padStart(2, '0')}:${String(t % 60).padStart(2, '0')}`;
+    if (this.game.realm) {
+      const g = this.game, v = g.councilVotes(), held = g.provincesOf(this.player).length, left = Math.ceil(g.untilCouncil());
+      $('res-prov').innerHTML = `🏰 <b>${held}</b><small>${v.byPlayer[this.player]}/${v.need}🗳️</small>`;
+      $('res-prov').title = `You hold ${held} of ${g.map.sites.length} provinces (+${held * REALM_TAX} gold in taxes every minute). ` +
+        `They give you ${v.byPlayer[this.player]} Council votes; ${v.need} of ${v.total} elect you World Leader.`;
+      const site = this.mouseWorld && g.siteAt(this.mouseWorld.x, this.mouseWorld.y);
+      $('where').textContent = site ? `📍 ${site.name}` : '';
+      $('where').style.color = site ? g.players[g.provinceOwner(site.id)].color : '';
+      $('where').title = site ? `Province of ${site.name}, held by ${this.ownerName(g.provinceOwner(site.id))}` : '';
+      $('clock').textContent = `${g.realmDate().text} · ${clock}`;
+      $('clock').title = `The World Council meets in ${Math.floor(left / 60)}m ${left % 60}s.`;
+    } else $('clock').textContent = clock;
+  }
+
+  ownerName(pid) {
+    const p = this.game.players[pid];
+    return pid === this.player ? 'you' : p.name || p.empire.name;
   }
 
   commands() {
@@ -520,6 +567,15 @@ class UI {
     const g = this.game, sel = this.selection, info = $('info');
     if (!sel.length) {
       const p = this.me;
+      if (g.realm) {
+        const v = g.councilVotes(), left = Math.ceil(g.untilCouncil());
+        const rows = g.players.filter((pl) => !pl.neutral).map((pl) => `<li><span style="color:${pl.color}">${pl.id === this.player ? 'You' : escapeHtml(pl.name || pl.empire.name)}</span>: ${g.provincesOf(pl.id).length} provinces, ${v.byPlayer[pl.id]} votes</li>`).join('');
+        info.innerHTML = `<div class="title">${p.empire.name}</div>
+          <div class="status">🗳️ The World Council meets in ${Math.floor(left / 60)}m ${left % 60}s. ${v.need} of ${v.total} votes elect a World Leader.</div>
+          <ul class="bonuses">${rows}<li>Free Lords: ${g.provincesOf(g.neutral).length} provinces</li></ul>
+          <div class="desc">Take a town by holding its square with soldiers once its defenders are gone. Every province pays ${REALM_TAX} gold a minute and votes for its holder. Press M for the view of the whole realm.</div>`;
+        return;
+      }
       info.innerHTML = `<div class="title">${p.empire.name}</div><div class="motto">“${p.empire.motto}”</div>
         <ul class="bonuses">${p.empire.bonuses.map((b) => `<li>${b}</li>`).join('')}${p.empire.weaknesses.map((b) => `<li class="weak">${b}</li>`).join('')}</ul>`;
       return;
@@ -539,7 +595,7 @@ class UI {
     }
     const owner = g.players[e.owner];
     const hpPct = Math.round((e.hp / e.maxHp) * 100);
-    const title = e.def.worker ? `${e.def.name} (${e.female ? 'woman' : 'man'})` : e.def.name;
+    const title = e.def.worker ? `${e.def.name} (${e.female ? 'woman' : 'man'})` : e.site !== undefined ? `${e.def.name} of ${g.map.sites[e.site].name}` : e.def.name;
     let html = `<div class="title">${e.def.icon} ${title}${e.owner !== this.player ? ` <span class="enemy" style="color:${owner.color}">(${owner.name || owner.empire.name})</span>` : ''}</div>
       <div class="hpbar"><i style="width:${hpPct}%"></i><span>${Math.ceil(e.hp)} / ${e.maxHp}</span></div>`;
     if (e.entity === 'unit') {
@@ -571,6 +627,10 @@ class UI {
         if (e.def.pop) html += `<div class="status">Supports ${e.def.pop} population.</div>`;
         if (e.def.dropoff) html += `<div class="status">Accepts ${e.def.dropoff.map((r) => RES_ICON[r]).join(' ')}</div>`;
         if (e.def.farm) html += `<div class="status">${e.worker ? 'Being farmed' : 'Needs a farmer'}</div>`;
+      }
+      if (e.site !== undefined) {
+        html += `<div class="status">${g.map.sites[e.site].capital === e.owner && e.owner === this.player ? 'Your capital. ' : ''}Holds the province of ${g.map.sites[e.site].name}. Hold the town square with ${SIEGE_MIN} soldiers and no defenders for ${SIEGE_TIME} seconds, or bring the Town Center down, to take it.</div>`;
+        if (e.siege > 0) html += `<div class="warn">Under siege: ${Math.floor(e.siege * 100)}%</div>`;
       }
       html += `<div class="desc">${e.def.desc}</div>`;
     }

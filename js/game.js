@@ -64,7 +64,7 @@ class Game {
     const c = MAP_W / 2;
     const spots = [[c - 14, c + 14], [c + 13, c - 13]];
     for (const p of this.players) {
-      p.res = Object.fromEntries(RESOURCES.map((r) => [r, 0]));
+      p.res = Object.fromEntries(STOCK.map((r) => [r, 0]));
       const [sx, sy] = spots[p.id];
       this.clearArea(sx, sy, 8);
       const army = battle.armies[p.id];
@@ -208,7 +208,7 @@ class Game {
       x: (tx + def.size / 2) * TILE, y: (ty + def.size / 2) * TILE,
       x0: tx * TILE, y0: ty * TILE, x1: (tx + def.size) * TILE, y1: (ty + def.size) * TILE,
       maxHp: def.hp, hp: complete ? def.hp : Math.max(1, def.hp * 0.1), complete, progress: complete ? 1 : 0,
-      queue: [], research: null, rally: null, cooldown: 0, worker: null, lastHit: -99, blocked: false,
+      queue: [], research: null, breed: [], rally: null, cooldown: 0, worker: null, lastHit: -99, blocked: false,
     };
     for (let y = ty; y < ty + def.size; y++) for (let x = tx; x < tx + def.size; x++) {
       const i = y * MAP_W + x;
@@ -355,6 +355,8 @@ class Game {
     if (!b.complete || !this.trainable(b).includes(type)) return { error: 'Cannot train that here' };
     if (b.queue.length >= 5) return { error: 'Queue is full' };
     const def = this.unitDef(b.owner, type);
+    const horse = HORSE_KEYS.find((k) => def.cost[k] && (p.res[k] || 0) < def.cost[k]);
+    if (horse) return { error: `Needs a ${HORSES[horse].name.toLowerCase()} from a Paddock` };
     if (!canAfford(p.res, def.cost)) return { error: 'Not enough resources' };
     pay(p.res, def.cost);
     b.queue.push({ type, progress: 0 });
@@ -375,6 +377,24 @@ class Game {
     pay(p.res, def.cost);
     b.research = { tech, progress: 0 };
     return { ok: true };
+  }
+
+  // Queue a horse at a Paddock. Horses go to the player's stock, not onto the map.
+  cmdBreed(b, horse) {
+    const p = this.players[b.owner];
+    if (!Object.prototype.hasOwnProperty.call(HORSES, horse) || !b.complete || !b.def.breeds) return { error: 'Cannot breed that here' };
+    if (b.breed.length >= 5) return { error: 'Queue is full' };
+    if (!canAfford(p.res, HORSES[horse].cost)) return { error: 'Not enough resources' };
+    pay(p.res, HORSES[horse].cost);
+    b.breed.push({ type: horse, progress: 0 });
+    return { ok: true };
+  }
+
+  cmdCancelBreed(b, index) {
+    const q = b.breed && b.breed[index];
+    if (!q) return;
+    refund(this.players[b.owner].res, HORSES[q.type].cost);
+    b.breed.splice(index, 1);
   }
 
   cmdCancelResearch(b) {
@@ -677,6 +697,8 @@ class Game {
       e.queue = [];
       if (e.research && !killer) refund(p.res, TECHS[e.research.tech].cost);
       e.research = null;
+      if (!killer) for (const q of e.breed) refund(p.res, HORSES[q.type].cost);
+      e.breed = [];
     }
     if (killer && killer.owner !== undefined && killer.owner !== e.owner) this.players[killer.owner].stats.killed++;
     this.events.push({ type: 'death', id: e.id, owner: e.owner });
@@ -942,6 +964,15 @@ class Game {
   // ---------- buildings ----------
   updateBuilding(b, dt) {
     if (!b.complete) return;
+    if (b.breed.length) {
+      const q = b.breed[0];
+      q.progress += dt / HORSES[q.type].time;
+      if (q.progress >= 1) {
+        b.breed.shift();
+        this.players[b.owner].res[q.type]++;
+        this.events.push({ type: 'bred', owner: b.owner, horse: q.type });
+      }
+    }
     if (b.research) {
       const r = b.research;
       r.progress += dt / TECHS[r.tech].time;

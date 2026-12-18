@@ -18,6 +18,8 @@ function localCommands(game, pid) {
     cancel: (b, i) => game.cmdCancel(b, i),
     research: (b, tech) => game.cmdResearch(b, tech),
     cancelResearch: (b) => game.cmdCancelResearch(b),
+    breed: (b, horse) => game.cmdBreed(b, horse),
+    cancelBreed: (b, i) => game.cmdCancelBreed(b, i),
     trade: (b, res, action) => game.cmdTrade(pid, b, res, action),
     rally: (b, x, y, target) => game.cmdRally(b, x, y, target),
     del: (e) => game.cmdDelete(e),

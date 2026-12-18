@@ -120,6 +120,17 @@ class UI {
     }
     if (e.button !== 0) return;
     if (this.placing) { this.tryPlace(e.shiftKey); return; }
+    if (this.mode === 'haul') {
+      const t = this.pick(w.x, w.y);
+      const res = t && (t.entity === 'node' || (t.entity === 'building' && t.def.farm && t.owner === this.player)) ? t
+        : t && t.entity === 'unit' && t.owner === this.player && t.order && t.order.type === 'gather' ? t.order.target : null;
+      if (res) {
+        this.cmd.haul(this.myUnits().filter((u) => u.def.worker && u.mount), res);
+        this.r.markers.push({ x: res.x, y: res.y, t: performance.now(), color: '#ffe680' });
+      } else this.message('Click a resource or one of your gatherers to haul for.', 'warn');
+      this.mode = null;
+      return;
+    }
     if (this.mode === 'attackMove') {
       const units = this.myUnits();
       const t = this.pick(w.x, w.y);
@@ -315,7 +326,7 @@ class UI {
       this.mouseWorld = this.r.toWorld(this.mouse.x, this.mouse.y);
       this.hover = this.placing ? null : this.pick(this.mouseWorld.x, this.mouseWorld.y);
     }
-    this.r.canvas.style.cursor = this.mode === 'attackMove' ? 'crosshair' :
+    this.r.canvas.style.cursor = this.mode === 'attackMove' || this.mode === 'haul' ? 'crosshair' :
       this.hover && this.hover.entity !== 'node' && this.game.isEnemy(this.player, this.hover.owner) && this.myUnits().length ? 'crosshair' : 'default';
 
     this.panelT -= dt;
@@ -406,6 +417,12 @@ class UI {
         out.push({ icon: '⚔️', name: 'Attack-move', desc: 'Move and fight anything on the way.', action: () => { this.mode = 'attackMove'; this.placing = null; } });
       }
       const riders = units.filter((u) => u.mount);
+      if (riders.some((u) => u.def.worker)) {
+        out[8] = {
+          icon: '📦', name: 'Haul', desc: 'Click a resource (or one of your gatherers): the rider waits there, takes the gatherers\' loads and rides them to a drop-off. Right-clicking a gatherer does the same. Riders hunt deer from the saddle, but get off the horse to gather anything else.',
+          action: () => { this.mode = 'haul'; this.placing = null; },
+        };
+      }
       if (riders.length) {
         out[10] = {
           icon: '🦶', name: 'Dismount', desc: 'Get off the horse. It waits here and anyone can ride it again (right-click it). Villagers must dismount to gather or build.',

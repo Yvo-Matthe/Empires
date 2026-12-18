@@ -94,9 +94,11 @@ if it has a unique unit).
   stand on the map. Right-click a horse with a villager or soldier to mount it, and press
   **Dismount** (`C`) to get off. A rider adds the horse's hp and armour and moves at its speed:
   **light** horses are fastest with no armour, **medium** ones slower with some armour, **heavy**
-  ones slowest but heavily barded. Mounted villagers cannot gather or build, but they can **haul**:
-  right-click a resource and they wait there, take the loads of villagers working it and ride them
-  to a drop-off (30 / 50 / 70 per trip), so the gatherers keep working. Knights and Royal Paladins
+  ones slowest but heavily barded. Mounted villagers **hunt deer** from the saddle (carrying
+  30 / 50 / 70 meat a trip) and can **haul**: press **Haul** (`Z`) and click a resource, or
+  right-click one of your gatherers, and the rider waits there, takes the gatherers' loads and rides
+  them to a drop-off, so they keep working. Ordering a rider to gather anything else (or to build)
+  makes it get off the horse first; the horse waits where it was left. Knights and Royal Paladins
   leave their building already mounted and can dismount to fight on foot. Riderless horses take no
   population.
 - **Build menu:** villagers have an economy page and a military page; `X` flips between them.

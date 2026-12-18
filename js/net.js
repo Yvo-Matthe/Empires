@@ -150,11 +150,12 @@ function netCommands(net, game, pid) {
   return {
     smart(units, x, y, target) {
       send('smart', { u: ids(units), x, y, tg: target ? target.id : null });
-      return target ? (target.entity === 'node' ? 'gather' : game.isEnemy(pid, target.owner) ? 'attack' : target.def && target.def.horse ? 'mount' : 'build') : 'move';
+      return target ? (target.entity === 'node' ? 'gather' : game.isEnemy(pid, target.owner) ? 'attack' : target.def && target.def.horse ? 'mount' : target.entity === 'unit' ? 'haul' : 'build') : 'move';
     },
     move(units, x, y, attackMove) { send('move', { u: ids(units), x, y, am: !!attackMove }); },
     stop(units) { send('stop', { u: ids(units) }); },
     dismount(units) { send('dismount', { u: ids(units) }); },
+    haul(units, target) { send('haul', { u: ids(units), tg: target.id }); },
     place(type, tx, ty, units) {
       const p = game.players[pid];
       if (!game.buildingUnlocked(pid, type)) return { error: `Requires ${BUILDINGS[BUILDINGS[type].requires].name}` };

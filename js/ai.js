@@ -236,6 +236,12 @@ class AIController {
     const idle = [];
     for (const u of peasants) {
       const o = u.order;
+      if (!o && u.mount) {
+        // Riders haul wood for the lumberjacks.
+        const t = g.findGatherTarget(u, 'wood', u.x, u.y, 26 * TILE, false);
+        if (t) g.cmdHaul([u], t);
+        continue;
+      }
       if (!o) { idle.push(u); continue; }
       if (o.type === 'gather' && o.target) have[o.target.entity === 'node' ? o.target.res : 'food']++;
       else if (o.type === 'return' && u.carry.res) have[u.carry.res]++;

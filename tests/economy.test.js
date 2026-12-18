@@ -157,7 +157,7 @@ test('horses are units bred at the paddock, and riders add their speed, hp and a
   assert.ok(rider.tags.includes('cavalry') && !rider.tags.includes('infantry'));
 });
 
-test('a villager mounts a horse, cannot gather or build mounted, and dismounts again', () => {
+test('a villager mounts a horse, cannot build mounted, hauls, and dismounts again', () => {
   const { g, p, paddock, tc } = paddockGame();
   g.cmdTrain(paddock, 'mediumhorse');
   run(g, 23);
@@ -173,9 +173,9 @@ test('a villager mounts a horse, cannot gather or build mounted, and dismounts a
   // Mounted villagers do not build.
   const r = g.cmdPlace(0, 'house', tc.tx + 6, tc.ty + 6, [v]);
   assert.match(r.error, /Dismount/);
-  const tree = g.findGatherTarget(v, 'wood', v.x, v.y, 40 * S.TILE);
-  g.cmdGather([v], tree);
-  assert.strictEqual(v.order.type, 'haul', 'a rider hauls instead of gathering');
+  const tree = g.findGatherTarget(v, 'wood', v.x, v.y, 40 * S.TILE, false);
+  g.cmdHaul([v], tree);
+  assert.strictEqual(v.order.type, 'haul', 'a rider can haul');
   g.cmdDismount([v]);
   assert.strictEqual(v.mount, null);
   assert.strictEqual(v.maxHp, S.UNITS.peasant.hp);
@@ -197,7 +197,7 @@ test('a mounted hauler takes loads from gatherers so they work more', () => {
       g.cmdSmart(0, [vs[0]], horse.x, horse.y, horse);
       run(g, 15);
       assert.strictEqual(vs[0].mount, 'lighthorse');
-      g.cmdGather([vs[0]], tree);
+      g.cmdHaul([vs[0]], tree);
     }
     g.cmdGather(vs.slice(1, 4), tree);
     run(g, 180);
@@ -220,4 +220,44 @@ test('knights ride out mounted, can dismount, and snapshots carry the mount', ()
   g.cmdDismount([k]);
   assert.ok(g.entities.some((e) => e.type === 'mediumhorse'), 'the knight can fight on foot and leave the horse');
   assert.ok(g.unitDef(0, 'knight', null).tags.includes('infantry'));
+});
+
+test('a mounted villager hunts deer from the saddle but gets off the horse to gather anything else', () => {
+  const { g, paddock } = paddockGame();
+  g.cmdTrain(paddock, 'lighthorse');
+  run(g, 16);
+  const horse = g.entities.find((e) => e.type === 'lighthorse');
+  const v = villager(g);
+  g.cmdSmart(0, [v], horse.x, horse.y, horse);
+  run(g, 15);
+  assert.strictEqual(v.mount, 'lighthorse');
+  const deer = g.map.nodes.filter((n) => n.kind === 'deer').sort((a, b) => Math.hypot(a.x - v.x, a.y - v.y) - Math.hypot(b.x - v.x, b.y - v.y))[0];
+  g.cmdGather([v], deer);
+  assert.strictEqual(v.mount, 'lighthorse', 'still riding');
+  assert.strictEqual(v.order.type, 'gather');
+  let most = 0;
+  for (let i = 0; i < 20 * 60; i++) { g.step(); g.events.length = 0; most = Math.max(most, v.carry.amount); }
+  assert.ok(most > 10, `a rider carries more meat (${most})`);
+  assert.strictEqual(v.mount, 'lighthorse');
+  const tree = g.findGatherTarget(v, 'wood', v.x, v.y, 40 * S.TILE, false);
+  g.cmdGather([v], tree);
+  assert.strictEqual(v.mount, null, 'dismounts to chop wood');
+  assert.strictEqual(v.order.type, 'gather');
+  assert.ok(g.entities.some((e) => e.type === 'lighthorse' && !e.dead), 'the horse waits nearby');
+});
+
+test('right-clicking a gatherer with a mounted villager hauls for it', () => {
+  const { g, paddock } = paddockGame();
+  g.cmdTrain(paddock, 'mediumhorse');
+  run(g, 23);
+  const horse = g.entities.find((e) => e.type === 'mediumhorse');
+  const [rider, worker] = g.entities.filter((e) => e.owner === 0 && e.type === 'peasant');
+  g.cmdSmart(0, [rider], horse.x, horse.y, horse);
+  run(g, 15);
+  const tree = g.findGatherTarget(worker, 'wood', worker.x, worker.y, 40 * S.TILE);
+  g.cmdGather([worker], tree);
+  assert.strictEqual(g.cmdSmart(0, [rider], worker.x, worker.y, worker), 'haul');
+  assert.strictEqual(rider.order.type, 'haul');
+  assert.strictEqual(rider.order.target, tree);
+  assert.strictEqual(rider.mount, 'mediumhorse');
 });

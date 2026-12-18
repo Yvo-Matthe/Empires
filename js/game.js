@@ -292,9 +292,20 @@ class Game {
     for (const u of units) if (u.def.worker && !u.mount) this.setOrder(u, { type: 'build', target: b });
   }
 
-  // Villagers on foot gather; mounted villagers haul for the gatherers there instead.
+  // Mounted villagers hunt from the saddle; for anything else they get off the horse first.
   cmdGather(units, target) {
-    for (const u of units) if (u.def.worker) this.setOrder(u, { type: u.mount ? 'haul' : 'gather', target });
+    for (const u of units) {
+      if (!u.def.worker) continue;
+      if (u.mount && !this.huntable(target)) this.cmdDismount([u]);
+      this.setOrder(u, { type: 'gather', target });
+    }
+  }
+  huntable(t) { return !!t && t.entity === 'node' && t.kind === 'deer'; }
+
+  // Mounted villagers wait at a resource and carry the gatherers' loads to a drop-off.
+  cmdHaul(units, target) {
+    if (!target || (target.entity !== 'node' && !(target.entity === 'building' && target.def.farm))) return;
+    for (const u of units) if (u.def.worker && u.mount) this.setOrder(u, { type: 'haul', target });
   }
 
   canMount(u) { return u.entity === 'unit' && !u.dead && !u.mount && !u.def.horse && u.type !== 'leader'; }
@@ -364,7 +375,7 @@ class Game {
     const res = t ? (t.entity === 'node' ? t.res : 'food') : u.carry.res;
     if (!u.mount) { this.setOrder(u, t ? { type: 'gather', target: t } : null); return; }
     if (!t || t.dead || (t.entity === 'node' && t.amount <= 0)) {
-      t = o.target = res ? this.findGatherTarget(u, res, t ? t.x : u.x, t ? t.y : u.y) : null;
+      t = o.target = res ? this.findGatherTarget(u, res, t ? t.x : u.x, t ? t.y : u.y, 14 * TILE, false) : null;
       u.path = [];
       if (!t) { if (u.carry.amount > 0) this.setOrder(u, { type: 'return', next: null, haul: true }); else u.order = null; return; }
     }
@@ -449,6 +460,14 @@ class Game {
       return 'mount';
     }
     const workers = units.filter((u) => u.def.worker), others = units.filter((u) => !u.def.worker);
+    // Right-click one of your gatherers with a mounted villager to haul for them.
+    if (target && target.entity === 'unit' && target.owner === pid && target.def.worker && !target.mount &&
+        target.order && target.order.type === 'gather' && workers.some((u) => u.mount)) {
+      this.cmdHaul(workers.filter((u) => u.mount), target.order.target);
+      const rest = units.filter((u) => !(u.def.worker && u.mount));
+      if (rest.length) this.cmdMove(rest, x, y);
+      return 'haul';
+    }
     let kind = 'move';
     if (target && target.entity === 'node') {
       this.cmdGather(workers, target);
@@ -875,14 +894,15 @@ class Game {
   nodeKind(t) { return t.entity === 'node' ? t.kind : 'farm'; }
 
   // Nearest gatherable thing for a resource type.
-  findGatherTarget(u, res, x = u.x, y = u.y, maxDist = 14 * TILE) {
+  // A mounted villager only looks for deer to hunt, unless it is hauling.
+  findGatherTarget(u, res, x = u.x, y = u.y, maxDist = 14 * TILE, huntOnly = !!u.mount) {
     let best = null, bestD = maxDist;
     forNodesNear(this.map, x, y, maxDist, (n) => {
-      if (n.res !== res || n.amount <= 0) return;
+      if (n.res !== res || n.amount <= 0 || (huntOnly && n.kind !== 'deer')) return;
       const d = Math.abs(n.x - x) + Math.abs(n.y - y);
       if (d < bestD) { bestD = d; best = n; }
     });
-    if (res === 'food') {
+    if (res === 'food' && !huntOnly) {
       for (const b of this.entities) {
         if (b.entity !== 'building' || !b.def.farm || b.owner !== u.owner || !this.validGatherTarget(u, b)) continue;
         if (b.worker !== null && b.worker !== u.id) continue;
@@ -904,7 +924,8 @@ class Game {
   }
 
   doGather(u, o, dt) {
-    if (u.mount) { this.setOrder(u, { type: 'haul', target: o.target }); return; }
+    // Riders only hunt; any other resource means getting off the horse.
+    if (u.mount && o.target && !this.huntable(o.target) && this.validGatherTarget(u, o.target)) { this.cmdDismount([u]); u.order = o; }
     let t = o.target;
     if (!this.validGatherTarget(u, t)) {
       const res = t ? (t.entity === 'node' ? t.res : 'food') : u.carry.res;
@@ -922,7 +943,7 @@ class Game {
     }
     const res = t.entity === 'node' ? t.res : 'food';
     if (u.carry.amount > 0 && u.carry.res !== res) { u.carry.amount = 0; }
-    if (u.carry.amount >= this.carryCap(u.owner)) {
+    if (u.carry.amount >= (u.mount ? this.haulCap(u) : this.carryCap(u.owner))) {
       u.lastNode = t;
       this.releaseFarm(u);
       this.setOrder(u, { type: 'return', next: t });
@@ -1003,7 +1024,7 @@ class Game {
   }
 
   afterDropoff(u, o) {
-    if (u.mount) {
+    if (u.mount && o.haul) {
       const next = o.next && !o.next.dead && (o.next.entity !== 'node' || o.next.amount > 0) ? o.next : null;
       if (next) this.setOrder(u, { type: 'haul', target: next });
       else u.order = null;

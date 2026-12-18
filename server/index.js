@@ -108,6 +108,7 @@ class Match {
       case 'move': if (units.length) g.cmdMove(units, num(m.x), num(m.y), !!m.am); break;
       case 'stop': g.cmdStop(units); break;
       case 'dismount': g.cmdDismount(units); break;
+      case 'haul': if (target && !target.dead && (target.entity === 'node' || target.owner === slot)) g.cmdHaul(units, target); break;
       case 'place': {
         if (!S.BUILDINGS[m.type]) return;
         const r = g.cmdPlace(slot, m.type, num(m.tx) | 0, num(m.ty) | 0, units);

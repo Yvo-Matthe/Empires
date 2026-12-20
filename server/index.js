@@ -493,3 +493,6 @@ server.listen(PORT, () => {
   console.log(`Empires server running on http://localhost:${PORT}`);
   console.log('Friends on your network can join via http://<this-computer-ip>:' + PORT);
 });
+
+// The Windows desktop app (desktop/main.js) runs this server inside the app and waits for it.
+module.exports = { server };

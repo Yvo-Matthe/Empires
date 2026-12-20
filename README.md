@@ -27,7 +27,7 @@ asks about the firewall, allow private networks so friends can join.
 - Multiplayer worlds are saved in `%APPDATA%\Empires\worlds`.
 
 Build the .exe yourself with `npm install` and `npm run dist` (it lands in `dist/`; this works on
-Windows and on Linux), or run the **Windows .exe** workflow in the GitHub Actions tab. `npm run desktop`
+Windows and on Linux), or run the **Windows .exe** workflow in the GitHub Actions tab: it builds the .exe on Windows and publishes it as a release tagged `v<version>` (bump `version` in `package.json` first). `npm run desktop`
 opens the app without packaging it.
 
 **Single player** needs nothing installed: open `index.html` in Chrome, Edge or Firefox.

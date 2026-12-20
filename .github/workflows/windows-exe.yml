@@ -1,7 +1,9 @@
 name: Windows .exe
 
-# Builds Empires.exe (portable, no install needed) and attaches it to the run.
-# Run it from the Actions tab ("Run workflow"), or push a tag like v0.2.0 to also publish a release.
+# Builds Empires-<version>.exe (portable, no install needed) on Windows and publishes it as a
+# GitHub release tagged v<version> (the version in package.json), with the .exe as the download.
+# Run it from the Actions tab ("Run workflow" on main), or push a tag like v0.2.0.
+# Bump "version" in package.json before a new release: an existing release only gets its .exe replaced.
 on:
   workflow_dispatch:
   push:
@@ -22,11 +24,21 @@ jobs:
       - run: npm ci
       - run: npm test
       - run: npm run dist
+      - id: version
+        shell: bash
+        run: echo "tag=v$(node -p "require('./package.json').version")" >> "$GITHUB_OUTPUT"
       - uses: actions/upload-artifact@v4
         with:
           name: Empires-windows
           path: dist/*.exe
-      - if: startsWith(github.ref, 'refs/tags/')
-        uses: softprops/action-gh-release@v2
+      - uses: softprops/action-gh-release@v2
         with:
+          tag_name: ${{ startsWith(github.ref, 'refs/tags/') && github.ref_name || steps.version.outputs.tag }}
+          target_commitish: ${{ github.sha }}
+          name: Empires ${{ startsWith(github.ref, 'refs/tags/') && github.ref_name || steps.version.outputs.tag }}
+          overwrite_files: true
           files: dist/*.exe
+          body: |
+            Download **Empires-*.exe** below and double-click it. Nothing else needs installing: single player, the world campaign and hosting multiplayer all run from it.
+
+            The first time, Windows shows "Windows protected your PC" because the program isn't signed: press **More info**, then **Run anyway**. If it asks about the firewall, allow private networks so friends can join.

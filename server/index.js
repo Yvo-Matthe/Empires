@@ -147,7 +147,7 @@ function broadcast(room, msg) { const s = JSON.stringify(msg); for (const p of r
 
 function roomState(room) {
   broadcast(room, {
-    t: 'lobby', code: room.code, difficulty: room.difficulty, max: MAX_PLAYERS,
+    t: 'lobby', code: room.code, difficulty: room.difficulty, max: MAX_PLAYERS, map: room.map, year: room.year,
     players: room.players.map((p) => ({ name: p.name, empire: p.empire, team: p.team, ai: !!p.ai })),
   });
   room.players.forEach((p, i) => send(p.ws, { t: 'you', slot: i, host: p.ws === room.host }));
@@ -186,13 +186,15 @@ function startRoom(room) {
   const names = room.players.map((p) => p.name);
   const teams = room.players.map((p) => p.team);
   const ai = room.players.map((p) => !!p.ai);
-  const game = new S.Game({ seed, empires, teams, ai, difficulty: room.difficulty, viewer: -1 });
+  // A realm (one big seamless map) or a classic skirmish map.
+  const realm = room.map === 'skirmish' ? null : { size: S.realmSize(room.map), yearLen: S.yearLength(room.year) };
+  const game = new S.Game({ seed, empires, teams, ai, difficulty: room.difficulty, viewer: -1, realm });
   game.players.forEach((p, i) => { p.name = names[i]; });
   room.match = new Match(game);
   room.players.forEach((p, i) => {
     p.slot = i;
     if (p.ws) room.match.seat(p.ws, i);
-    send(p.ws, { t: 'start', seed, empires, names, teams, ai, difficulty: room.difficulty, you: i });
+    send(p.ws, { t: 'start', seed, empires, names, teams, ai, difficulty: room.difficulty, you: i, realm });
   });
   room.match.start();
 }
@@ -233,6 +235,13 @@ function roomMessage(ws, room, m) {
       if (isHost && !room.match && S.DIFFICULTY[m.difficulty]) {
         room.difficulty = m.difficulty;
         for (const p of room.players) if (p.ai) p.name = aiName(room);
+        roomState(room);
+      }
+      break;
+    case 'map':
+      if (isHost && !room.match) {
+        if (m.map === 'skirmish' || S.REALM_SIZES.some((r) => r.key === m.map)) room.map = m.map;
+        if (S.YEAR_LENGTHS.some((y) => y.key === m.year)) room.year = m.year;
         roomState(room);
       }
       break;
@@ -422,7 +431,7 @@ wss.on('connection', (ws) => {
     switch (m.t) {
       case 'create': {
         leaveAll(ws);
-        const r = { kind: 'room', code: newCode(), players: [], match: null, host: ws, difficulty: 'normal' };
+        const r = { kind: 'room', code: newCode(), players: [], match: null, host: ws, difficulty: 'normal', map: 'skirmish', year: 'long' };
         rooms.set(r.code, r);
         r.players.push({ team: 1, ws, name: cleanName(m.name), empire: cleanEmpire(m.empire) });
         ws.room = r;

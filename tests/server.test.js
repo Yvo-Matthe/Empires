@@ -50,16 +50,49 @@ test('two players can create, join and play a room', async (t) => {
   // A player may only command their own buildings.
   b.send({ t: 'cmd', c: 'train', b: tc.i, type: 'peasant' });
   a.send({ t: 'cmd', c: 'train', b: tc.i, type: 'peasant' });
-  const after = await a.next('snap', (s) => s.e.find((e) => e.i === tc.i).q.length > 0);
+  // Snapshots carry only what changed: a building missing from one has not changed.
+  const after = await a.next('snap', (s) => (s.e.find((e) => e.i === tc.i) || { q: [] }).q.length > 0);
   assert.strictEqual(after.pl[0].r.food, 150);
   assert.strictEqual(after.pl[1].r.food, 200);
-  assert.strictEqual(after.e.find((e) => e.i === enemyTc.i).q.length, 0);
+  assert.strictEqual((after.e.find((e) => e.i === enemyTc.i) || { q: [] }).q.length, 0);
+  assert.strictEqual(after.full, false);
+  assert.ok(after.e.length < snap.e.length, 'a later snapshot is smaller than the first, full one');
 
   // Leaving forfeits the match.
   b.ws.close();
   const end = await a.next('snap', (s) => s.over);
   assert.strictEqual(end.over.winner, 0);
   a.ws.close();
+});
+
+test('a room can be played on a realm map', async (t) => {
+  const port = PORT + 7;
+  const srv = spawn(process.execPath, [path.join(__dirname, '..', 'server', 'index.js')], { env: { ...process.env, PORT: port } });
+  t.after(() => srv.kill());
+  await new Promise((r) => srv.stdout.once('data', r));
+  const a = client(port), b = client(port);
+  await Promise.all([a.open, b.open]);
+  a.send({ t: 'create', name: 'Host', empire: 'aldermark' });
+  const { code } = await a.next('lobby');
+  b.send({ t: 'join', code, name: 'Guest', empire: 'valmont' });
+  await a.next('lobby', (m) => m.players.length === 2);
+  b.send({ t: 'map', map: 'vast', year: 'quick' }); // only the host picks the map
+  a.send({ t: 'map', map: 'large', year: 'hour' });
+  const l = await b.next('lobby', (m) => m.map === 'large');
+  assert.strictEqual(l.year, 'hour');
+  a.send({ t: 'start' });
+  const [sa, sb] = await Promise.all([a.next('start'), b.next('start')]);
+  assert.deepStrictEqual(sa.realm, { size: 256, yearLen: 3600 });
+  assert.deepStrictEqual(sb.realm, sa.realm);
+  const first = await b.next('snap');
+  assert.ok(first.full);
+  // Neutral towns are in the game: player 2 is the Free Lords.
+  assert.strictEqual(first.pl.length, 3);
+  assert.ok(first.e.filter((e) => e.t === 'towncenter' && e.o === 2).length >= 8);
+  const later = await b.next('snap', (s) => !s.full);
+  assert.ok(later.e.length < first.e.length / 3, `delta snapshot has ${later.e.length} of ${first.e.length} entities`);
+  a.ws.close();
+  b.ws.close();
 });
 
 test('a host can fill a room with AI players and teams', async (t) => {

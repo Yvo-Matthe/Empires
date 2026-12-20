@@ -79,6 +79,7 @@ h2 { color: var(--gold); font-weight: normal; letter-spacing: 2px; }
 #topbar .res b { min-width: 34px; }
 #topbar .idle-btn b { min-width: 0; }
 #topbar .idle-btn.alert b { color: var(--gold); }
+#topbar .where { min-width: 120px; font-weight: bold; }
 #topbar .clock { margin-left: auto; color: var(--muted); font-variant-numeric: tabular-nums; }
 #topbar button { padding: 2px 10px; }
 #bottom { height: 196px; display: flex; gap: 10px; padding: 8px 10px; background: linear-gradient(#33271b, #1d160f); border-top: 2px solid var(--edge); }

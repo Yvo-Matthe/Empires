@@ -2,18 +2,20 @@
 // A* over the tile grid with 8-way movement and no corner cutting.
 
 const Pathfinder = (() => {
-  const N = MAP_W * MAP_H;
-  const g = new Float32Array(N);
-  const parent = new Int32Array(N);
-  const stamp = new Uint32Array(N);
-  const closed = new Uint32Array(N);
+  // Scratch arrays, grown to fit the biggest map seen so far.
+  let N = 0, g, parent, stamp, closed, heap, f;
   let gen = 0;
+  function ensure(n) {
+    if (n <= N) return;
+    N = n;
+    g = new Float32Array(N); parent = new Int32Array(N); stamp = new Uint32Array(N); closed = new Uint32Array(N);
+    heap = new Int32Array(N); f = new Float32Array(N);
+    gen = 0;
+  }
   const SQRT2 = Math.SQRT2;
   const DIRS = [[1, 0, 1], [-1, 0, 1], [0, 1, 1], [0, -1, 1], [1, 1, SQRT2], [1, -1, SQRT2], [-1, 1, SQRT2], [-1, -1, SQRT2]];
 
   // Binary heap of tile indices keyed by f.
-  let heap = new Int32Array(N);
-  const f = new Float32Array(N);
   let size = 0;
   function push(i) {
     let k = size++;
@@ -61,9 +63,15 @@ const Pathfinder = (() => {
    * returns a path to the closest reachable tile.
    */
   function find(map, sx, sy, r, reach, maxNodes = 5000) {
+    ensure(map.w * map.h);
     gen++;
     size = 0;
     const start = sy * map.w + sx;
+    // Long marches across a big map search further, with a greedier heuristic to stay fast.
+    const far = octile(sx, sy, r) > 48;
+    const weight = far ? 1.5 : 1.01;
+    if (far) maxNodes = Math.max(maxNodes, 160000);
+    const terrain = map.terrain;
     g[start] = 0;
     f[start] = octile(sx, sy, r);
     stamp[start] = gen;
@@ -85,12 +93,14 @@ const Pathfinder = (() => {
         if (dx && dy && (!passable(map, cx + dx, cy) || !passable(map, cx, cy + dy))) continue;
         const ni = ny * map.w + nx;
         if (closed[ni] === gen) continue;
-        const ng = g[cur] + cost;
+        // Roads are quicker to walk, so paths prefer them.
+        const t = terrain[ni];
+        const ng = g[cur] + (t === T_ROAD || t === T_BRIDGE ? cost / ROAD_SPEED : cost);
         if (stamp[ni] !== gen || ng < g[ni]) {
           stamp[ni] = gen;
           g[ni] = ng;
           parent[ni] = cur;
-          f[ni] = ng + octile(nx, ny, r) * 1.01;
+          f[ni] = ng + octile(nx, ny, r) * weight;
           push(ni);
         }
       }
@@ -119,7 +129,7 @@ const Pathfinder = (() => {
     const out = [];
     let ax = sx, ay = sy, i = 0;
     while (i < path.length) {
-      let j = path.length - 1;
+      let j = Math.min(path.length - 1, i + 24); // look a limited way ahead, so long paths stay cheap
       while (j > i && !lineClear(map, ax, ay, path[j][0], path[j][1])) j--;
       out.push(path[j]);
       [ax, ay] = path[j];
@@ -128,5 +138,5 @@ const Pathfinder = (() => {
     return out;
   }
 
-  return { find, passable };
+  return { find, passable, lineClear };
 })();

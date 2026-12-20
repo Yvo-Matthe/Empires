@@ -118,6 +118,8 @@ class Match {
       case 'smart': g.cmdSmart(slot, units, num(m.x), num(m.y), target && !target.dead ? target : null); break;
       case 'move': if (units.length) g.cmdMove(units, num(m.x), num(m.y), !!m.am); break;
       case 'stop': g.cmdStop(units); break;
+      case 'dismount': g.cmdDismount(units); break;
+      case 'haul': if (target && !target.dead && (target.entity === 'node' || target.owner === slot)) g.cmdHaul(units, target); break;
       case 'place': {
         if (!S.BUILDINGS[m.type]) return;
         const r = g.cmdPlace(slot, m.type, num(m.tx) | 0, num(m.ty) | 0, units);
@@ -126,6 +128,14 @@ class Match {
       }
       case 'train': if (own(b) && b.entity === 'building') { const r = g.cmdTrain(b, m.type); if (r.error) notice(r.error); } break;
       case 'cancel': if (own(b) && b.entity === 'building') g.cmdCancel(b, num(m.i)); break;
+      case 'research': if (own(b) && b.entity === 'building' && typeof m.tech === 'string') { const r = g.cmdResearch(b, m.tech); if (r.error) notice(r.error); } break;
+      case 'cancelResearch': if (own(b) && b.entity === 'building') g.cmdCancelResearch(b); break;
+      case 'trade': {
+        if (!own(b) || b.entity !== 'building' || typeof m.res !== 'string') return;
+        const r = g.cmdTrade(slot, b, m.res, m.a === 'buy' ? 'buy' : 'sell');
+        if (r.error) notice(r.error);
+        break;
+      }
       case 'rally': if (own(b) && b.entity === 'building') g.cmdRally(b, num(m.x), num(m.y), target && !target.dead ? target : null); break;
       case 'delete': { const e = lookup(m.id); if (own(e)) g.cmdDelete(e); break; }
     }
@@ -187,7 +197,7 @@ function broadcast(room, msg) { const s = JSON.stringify(msg); for (const p of r
 
 function roomState(room) {
   broadcast(room, {
-    t: 'lobby', code: room.code, difficulty: room.difficulty, max: MAX_PLAYERS, locked: !!room.password,
+    t: 'lobby', code: room.code, difficulty: room.difficulty, max: MAX_PLAYERS, map: room.map, year: room.year,
     players: room.players.map((p) => ({ name: p.name, empire: p.empire, team: p.team, ai: !!p.ai })),
   });
   room.players.forEach((p, i) => send(p.ws, { t: 'you', slot: i, host: p.ws === room.host }));
@@ -226,13 +236,15 @@ function startRoom(room) {
   const names = room.players.map((p) => p.name);
   const teams = room.players.map((p) => p.team);
   const ai = room.players.map((p) => !!p.ai);
-  const game = new S.Game({ seed, empires, teams, ai, difficulty: room.difficulty, viewer: -1 });
+  // A realm (one big seamless map) or a classic skirmish map.
+  const realm = room.map === 'skirmish' ? null : { size: S.realmSize(room.map), yearLen: S.yearLength(room.year) };
+  const game = new S.Game({ seed, empires, teams, ai, difficulty: room.difficulty, viewer: -1, realm });
   game.players.forEach((p, i) => { p.name = names[i]; });
   room.match = new Match(game);
   room.players.forEach((p, i) => {
     p.slot = i;
     if (p.ws) room.match.seat(p.ws, i);
-    send(p.ws, { t: 'start', seed, empires, names, teams, ai, difficulty: room.difficulty, you: i });
+    send(p.ws, { t: 'start', seed, empires, names, teams, ai, difficulty: room.difficulty, you: i, realm });
   });
   room.match.start();
 }
@@ -273,6 +285,13 @@ function roomMessage(ws, room, m) {
       if (isHost && !room.match && S.DIFFICULTY[m.difficulty]) {
         room.difficulty = m.difficulty;
         for (const p of room.players) if (p.ai) p.name = aiName(room);
+        roomState(room);
+      }
+      break;
+    case 'map':
+      if (isHost && !room.match) {
+        if (m.map === 'skirmish' || S.REALM_SIZES.some((r) => r.key === m.map)) room.map = m.map;
+        if (S.YEAR_LENGTHS.some((y) => y.key === m.year)) room.year = m.year;
         roomState(room);
       }
       break;
@@ -473,7 +492,7 @@ wss.on('connection', (ws, req) => {
     switch (m.t) {
       case 'create': {
         leaveAll(ws);
-        const r = { kind: 'room', code: newCode(), players: [], match: null, host: ws, difficulty: 'normal', password: hashPassword(cleanPassword(m.password)) };
+        const r = { kind: 'room', code: newCode(), players: [], match: null, host: ws, difficulty: 'normal', map: 'skirmish', year: 'long' };
         rooms.set(r.code, r);
         r.players.push({ team: 1, ws, name: cleanName(m.name), empire: cleanEmpire(m.empire) });
         ws.room = r;
@@ -541,3 +560,6 @@ server.listen(PORT, () => {
   console.log(`Empires server running on http://localhost:${PORT}`);
   console.log('Friends on your network can join via http://<this-computer-ip>:' + PORT);
 });
+
+// The Windows desktop app (desktop/main.js) runs this server inside the app and waits for it.
+module.exports = { server };

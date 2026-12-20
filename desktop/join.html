@@ -1,0 +1,37 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'">
+<title>Join a Friend's PC</title>
+<style>
+  body { margin: 0; height: 100vh; display: flex; align-items: center; justify-content: center;
+    background: #1b1712; color: #f1e6cf; font: 16px Georgia, serif; }
+  form { background: #2b241b; border: 2px solid #8a6d3b; border-radius: 8px; padding: 28px 32px; width: 420px; }
+  h1 { margin: 0 0 8px; font-size: 24px; }
+  p { margin: 0 0 18px; color: #cbbd9f; line-height: 1.4; }
+  input { width: 100%; box-sizing: border-box; padding: 10px; font-size: 18px; border-radius: 4px; border: 1px solid #8a6d3b; }
+  button { margin-top: 16px; padding: 10px 22px; font-size: 16px; background: #8a6d3b; color: #fff; border: 0; border-radius: 4px; cursor: pointer; }
+  .err { color: #ff8a7a; min-height: 1.2em; margin-top: 10px; }
+</style>
+</head>
+<body>
+<form id="f">
+  <h1>Join a Friend's PC</h1>
+  <p>Ask the host for the address shown under <b>Multiplayer &gt; Show My Address for Friends</b>,
+    for example <code>192.168.1.20:8080</code>.</p>
+  <input id="addr" placeholder="192.168.1.20:8080" autofocus>
+  <button type="submit">Join</button>
+  <div class="err" id="err"></div>
+</form>
+<script>
+  document.getElementById('f').addEventListener('submit', (e) => {
+    e.preventDefault();
+    let a = document.getElementById('addr').value.trim().replace(/^https?:\/\//, '').replace(/\/.*$/, '');
+    if (!/^[\w.-]+(:\d{1,5})?$/.test(a)) { document.getElementById('err').textContent = 'That does not look like an address.'; return; }
+    if (!/:\d+$/.test(a)) a += ':8080';
+    location.href = 'http://' + a + '/';
+  });
+</script>
+</body>
+</html>

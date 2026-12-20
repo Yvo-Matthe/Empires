@@ -8,13 +8,47 @@ const MAP_H = 96;
 const TICK = 1 / 20; // fixed simulation step (seconds)
 const MAX_POP = 200;
 const CARRY_CAP = 10;
-const RESOURCES = ['food', 'wood', 'stone', 'gold'];
-const RES_ICON = { food: '🍖', wood: '🪵', stone: '🪨', gold: '🪙' };
+const RESOURCES = ['food', 'wood', 'stone', 'gold', 'iron'];
+const RES_ICON = { food: '🍖', wood: '🪵', stone: '🪨', gold: '🪙', iron: '⚙️' };
+const START_RES = { food: 200, wood: 200, stone: 150, gold: 100, iron: 50 };
 
-// Gather rates in resource per second, keyed by node kind.
-const GATHER_RATE = { berries: 0.6, farm: 0.45, tree: 0.5, stone: 0.4, gold: 0.45 };
-const NODE_AMOUNT = { berries: 125, tree: 100, stone: 350, gold: 400 };
-const NODE_RES = { berries: 'food', farm: 'food', tree: 'wood', stone: 'stone', gold: 'gold' };
+// Gather rates in resource per second, keyed by node kind. Hunting and fishing are the
+// fastest food but run out; farms are slow but never do.
+const GATHER_RATE = { berries: 0.6, deer: 0.85, fish: 0.6, farm: 0.45, tree: 0.5, stone: 0.4, gold: 0.45, iron: 0.38 };
+const NODE_AMOUNT = { berries: 125, deer: 140, fish: 200, tree: 100, stone: 350, gold: 400, iron: 350 };
+const NODE_RES = { berries: 'food', deer: 'food', fish: 'food', farm: 'food', tree: 'wood', stone: 'stone', gold: 'gold', iron: 'iron' };
+const NODE_NAME = { tree: 'Tree', berries: 'Berry Bush', deer: 'Deer', fish: 'Fish Shoal', stone: 'Stone Deposit',
+  gold: 'Gold Mine', iron: 'Iron Vein' };
+const MINERALS = ['gold', 'stone', 'iron'];
+
+// Economic technologies, researched once per player at a building. effect.gather multiplies
+// gather rates per node kind, effect.carry adds carrying capacity, effect.speed multiplies
+// villager speed.
+const TECHS = {
+  handcarts: { name: 'Handcarts', icon: '🛒', at: 'towncenter', cost: { food: 100, wood: 150 }, time: 40,
+    effect: { carry: 5, speed: 1.1 }, desc: 'Villagers carry 5 more and walk 10% faster.' },
+  horsecollar: { name: 'Horse Collar', icon: '🐴', at: 'mill', cost: { food: 75, wood: 75 }, time: 25,
+    effect: { gather: { farm: 1.15 } }, desc: 'Farmers work 15% faster.' },
+  heavyplough: { name: 'Heavy Plough', icon: '🪚', at: 'mill', cost: { food: 150, wood: 125 }, time: 40, requires: 'horsecollar',
+    effect: { gather: { farm: 1.15 } }, desc: 'Farmers work another 15% faster.' },
+  foraging: { name: 'Hunting and Nets', icon: '🎣', at: 'mill', cost: { food: 50, wood: 100 }, time: 25,
+    effect: { gather: { berries: 1.2, deer: 1.2, fish: 1.2 } }, desc: 'Berries, hunting and fishing 20% faster.' },
+  fellingaxes: { name: 'Felling Axes', icon: '🪓', at: 'lumbercamp', cost: { food: 75, wood: 50 }, time: 25,
+    effect: { gather: { tree: 1.15 } }, desc: 'Lumberjacks work 15% faster.' },
+  bowsaw: { name: 'Bow Saws', icon: '🪚', at: 'lumbercamp', cost: { food: 150, wood: 100 }, time: 40, requires: 'fellingaxes',
+    effect: { gather: { tree: 1.15 } }, desc: 'Lumberjacks work another 15% faster.' },
+  ironpicks: { name: 'Iron Picks', icon: '⛏️', at: 'miningcamp', cost: { food: 100, wood: 75 }, time: 30,
+    effect: { gather: { stone: 1.15, gold: 1.15, iron: 1.15 } }, desc: 'Miners dig stone, gold and iron 15% faster.' },
+  shaftmining: { name: 'Shaft Mining', icon: '🕳️', at: 'miningcamp', cost: { food: 150, wood: 150 }, time: 45, requires: 'ironpicks',
+    effect: { gather: { stone: 1.15, gold: 1.15, iron: 1.15 } }, desc: 'Miners dig another 15% faster.' },
+};
+
+// The market trades in lots of 100. Prices are in gold per lot, shared by every player:
+// buying pushes a price up, selling pushes it down, and prices drift back over time.
+const MARKET = {
+  lot: 100, sellRate: 0.75, buyStep: 6, sellStep: 4, min: 25, max: 400, drift: 0.5,
+  base: { food: 100, wood: 100, stone: 130, iron: 120 },
+};
 
 // range is in tiles, measured edge to edge. speed in px/s. bonus is extra damage vs a tag.
 const UNITS = {
@@ -36,7 +70,7 @@ const UNITS = {
   },
   manatarms: {
     name: 'Man-at-Arms', icon: '⚔️', hp: 75, atk: 8, armor: 2, range: 0.4, cooldown: 1.8, speed: 52,
-    sight: 6, cost: { food: 60, gold: 20 }, time: 14, tags: ['infantry'], bonus: { civilian: 3 },
+    sight: 6, cost: { food: 60, gold: 10, iron: 20 }, time: 14, tags: ['infantry'], bonus: { civilian: 3 },
     desc: 'Armoured swordsman. Solid all-round infantry.',
   },
   archer: {
@@ -44,16 +78,35 @@ const UNITS = {
     sight: 7, cost: { wood: 25, gold: 45 }, time: 14, tags: ['ranged'], bonus: { infantry: 2 },
     projectile: true, desc: 'Ranged unit. Strong against infantry, weak against cavalry.',
   },
+  // Knights and Paladins leave the stable already mounted (stats below are on foot).
   knight: {
-    name: 'Knight', icon: '🐎', hp: 120, atk: 10, armor: 2, range: 0.4, cooldown: 1.8, speed: 84,
-    sight: 7, cost: { food: 60, gold: 75 }, time: 20, tags: ['cavalry'], bonus: { ranged: 4 },
-    desc: 'Fast heavy cavalry. Runs down archers, fears spearmen.',
+    name: 'Knight', icon: '🐎', hp: 70, atk: 10, armor: 2, range: 0.4, cooldown: 1.8, speed: 54,
+    sight: 7, cost: { food: 60, gold: 60, iron: 30 }, time: 20, tags: ['infantry'], bonus: { ranged: 4 }, mounted: 'mediumhorse',
+    desc: 'Comes riding a medium horse. Runs down archers, fears spearmen. Can dismount and fight on foot.',
+  },
+  // Horses are units of their own, bred at the Paddock. Any villager or soldier can mount one
+  // (right-click the horse) and dismount again. A rider adds the horse's hp and armour and
+  // moves at its speed. Mounted villagers cannot gather or build, but they haul resources.
+  lighthorse: {
+    name: 'Light Horse', icon: '🐎', hp: 40, atk: 0, armor: 0, range: 0.4, cooldown: 99, speed: 112, sight: 5,
+    cost: { food: 50 }, time: 15, tags: ['horse'], horse: true, haul: 30,
+    desc: 'Fast, but no armour. A mounted villager hauls 30.',
+  },
+  mediumhorse: {
+    name: 'Medium Horse', icon: '🐎', hp: 50, atk: 0, armor: 1, range: 0.4, cooldown: 99, speed: 92, sight: 5,
+    cost: { food: 70, gold: 15 }, time: 22, tags: ['horse'], horse: true, haul: 50,
+    desc: 'Slower, with some armour. A mounted villager hauls 50.',
+  },
+  heavyhorse: {
+    name: 'Heavy Horse', icon: '🐎', hp: 70, atk: 0, armor: 3, range: 0.4, cooldown: 99, speed: 74, sight: 5,
+    cost: { food: 90, gold: 30, iron: 15 }, time: 30, tags: ['horse'], horse: true, haul: 70,
+    desc: 'Slowest, in heavy barding. A mounted villager hauls 70.',
   },
   // Unique units, trained at the Castle by their empire only.
   paladin: {
-    name: 'Royal Paladin', icon: '🛡️', hp: 170, atk: 13, armor: 4, range: 0.4, cooldown: 1.7, speed: 80,
-    sight: 7, cost: { food: 70, gold: 90 }, time: 24, tags: ['cavalry'], bonus: { ranged: 5, infantry: 2 },
-    unique: true, desc: 'Aldermark unique unit. Elite holy cavalry in gilded plate.',
+    name: 'Royal Paladin', icon: '🛡️', hp: 100, atk: 13, armor: 3, range: 0.4, cooldown: 1.7, speed: 52,
+    sight: 7, cost: { food: 80, gold: 80, iron: 30 }, time: 24, tags: ['infantry'], bonus: { ranged: 5, infantry: 2 },
+    mounted: 'heavyhorse', unique: true, desc: 'Aldermark unique unit. Elite holy knight in gilded plate on a heavy horse.',
   },
   longbowman: {
     name: 'Longbowman', icon: '🎯', hp: 40, atk: 6, armor: 1, range: 7, cooldown: 2, speed: 54,
@@ -65,7 +118,7 @@ const UNITS = {
 const BUILDINGS = {
   towncenter: {
     name: 'Town Center', icon: '🏛️', size: 4, hp: 2400, armor: 3, cost: { wood: 275, stone: 100 }, time: 80,
-    pop: 10, sight: 8, trains: ['peasant'], dropoff: ['food', 'wood', 'stone', 'gold'],
+    pop: 10, sight: 8, trains: ['peasant'], dropoff: ['food', 'wood', 'stone', 'gold', 'iron'],
     attack: { atk: 5, range: 6, cooldown: 2, arrows: 1 },
     desc: 'Heart of your empire. Trains villagers and accepts every resource.',
   },
@@ -74,17 +127,22 @@ const BUILDINGS = {
   farm: { name: 'Farm', icon: '🌾', size: 3, hp: 300, armor: 0, cost: { wood: 60 }, time: 12, sight: 2, farm: true,
     walkable: true, desc: 'An endless food source worked by one villager.' },
   mill: { name: 'Mill', icon: '🌀', size: 2, hp: 600, armor: 1, cost: { wood: 100 }, time: 20, sight: 4,
-    dropoff: ['food'], desc: 'Food drop-off point. Build it near berries and farms.' },
+    dropoff: ['food'], desc: 'Food drop-off point for berries, hunters, fishers and farms. Researches food upgrades.' },
   lumbercamp: { name: 'Lumber Camp', icon: '🪓', size: 2, hp: 600, armor: 1, cost: { wood: 100 }, time: 20, sight: 4,
-    dropoff: ['wood'], desc: 'Wood drop-off point. Build it next to a forest.' },
+    dropoff: ['wood'], desc: 'Wood drop-off point. Build it next to a forest. Researches wood upgrades.' },
   miningcamp: { name: 'Mining Camp', icon: '⛏️', size: 2, hp: 600, armor: 1, cost: { wood: 100 }, time: 20, sight: 4,
-    dropoff: ['stone', 'gold'], desc: 'Stone and gold drop-off point.' },
+    dropoff: ['stone', 'gold', 'iron'], desc: 'Stone, gold and iron drop-off point. Researches mining upgrades.' },
+  market: { name: 'Market', icon: '⚖️', size: 3, hp: 1400, armor: 2, cost: { wood: 175 }, time: 40, sight: 5, market: true,
+    requires: 'mill', desc: 'Buy and sell food, wood, stone and iron for gold. Prices move with every trade.' },
   barracks: { name: 'Barracks', icon: '⚔️', size: 3, hp: 1200, armor: 2, cost: { wood: 175 }, time: 35, sight: 5,
     trains: ['spearman', 'manatarms'], desc: 'Trains spearmen and men-at-arms.' },
   archeryrange: { name: 'Archery Range', icon: '🏹', size: 3, hp: 1200, armor: 2, cost: { wood: 175, gold: 25 },
     time: 35, sight: 5, trains: ['archer'], requires: 'barracks', desc: 'Trains archers.' },
   stable: { name: 'Stable', icon: '🐎', size: 3, hp: 1200, armor: 2, cost: { wood: 175, stone: 50 }, time: 35,
-    sight: 5, trains: ['knight'], requires: 'barracks', desc: 'Trains knights.' },
+    sight: 5, trains: ['knight'], requires: 'barracks', desc: 'Trains knights, who come riding a medium horse.' },
+  paddock: { name: 'Paddock', icon: '🐴', size: 3, hp: 700, armor: 1, cost: { wood: 120 }, time: 25, sight: 4,
+    trains: ['lighthorse', 'mediumhorse', 'heavyhorse'], requires: 'mill',
+    desc: 'Breeds light, medium and heavy horses. Right-click a horse with a villager or soldier to mount it.' },
   tower: { name: 'Watch Tower', icon: '🗼', size: 2, hp: 900, armor: 3, cost: { wood: 25, stone: 125 }, time: 40,
     sight: 9, attack: { atk: 6, range: 7, cooldown: 2, arrows: 1 }, desc: 'Defensive tower that shoots arrows.' },
   castle: {
@@ -94,9 +152,12 @@ const BUILDINGS = {
   },
 };
 
-// Order of the villager build menu (grid slots Q W E R / A S D F / Z X C V).
-const BUILD_MENU = ['house', 'farm', 'mill', 'lumbercamp', 'miningcamp', 'barracks', 'archeryrange', 'stable',
-  'tower', 'castle', 'towncenter'];
+// The villager build menu has two pages (grid slots Q W E R / A S D F / Z X C V; X flips
+// the page and V is Stop).
+const BUILD_MENU = {
+  economy: ['house', 'farm', 'mill', 'lumbercamp', 'miningcamp', 'market', 'paddock', 'towncenter'],
+  military: ['barracks', 'archeryrange', 'stable', 'tower', 'castle'],
+};
 
 const EMPIRES = {
   aldermark: {

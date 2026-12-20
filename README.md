@@ -4,11 +4,31 @@ A medieval strategy game for the PC, played in the browser: real-time battles an
 in the spirit of Age of Empires, plus a real-time world map campaign in the spirit of Medieval:
 Total War, alone or with friends. Every player has a **leader**; if the leader dies, that player is out.
 
+![The Realm seen from above: Aldermark (blue) has taken two free towns, Valmont (red) one](docs/realm-map.png)
+
+![Zoomed in on the same Realm: the capital's economy at work](docs/realm-town.png)
+
 ![An Aldermark town fourteen minutes into a match](docs/screenshot.png)
 
 ![The world map campaign](docs/world-map.png)
 
 ## Play
+
+**On Windows, the easy way:** download `Empires-<version>.exe` and double-click it. Nothing else
+needs installing. It opens the game in its own window and runs the game server inside, so single
+player, the world campaign and hosting multiplayer all just work. The first time, Windows may show
+"Windows protected your PC" (the program isn't signed): press **More info** > **Run anyway**. When it
+asks about the firewall, allow private networks so friends can join.
+
+- **Host:** press **Multiplayer > Show My Address for Friends** in the menu bar and send a friend
+  the address (for example `192.168.1.20:8080`), then create a room or world as usual.
+- **Join:** press **Multiplayer > Join a Friend's PC...** and type the host's address. Friends can
+  also just open that address in a web browser.
+- Multiplayer worlds are saved in `%APPDATA%\Empires\worlds`.
+
+Build the .exe yourself with `npm install` and `npm run dist` (it lands in `dist/`; this works on
+Windows and on Linux), or run the **Windows .exe** workflow in the GitHub Actions tab. `npm run desktop`
+opens the app without packaging it.
 
 **Single player** needs nothing installed: open `index.html` in Chrome, Edge or Firefox.
 
@@ -24,7 +44,7 @@ npm start            # serves http://localhost:8080
 2. Choose an empire, open the **Multiplayer** tab and press **Create Room**.
 3. Other players enter the four-letter room code and press **Join Room**.
 4. The host can press **Add AI Player** to fill seats with computer opponents or allies and set
-   their difficulty. Everyone picks an empire and a team: players on the same team are allies
+   their difficulty, and pick the map: the skirmish map or a Realm (with its year length). Everyone picks an empire and a team: players on the same team are allies
    and share vision. Up to 4 players, humans and AI in any mix (1v1, 2v2, 1v1v1v1, two friends
    against the computer, ...).
 5. The host presses **Start Battle**. A player who leaves forfeits; their team fights on.
@@ -65,6 +85,20 @@ example a reverse proxy) so passwords are not sent in plain text.
 
 ## Modes
 
+- **Realm:** one huge, seamless map where everything happens live, with no separate battle screens.
+  Pick a size (256, 384 or 512 tiles a side; a skirmish map is 96) and how long a game year lasts.
+  Coasts, lakes, rivers, mountain ranges and forests are generated for every game, the land is split
+  into about 20 to 25 provinces, and roads link every town, crossing rivers on bridges and mountains
+  by passes (troops march 35% faster on roads). You start in your capital with villagers, your leader
+  and a small guard, and build your economy exactly as in a skirmish. Every other town belongs to the
+  **Free Lords**, guarded by towers and a garrison that grows stronger the further it lies from the
+  capitals. Take a town by killing its defenders and holding its square with at least 3 soldiers for
+  20 seconds (or by bringing its Town Center down): the town, its Town Center and its province become
+  yours. Every province pays 20 gold a minute and votes in the **World Council** at the end of each
+  year (a capital's province has 3 votes): two thirds of the votes make you World Leader. Killing the
+  enemy leader also wins, and a fallen ruler's towns go back to the Free Lords. Zoom out with the mouse
+  wheel, or press `M`, to see the whole realm from above, with provinces in their holder's colour, and
+  give orders from there. Realms can also be played in multiplayer battle rooms (the host picks the map).
 - **World Campaign:** rule a country on a real-time world map. The calendar runs (pause it or
   speed it up in single player); your provinces pay gold every month. Recruit troops, then
   right-click any province to march an army there along the roads. When armies meet you choose to
@@ -97,9 +131,29 @@ if it has a unique unit).
 ## How to play
 
 - **Start:** a Town Center, two men and two women villagers, and your leader.
-- **Economy:** villagers gather food (berries, farms), wood (trees), stone and gold, and carry it
-  to a Town Center or a Mill / Lumber Camp / Mining Camp. Houses raise your population cap.
-- **Army:** Barracks (Spearman, Man-at-Arms), Archery Range (Archer), Stable (Knight) and the
+- **Economy:** five resources. Villagers gather **food** (berry bushes, hunting deer, fishing
+  shoals from the shore, and farms, which never run out), **wood** (trees), **stone**, **gold** and
+  **iron** (iron veins pay for armoured troops: Men-at-Arms, Knights and Paladins), and carry it to
+  a Town Center or a Mill / Lumber Camp / Mining Camp. Houses raise your population cap. The top bar
+  shows how many villagers work each resource, and the 💤 button jumps to idle villagers.
+- **Economic upgrades:** Handcarts (Town Center: carry more, walk faster), Horse Collar and Heavy
+  Plough (Mill: farms), Hunting and Nets (Mill: berries, deer, fish), Felling Axes and Bow Saws
+  (Lumber Camp), Iron Picks and Shaft Mining (Mining Camp: stone, gold, iron).
+- **Market:** buy and sell food, wood, stone and iron for gold in lots of 100. Prices are shared by
+  every player: buying raises them, selling lowers them, and they drift back over time.
+- **Horses:** a Paddock breeds light, medium and heavy horses. They are units of their own that
+  stand on the map. Right-click a horse with a villager or soldier to mount it, and press
+  **Dismount** (`C`) to get off. A rider adds the horse's hp and armour and moves at its speed:
+  **light** horses are fastest with no armour, **medium** ones slower with some armour, **heavy**
+  ones slowest but heavily barded. Mounted villagers **hunt deer** from the saddle (carrying
+  30 / 50 / 70 meat a trip) and can **haul**: press **Haul** (`Z`) and click a resource, or
+  right-click one of your gatherers, and the rider waits there, takes the gatherers' loads and rides
+  them to a drop-off, so they keep working. Ordering a rider to gather anything else (or to build)
+  makes it get off the horse first; the horse waits where it was left. Knights and Royal Paladins
+  leave their building already mounted and can dismount to fight on foot. Riderless horses take no
+  population.
+- **Build menu:** villagers have an economy page and a military page; `X` flips between them.
+- **Army:** Barracks (Spearman, Man-at-Arms), Archery Range (Archer), Stable (Knight, on a medium horse) and the
   Castle (your empire's unique unit). Spearmen counter cavalry, cavalry counters archers,
   archers counter infantry. Watch Towers, Town Centers and Castles shoot arrows.
 - **Victory:** kill the enemy leader (or destroy everything they have). When a leader dies, that
@@ -115,6 +169,7 @@ if it has a unique unit).
 | `Q W E R` / `A S D F` / `Z X C V` | Command buttons (build menu, train units) |
 | `Shift` while placing | Place several buildings |
 | `H` / `L` / `.` | Select Town Center / leader / next idle villager |
+| `M` | Realm: switch between the view of the whole realm and the close-up view |
 | `Ctrl+1-9`, `1-9` | Assign / select control group (double-tap to jump) |
 | `Del`, `Esc`, `P` | Delete selection, cancel, pause / menu |
 | `Enter` | Chat (multiplayer) |
@@ -126,19 +181,20 @@ DOM access, so the server and the tests load the same files with Node's `vm` mod
 (`server/sim.js`).
 
 ```sh
-npm test   # maps, empires, leaders, economy, AI games, world rules, multiplayer rooms and worlds
+npm test   # maps, realms, empires, leaders, economy (resources, techs, market), AI games, world rules, multiplayer rooms and worlds
 ```
 
 | File | Purpose |
 | --- | --- |
-| `js/data.js` | Units, buildings, empires, balance |
-| `js/map.js` | Procedural map with 4-fold symmetry (4 start positions) |
+| `js/data.js` | Resources, units, buildings, economic techs, market, empires, balance |
+| `js/map.js` | Procedural skirmish map with 4-fold symmetry (4 start positions) |
+| `js/realm.js` | Realm maps: coasts, rivers, mountains, provinces, towns and roads |
 | `js/pathfinding.js` | A* on the tile grid |
 | `js/game.js` | Simulation and player commands |
 | `js/ai.js` | Computer opponent (base building and battle mode) |
 | `js/campaign.js` | World map rules: calendar, provinces, marching armies, World Council, auto-resolve, computer rulers |
 | `js/campaign-ui.js` | World map screen |
-| `js/render.js` | Procedural canvas art, fog of war, minimap |
+| `js/render.js` | Procedural canvas art (terrain drawn in cached chunks, plus an overview for far zoom), fog of war, minimap |
 | `js/ui.js` | HUD, selection, input |
 | `js/net.js` | Multiplayer snapshots and client |
 | `server/index.js` | Static file server, multiplayer battle rooms and multiplayer worlds |

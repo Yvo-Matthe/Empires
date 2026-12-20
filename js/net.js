@@ -6,15 +6,21 @@
 const SNAPSHOT_MS = 100;
 
 // ---------- server side ----------
+// Snapshots only carry what changed since the last one (a realm has hundreds of quiet
+// buildings and garrisons), with a full snapshot every FULL_EVERY to heal any gap.
+const FULL_EVERY = 30;
 function makeSnapshot(game) {
   const r2 = (v) => Math.round(v * 100) / 100;
-  const e = game.entities.map((en) => {
+  const cache = game.snapCache || (game.snapCache = new Map());
+  game.snapCount = (game.snapCount || 0) + 1;
+  const full = game.snapCount % FULL_EVERY === 1;
+  const all = game.entities.map((en) => {
     const lh = game.time - en.lastHit < 3 ? r2(en.lastHit) : 0;
     if (en.entity === 'unit') {
       const o = en.order, t = o && o.target;
       return {
         i: en.id, k: 0, t: en.type, o: en.owner, x: Math.round(en.x), y: Math.round(en.y), h: Math.ceil(en.hp),
-        f: en.facing, g: en.female ? 1 : 0, m: en.moving ? 1 : 0, a: en.attackAnim > 0 ? 1 : 0, w: en.working ? 1 : 0, lh,
+        f: en.facing, g: en.female ? 1 : 0, mt: en.mount || 0, m: en.moving ? 1 : 0, a: en.attackAnim > 0 ? 1 : 0, w: en.working ? 1 : 0, lh,
         c: en.carry.amount > 0 ? [en.carry.res, Math.floor(en.carry.amount)] : 0,
         r: o ? [o.type, t && t.entity === 'node' ? t.res : t && t.def && t.def.farm ? 'food' : 0] : 0,
       };
@@ -23,17 +29,30 @@ function makeSnapshot(game) {
       i: en.id, k: 1, t: en.type, o: en.owner, tx: en.tx, ty: en.ty, h: Math.ceil(en.hp), lh,
       c: en.complete ? 1 : 0, p: r2(en.progress), q: en.queue.map((q) => [q.type, r2(q.progress)]),
       ry: en.rally ? [Math.round(en.rally.x), Math.round(en.rally.y)] : 0, b: en.blocked ? 1 : 0, wk: en.worker ? 1 : 0,
+      rs: en.research ? [en.research.tech, r2(en.research.progress)] : 0,
+      sg: en.siege ? r2(en.siege) : 0,
     };
   });
+  const e = [], alive = new Set();
+  for (const d of all) {
+    alive.add(d.i);
+    const sig = JSON.stringify(d);
+    if (full || cache.get(d.i) !== sig) e.push(d);
+    cache.set(d.i, sig);
+  }
+  const gone = [];
+  for (const id of cache.keys()) if (!alive.has(id)) { gone.push(id); cache.delete(id); }
   const snap = {
-    t: 'snap', time: r2(game.time), e,
+    t: 'snap', time: r2(game.time), e, full, gone,
     dep: game.depleted.map((n) => n.id),
     nd: [...game.dirtyNodes].filter((n) => !n.dead).map((n) => [n.id, Math.ceil(n.amount)]),
     pr: game.projectiles.map((p) => [Math.round(p.x), Math.round(p.y), p.target.id]),
     pl: game.players.map((p) => ({
       r: Object.fromEntries(RESOURCES.map((k) => [k, Math.floor(p.res[k])])), p: p.pop, c: p.popCap, d: p.defeated, s: p.stats,
+      tk: Object.keys(p.techs),
     })),
-    ev: game.events.filter((ev) => ev.type === 'alert' || ev.type === 'built' || ev.type === 'defeated')
+    mk: Object.fromEntries(Object.entries(game.market).map(([k, v]) => [k, r2(v)])),
+    ev: game.events.filter((ev) => ev.type === 'alert' || ev.type === 'built' || ev.type === 'defeated' || ev.type === 'researched' || ev.type === 'captured' || ev.type === 'council' || ev.type === 'siege')
       .map((ev) => ({ ...ev, x: ev.x && Math.round(ev.x), y: ev.y && Math.round(ev.y) })),
     over: game.over,
   };
@@ -52,17 +71,19 @@ function applySnapshot(game, s) {
     seen.add(d.i);
     let en = game.byId.get(d.i);
     if (!en) {
-      en = d.k === 0 ? game.addUnit(d.o, d.t, d.x, d.y, d.i) : game.addBuilding(d.o, d.t, d.tx, d.ty, !!d.c, d.i);
+      en = d.k === 0 ? game.addUnit(d.o, d.t, d.x, d.y, d.i, d.mt || null) : game.addBuilding(d.o, d.t, d.tx, d.ty, !!d.c, d.i);
       en.nx = en.fx = d.x;
       en.ny = en.fy = d.y;
     }
     en.hp = d.h;
     en.lastHit = d.lh || -99;
+    en.owner = d.o; // towns change hands
     if (d.k === 0) {
       en.fx = en.x; en.fy = en.y; en.nx = d.x; en.ny = d.y; en.t0 = now;
       if (Math.abs(en.nx - en.x) + Math.abs(en.ny - en.y) > 96) { en.x = en.fx = en.nx; en.y = en.fy = en.ny; }
       en.facing = d.f;
       en.female = !!d.g;
+      if ((en.mount || null) !== (d.mt || null)) game.setMount(en, d.mt || null);
       en.moving = !!d.m;
       if (d.a && !(en.attackAnim > 0)) en.attackAnim = 0.25;
       en.working = !!d.w;
@@ -75,9 +96,12 @@ function applySnapshot(game, s) {
       en.rally = d.ry ? { x: d.ry[0], y: d.ry[1] } : null;
       en.blocked = !!d.b;
       en.worker = d.wk ? 1 : null;
+      en.research = d.rs ? { tech: d.rs[0], progress: d.rs[1] } : null;
+      en.siege = d.sg || 0;
     }
   }
-  for (const en of game.entities) if (!seen.has(en.id)) game.kill(en, null);
+  if (s.full === false) for (const id of s.gone || []) { const en = game.byId.get(id); if (en) game.kill(en, null); }
+  else for (const en of game.entities) if (!seen.has(en.id)) game.kill(en, null);
   game.removeDead();
   game.events.length = 0;
 
@@ -89,7 +113,15 @@ function applySnapshot(game, s) {
   s.pl.forEach((p, i) => {
     const pl = game.players[i];
     pl.res = p.r; pl.pop = p.p; pl.popCap = p.c; pl.defeated = p.d; pl.stats = p.s;
+    const known = Object.keys(pl.techs).length;
+    pl.techs = Object.fromEntries((p.tk || []).map((t) => [t, true]));
+    if ((p.tk || []).length !== known) {
+      // A finished tech can change unit stats (Handcarts make villagers faster).
+      for (const k of [...game.defCache.keys()]) if (k.startsWith(i + ':')) game.defCache.delete(k);
+      for (const u of game.entities) if (u.entity === 'unit' && u.owner === i) u.def = game.unitDef(i, u.type, u.mount);
+    }
   });
+  if (s.mk) game.market = s.mk;
   game.over = s.over;
   return s.ev;
 }
@@ -137,10 +169,12 @@ function netCommands(net, game, pid) {
   return {
     smart(units, x, y, target) {
       send('smart', { u: ids(units), x, y, tg: target ? target.id : null });
-      return target ? (target.entity === 'node' ? 'gather' : game.isEnemy(pid, target.owner) ? 'attack' : 'build') : 'move';
+      return target ? (target.entity === 'node' ? 'gather' : game.isEnemy(pid, target.owner) ? 'attack' : target.def && target.def.horse ? 'mount' : target.entity === 'unit' ? 'haul' : 'build') : 'move';
     },
     move(units, x, y, attackMove) { send('move', { u: ids(units), x, y, am: !!attackMove }); },
     stop(units) { send('stop', { u: ids(units) }); },
+    dismount(units) { send('dismount', { u: ids(units) }); },
+    haul(units, target) { send('haul', { u: ids(units), tg: target.id }); },
     place(type, tx, ty, units) {
       const p = game.players[pid];
       if (!game.buildingUnlocked(pid, type)) return { error: `Requires ${BUILDINGS[BUILDINGS[type].requires].name}` };
@@ -160,6 +194,23 @@ function netCommands(net, game, pid) {
       return { ok: true };
     },
     cancel(b, i) { send('cancel', { b: b.id, i }); },
+    research(b, tech) {
+      const p = game.players[pid], cost = TECHS[tech].cost;
+      if (!canAfford(p.res, cost)) return { error: 'Not enough resources' };
+      if (b.research) return { error: 'Already researching' };
+      pay(p.res, cost);
+      b.research = { tech, progress: 0 };
+      send('research', { b: b.id, tech });
+      return { ok: true };
+    },
+    cancelResearch(b) { send('cancelResearch', { b: b.id }); },
+    trade(b, res, action) {
+      const p = game.players[pid];
+      if (action === 'buy' && p.res.gold < Math.round(game.market[res])) return { error: 'Not enough gold' };
+      if (action === 'sell' && p.res[res] < MARKET.lot) return { error: `You need ${MARKET.lot} ${res} to sell` };
+      send('trade', { b: b.id, res, a: action });
+      return { ok: true };
+    },
     rally(b, x, y, target) { b.rally = { x, y }; send('rally', { b: b.id, x, y, tg: target ? target.id : null }); },
     del(e) { send('delete', { id: e.id }); },
     chat(text) { net.send({ t: 'chat', text }); },

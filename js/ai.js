@@ -39,7 +39,7 @@ class AIController {
     const mine = g.entities.filter((e) => e.owner === pid && !e.dead);
     const units = mine.filter((e) => e.entity === 'unit');
     const peasants = units.filter((u) => u.def.worker);
-    const army = units.filter((u) => !u.def.worker && u.type !== 'leader');
+    const army = units.filter((u) => !u.def.worker && !u.def.horse && u.type !== 'leader');
     const leader = units.find((u) => u.type === 'leader');
     const blds = mine.filter((e) => e.entity === 'building');
     if (g.battle) { this.battleThink(army, leader); return; }
@@ -52,6 +52,9 @@ class AIController {
     this.ensureBuilders();
     this.planBuildings();
     this.assignIdle();
+    this.research();
+    this.haulers();
+    this.trade();
     this.trainArmy();
     this.useArmy();
   }
@@ -136,7 +139,10 @@ class AIController {
     if (this.needFarm()) want.push('farm');
     if (n >= 13 && !this.count('archeryrange')) want.push('archeryrange');
     if (n >= 16 && !this.count('stable')) want.push('stable');
-    if (t > 540 && this.count('miningcamp') < 2) want.push('miningcamp');
+    if (n >= 12 && this.count('miningcamp') < 2) want.push('miningcamp');
+    if (t > 540 && this.count('miningcamp') < 3) want.push('miningcamp');
+    if (t > 660 && !this.count('market')) want.push('market');
+    if (t > 600 && !this.count('paddock')) want.push('paddock');
     if (t > 600 && this.count('tower') < 2) want.push('tower');
     if (t > 780 && !this.count('castle')) want.push('castle');
     if (t > 720 && this.count('barracks') < 2 && p.res.wood > 350) want.push('barracks');
@@ -161,18 +167,19 @@ class AIController {
     const { peasants, blds, home } = this.ctx;
     if (peasants.length < 8) return false;
     const farms = blds.filter((b) => b.type === 'farm').length;
-    const berries = this.g.map.nodes.some((n) => n.kind === 'berries' && dist(n.x, n.y, home.x, home.y) < 14 * TILE);
+    let berries = false;
+    forNodesNear(this.g.map, home.x, home.y, 14 * TILE, (n) => { if (n.kind === 'berries' && dist(n.x, n.y, home.x, home.y) < 14 * TILE) berries = true; });
     const target = Math.round(peasants.length * (berries ? 0.15 : 0.4));
     return farms < target;
   }
 
   nearest(res, from, maxTiles) {
     let best = null, bestD = maxTiles * TILE;
-    for (const n of this.g.map.nodes) {
-      if (n.res !== res) continue;
+    forNodesNear(this.g.map, from.x, from.y, maxTiles * TILE, (n) => {
+      if (n.res !== res) return;
       const d = dist(n.x, n.y, from.x, from.y);
       if (d < bestD) { bestD = d; best = n; }
-    }
+    });
     return best;
   }
 
@@ -180,15 +187,15 @@ class AIController {
   findSpot(type) {
     const g = this.g, { home } = this.ctx;
     const size = BUILDINGS[type].size;
-    let anchor = home, minR = 3, maxR = 14;
-    const near = { lumbercamp: 'wood', mill: 'food', miningcamp: this.count('miningcamp') ? 'stone' : 'gold' }[type];
+    let anchor = home, minR = 3, maxR = 22; // a grown base needs room further out
+    const near = { lumbercamp: 'wood', mill: 'food', miningcamp: ['gold', 'iron', 'stone'][this.count('miningcamp') % 3] }[type];
     if (near) {
       const n = this.nearest(near, home, 24);
       if (!n) return null;
       anchor = n; minR = 1; maxR = 5;
     } else if (type === 'farm') {
       anchor = this.ctx.blds.find((b) => b.type === 'mill' && b.complete) || home;
-      minR = 2; maxR = 12;
+      minR = 2; maxR = 16;
     } else if (type === 'tower') {
       const enemy = this.enemyStart();
       const a = Math.atan2(enemy.y * TILE - home.y, enemy.x * TILE - home.x) + (this.rng() - 0.5) * 1.6;
@@ -213,8 +220,8 @@ class AIController {
     if (!g.canPlace(this.pid, type, tx, ty)) return false;
     // Leave a walkable ring so the base does not wall itself in.
     for (let y = ty - 1; y <= ty + size; y++) for (let x = tx - 1; x <= tx + size; x++) {
-      if (x < 0 || y < 0 || x >= MAP_W || y >= MAP_H) return false;
-      const i = y * MAP_W + x;
+      if (x < 0 || y < 0 || x >= this.g.map.w || y >= this.g.map.h) return false;
+      const i = y * this.g.map.w + x;
       if (g.occupied[i] || (type !== 'lumbercamp' && type !== 'miningcamp' && type !== 'mill' && g.map.block[i] === B_NODE)) return false;
     }
     return true;
@@ -223,16 +230,32 @@ class AIController {
   assignIdle() {
     const g = this.g, { peasants, home } = this.ctx;
     const t = g.time;
-    const ratio = t < 300 ? { food: 0.5, wood: 0.4, gold: 0.1, stone: 0 }
-      : t < 700 ? { food: 0.4, wood: 0.32, gold: 0.2, stone: 0.08 }
-        : { food: 0.38, wood: 0.27, gold: 0.22, stone: 0.13 };
-    const have = { food: 0, wood: 0, gold: 0, stone: 0 };
+    const ratio = t < 300 ? { food: 0.5, wood: 0.4, gold: 0.1, stone: 0, iron: 0 }
+      : t < 700 ? { food: 0.38, wood: 0.3, gold: 0.16, stone: 0.06, iron: 0.1 }
+        : { food: 0.36, wood: 0.25, gold: 0.17, stone: 0.1, iron: 0.12 };
+    const have = { food: 0, wood: 0, gold: 0, stone: 0, iron: 0 };
     const idle = [];
     for (const u of peasants) {
       const o = u.order;
+      if (!o && u.mount) {
+        // Riders haul wood for the lumberjacks.
+        const t = g.findGatherTarget(u, 'wood', u.x, u.y, 26 * TILE, false);
+        if (t) g.cmdHaul([u], t);
+        continue;
+      }
       if (!o) { idle.push(u); continue; }
       if (o.type === 'gather' && o.target) have[o.target.entity === 'node' ? o.target.res : 'food']++;
       else if (o.type === 'return' && u.carry.res) have[u.carry.res]++;
+    }
+    // Move a villager off a resource that piles up onto one that runs short.
+    if (!idle.length && t > 120) {
+      const rich = RESOURCES.filter((r) => this.ctx.p.res[r] > 500 && have[r] > 2).sort((a, b) => this.ctx.p.res[b] - this.ctx.p.res[a])[0];
+      const poor = ['wood', 'food', 'gold'].filter((r) => this.ctx.p.res[r] < 150).sort((a, b) => this.ctx.p.res[a] - this.ctx.p.res[b])[0];
+      if (rich && poor && rich !== poor) {
+        const u = peasants.find((v) => v.order && v.order.type === 'gather' && v.order.target && (v.order.target.res || 'food') === rich);
+        const target = u && g.findGatherTarget(u, poor, home.x, home.y, 26 * TILE);
+        if (target) { g.cmdGather([u], target); have[rich]--; have[poor]++; }
+      }
     }
     for (const u of idle) {
       const order = RESOURCES.slice().sort((a, b) => (have[a] - ratio[a] * peasants.length) - (have[b] - ratio[b] * peasants.length));
@@ -247,16 +270,59 @@ class AIController {
     }
   }
 
+  // Research economic techs once the basics are covered.
+  research() {
+    const g = this.g, { p, blds, peasants } = this.ctx;
+    if (peasants.length < 10) return;
+    for (const b of blds) {
+      if (!b.complete || b.research) continue;
+      for (const tech of g.researchable(b)) {
+        const cost = TECHS[tech].cost;
+        if (RESOURCES.every((r) => p.res[r] - (cost[r] || 0) >= (r === 'food' || r === 'wood' ? 120 : 0))) { g.cmdResearch(b, tech); return; }
+      }
+    }
+  }
+
+  // Two villagers on light horses haul wood for the lumberjacks.
+  haulers() {
+    const g = this.g, { p, blds, peasants } = this.ctx;
+    const paddock = blds.find((b) => b.type === 'paddock' && b.complete);
+    if (!paddock) return;
+    const horses = g.entities.filter((e) => e.owner === this.pid && !e.dead && e.def.horse);
+    const riding = peasants.filter((u) => u.mount);
+    const queued = paddock.queue.length;
+    if (horses.length + riding.length + queued < 2 && p.res.food > 150) g.cmdTrain(paddock, 'lighthorse');
+    for (const h of horses) {
+      if (peasants.some((u) => u.order && u.order.type === 'mount' && u.order.target === h)) continue;
+      const rider = peasants.filter((u) => !u.mount && u.order && u.order.type === 'gather' && u.order.target && u.order.target.res === 'wood' && u.carry.amount < 3)
+        .sort((a, b) => dist(a.x, a.y, h.x, h.y) - dist(b.x, b.y, h.x, h.y))[0];
+      if (rider) g.cmdMount([rider], h);
+    }
+  }
+
+  // Sell what piles up, buy what is badly short.
+  trade() {
+    const g = this.g, { p, blds } = this.ctx;
+    const market = blds.find((b) => b.def.market && b.complete);
+    if (!market) return;
+    for (const r of Object.keys(MARKET.base)) {
+      if (p.res[r] > 1000) { g.cmdTrade(this.pid, market, r, 'sell'); return; }
+    }
+    for (const r of Object.keys(MARKET.base)) {
+      if (p.res[r] < 60 && p.res.gold > 400 + g.market[r]) { g.cmdTrade(this.pid, market, r, 'buy'); return; }
+    }
+  }
+
   trainArmy() {
     const g = this.g, { p, blds, army } = this.ctx;
     // Keep a reserve for houses and new peasants.
-    const reserve = { food: 60, wood: 40, stone: 0, gold: 0 };
+    const reserve = { food: 60, wood: 40, stone: 0, gold: 0, iron: 0 };
     const foes = g.entities.filter((e) => e.entity === 'unit' && g.isEnemy(this.pid, e.owner));
     const enemyCav = foes.filter((e) => e.def.tags.includes('cavalry')).length;
     const enemyArch = foes.filter((e) => e.def.tags.includes('ranged')).length;
     if (army.length >= 60) return;
     for (const b of blds) {
-      if (!b.complete || !b.def.trains || b.type === 'towncenter' || b.queue.length >= 2) continue;
+      if (!b.complete || !b.def.trains || b.type === 'towncenter' || b.type === 'paddock' || b.queue.length >= 2) continue;
       const options = g.trainable(b);
       let type = options[0];
       if (b.type === 'barracks') type = enemyCav > 3 && this.rng() < 0.6 ? 'spearman' : this.rng() < 0.65 ? 'manatarms' : 'spearman';
@@ -310,9 +376,9 @@ class AIController {
 
   // Start position of the nearest player still in the fight against us.
   enemyStart() {
-    const g = this.g, me = START_POS[this.pid];
-    const foes = g.players.filter((p) => g.isEnemy(this.pid, p.id) && !p.defeated).map((p) => START_POS[p.id]);
-    if (!foes.length) return START_POS[(this.pid + 1) % g.players.length];
+    const g = this.g, starts = g.map.starts, me = starts[this.pid];
+    const foes = g.players.filter((p) => g.isEnemy(this.pid, p.id) && !p.defeated && !p.neutral).map((p) => starts[p.id]);
+    if (!foes.length) return starts[(this.pid + 1) % starts.length];
     return foes.sort((a, b) => dist(a.x, a.y, me.x, me.y) - dist(b.x, b.y, me.x, me.y))[0];
   }
 

@@ -5,7 +5,7 @@ const fs = require('fs');
 const path = require('path');
 const vm = require('vm');
 
-const SIM_FILES = ['util.js', 'data.js', 'map.js', 'pathfinding.js', 'game.js', 'ai.js', 'net.js', 'campaign.js'];
+const SIM_FILES = ['util.js', 'data.js', 'map.js', 'realm.js', 'pathfinding.js', 'game.js', 'ai.js', 'net.js', 'campaign.js'];
 
 function loadSim() {
   const ctx = vm.createContext({ console, Math, Date });
@@ -14,8 +14,8 @@ function loadSim() {
     vm.runInContext(src, ctx, { filename: f });
   }
   // Script-level const/class declarations are not properties of the context, so collect them.
-  return vm.runInContext(`({ Game, Pathfinder, generateMap, mapConnected, makeSnapshot, EMPIRES, UNITS, BUILDINGS,
-    DIFFICULTY, TILE, MAP_W, MAP_H, TICK, START_POS, MAX_PLAYERS, PLAYABLE_EMPIRES, World, PROVINCES, armySize, yearLength,
+  return vm.runInContext(`({ Game, Pathfinder, generateMap, generateRealm, REALM_SIZES, REALM_TAX, realmSize, mapConnected, makeSnapshot, EMPIRES, UNITS, BUILDINGS,
+    DIFFICULTY, TECHS, MARKET, RESOURCES, NODE_RES, TILE, MAP_W, MAP_H, TICK, START_POS, MAX_PLAYERS, PLAYABLE_EMPIRES, World, PROVINCES, armySize, yearLength,
     YEAR_LENGTHS, VOTES_TO_WIN, TOTAL_VOTES })`, ctx);
 }
 

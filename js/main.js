@@ -13,9 +13,14 @@ function localCommands(game, pid) {
     smart: (units, x, y, target) => game.cmdSmart(pid, units, x, y, target),
     move: (units, x, y, am) => game.cmdMove(units, x, y, am),
     stop: (units) => game.cmdStop(units),
+    dismount: (units) => game.cmdDismount(units),
+    haul: (units, target) => game.cmdHaul(units, target),
     place: (type, tx, ty, units) => game.cmdPlace(pid, type, tx, ty, units),
     train: (b, type) => game.cmdTrain(b, type),
     cancel: (b, i) => game.cmdCancel(b, i),
+    research: (b, tech) => game.cmdResearch(b, tech),
+    cancelResearch: (b) => game.cmdCancelResearch(b),
+    trade: (b, res, action) => game.cmdTrade(pid, b, res, action),
     rally: (b, x, y, target) => game.cmdRally(b, x, y, target),
     del: (e) => game.cmdDelete(e),
   };
@@ -47,14 +52,19 @@ function buildMenu() {
     t.onclick = () => {
       document.querySelectorAll('.tab').forEach((x) => x.classList.toggle('active', x === t));
       $('sp-panel').classList.toggle('hidden', t.dataset.tab !== 'sp');
+      $('realm-panel').classList.toggle('hidden', t.dataset.tab !== 'realm');
       $('cmp-panel').classList.toggle('hidden', t.dataset.tab !== 'cmp');
       $('mp-panel').classList.toggle('hidden', t.dataset.tab !== 'mp');
     };
   });
   $('start-sp').onclick = startSinglePlayer;
-  for (const id of ['cmp-year', 'mp-year']) {
+  $('realm-new').onclick = startRealm;
+  $('realm-size').innerHTML = REALM_SIZES.map((r) => `<option value="${r.key}">${r.name}</option>`).join('');
+  $('realm-size').value = 'huge';
+  for (const id of ['cmp-year', 'mp-year', 'realm-year']) {
     $(id).innerHTML = YEAR_LENGTHS.map((y) => `<option value="${y.key}">${y.name}</option>`).join('');
   }
+  $('realm-year').value = 'hour';
   $('mp-year').value = 'long'; // multiplayer worlds run for hours: one Council vote every 4 hours
   $('cmp-new').onclick = () => openCampaign(new World({
     empire: App.empire, seed: Math.floor(Math.random() * 1e6), yearLen: yearLength($('cmp-year').value), humans: [0],
@@ -68,6 +78,11 @@ function buildMenu() {
   $('mp-start').onclick = () => App.net && App.net.send({ t: 'start' });
   $('mp-add-ai').onclick = () => App.net && App.net.send({ t: 'addAi' });
   $('mp-difficulty').onchange = (e) => App.net && App.net.send({ t: 'difficulty', difficulty: e.target.value });
+  $('mp-map').innerHTML = `<option value="skirmish">Skirmish map</option>` + REALM_SIZES.map((r) => `<option value="${r.key}">Realm: ${r.name}</option>`).join('');
+  $('mp-room-year').innerHTML = YEAR_LENGTHS.map((y) => `<option value="${y.key}">${y.name}</option>`).join('');
+  const sendMap = () => App.net && App.net.send({ t: 'map', map: $('mp-map').value, year: $('mp-room-year').value });
+  $('mp-map').onchange = sendMap;
+  $('mp-room-year').onchange = sendMap;
   $('mp-leave').onclick = () => mpDisconnect();
   try { $('mp-name').value = localStorage.getItem('empires.name') || ''; } catch { /* storage unavailable */ }
   if (location.protocol !== 'file:') {
@@ -152,6 +167,27 @@ function startSinglePlayer() {
     ai: [false, true],
   });
   launch(game, 0, localCommands(game, 0), 'sp');
+}
+
+// ---------- realm ----------
+function startRealm() {
+  const btn = $('realm-new');
+  btn.disabled = true;
+  btn.textContent = 'Shaping the land…';
+  // Let the button repaint before the map is generated.
+  setTimeout(() => {
+    try {
+      const other = PLAYABLE_EMPIRES.find((k) => k !== App.empire) || App.empire;
+      const game = new Game({
+        seed: Math.floor(Math.random() * 1e9), empires: [App.empire, other], difficulty: $('realm-difficulty').value, ai: [false, true],
+        realm: { size: realmSize($('realm-size').value), yearLen: yearLength($('realm-year').value) },
+      });
+      launch(game, 0, localCommands(game, 0), 'sp');
+    } finally {
+      btn.disabled = false;
+      btn.textContent = 'Found your Realm';
+    }
+  }, 30);
 }
 
 // ---------- multiplayer ----------
@@ -243,6 +279,10 @@ function renderLobby() {
   });
   $('mp-players').querySelectorAll('.remove').forEach((b) => { b.onclick = () => App.net.send({ t: 'removeAi', i: +b.dataset.i }); });
   $('mp-difficulty').value = l.difficulty;
+  $('mp-map').value = l.map || 'skirmish';
+  $('mp-room-year').value = l.year || 'long';
+  $('mp-map').disabled = $('mp-room-year').disabled = !App.host;
+  $('mp-room-year-wrap').classList.toggle('hidden', (l.map || 'skirmish') === 'skirmish');
   $('mp-host-tools').classList.toggle('hidden', !App.host);
   $('mp-add-ai').disabled = l.players.length >= l.max;
   $('mp-start').classList.toggle('hidden', !App.host);
@@ -253,7 +293,7 @@ function renderLobby() {
 function escapeHtml(s) { return String(s).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`); }
 
 function mpStart(m) {
-  const game = new Game({ seed: m.seed, empires: m.empires, ai: m.ai, teams: m.teams, difficulty: m.difficulty, viewer: m.you, battle: m.battle });
+  const game = new Game({ seed: m.seed, empires: m.empires, ai: m.ai, teams: m.teams, difficulty: m.difficulty, viewer: m.you, battle: m.battle, realm: m.realm });
   game.ais = game.players.map(() => null); // the server plays the AI players
   game.battleName = m.battleName;
   $('cmp-battle').classList.add('hidden');
@@ -288,7 +328,10 @@ function launch(game, player, cmd, mode) {
   ui.select(game.entities.filter((e) => e.owner === player && e.entity === 'unit'));
   $('chat').classList.add('hidden');
   if (game.battle) ui.message(`${game.battleName}! Lead your army and keep ${game.players[player].empire.leader} alive.`);
-  else if (mode === 'sp') ui.message(`Long live the ${game.players[player].empire.name}! Keep ${game.players[player].empire.leader} alive and defeat the enemy leader.`);
+  else if (game.realm) {
+    const cap = game.map.sites.find((s) => s.capital === player);
+    ui.message(`Long live the ${game.players[player].empire.name}! ${cap.name} is your capital. Take the towns of the Free Lords and win the World Council, or slay the enemy leader.`);
+  } else if (mode === 'sp') ui.message(`Long live the ${game.players[player].empire.name}! Keep ${game.players[player].empire.leader} alive and defeat the enemy leader.`);
 }
 
 function togglePause() {
@@ -321,10 +364,11 @@ function showEnd() {
   $('end-title').className = won ? 'win' : 'lose';
   $('end-reason').textContent = over.reason || (won ? 'Your enemies are vanquished. Your empire reigns supreme.' : 'Your reign has ended.');
   const t = Math.floor(over.time || g.time);
-  $('end-stats').innerHTML = `<tr><th></th>${g.players.map((p) => `<th style="color:${p.color}">${escapeHtml(p.name || p.empire.name)}</th>`).join('')}</tr>` +
+  const players = g.players.filter((p) => !p.neutral);
+  $('end-stats').innerHTML = `<tr><th></th>${players.map((p) => `<th style="color:${p.color}">${escapeHtml(p.name || p.empire.name)}</th>`).join('')}</tr>` +
     [['Units trained', 'trained'], ['Enemies killed', 'killed'], ['Units/buildings lost', 'lost'], ['Resources gathered', 'gathered'], ['Buildings built', 'built']]
-      .map(([label, k]) => `<tr><td>${label}</td>${g.players.map((p) => `<td>${Math.floor(p.stats[k])}</td>`).join('')}</tr>`).join('') +
-    `<tr><td>Game time</td><td colspan="${g.players.length}">${Math.floor(t / 60)}m ${t % 60}s</td></tr>`;
+      .map(([label, k]) => `<tr><td>${label}</td>${players.map((p) => `<td>${Math.floor(p.stats[k])}</td>`).join('')}</tr>`).join('') +
+    `<tr><td>Game time</td><td colspan="${players.length}">${Math.floor(t / 60)}m ${t % 60}s</td></tr>`;
   $('end-menu').textContent = s.campaign || s.worldBattle ? 'Return to World Map' : 'Main Menu';
   $('end').classList.remove('hidden');
 }

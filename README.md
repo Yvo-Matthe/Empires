@@ -101,7 +101,10 @@ example a reverse proxy) so passwords are not sent in plain text.
   give orders from there. Realms can also be played in multiplayer battle rooms (the host picks the map).
 - **World Campaign:** rule a country on a real-time world map. The calendar runs (pause it or
   speed it up in single player); your provinces pay gold every month. Recruit troops, then
-  right-click any province to march an army there along the roads. When armies meet you choose to
+  right-click any province to march an army there along the roads. Right-click another army, even
+  one on the march, to hunt it down (enemy) or catch up and join it (yours): the chasing army makes
+  a forced march (30% faster) and follows its target live as it changes course. Hostile armies that
+  meet on a road fight right there, on open ground. When armies meet you choose to
   fight the battle in real time or auto-resolve it. Your king starts in your capital with a royal
   guard, behind the capital's walls. If your king falls, your reign ends; slay the enemy king and
   you win. Progress is saved in the browser.

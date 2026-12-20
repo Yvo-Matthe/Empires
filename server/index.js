@@ -454,6 +454,7 @@ function worldCommand(ws, wr, m) {
   switch (m.c) {
     case 'move': r = w.move(c, int(m.army), int(m.to)); break;
     case 'halt': r = w.halt(c, int(m.army)); break;
+    case 'pursue': r = w.pursue(c, int(m.army), int(m.target)); break;
     case 'recruit': r = w.recruit(c, int(m.prov), String(m.type)); break;
     case 'split': r = w.split(c, int(m.army)); break;
     case 'general': r = w.appointGeneral(c, int(m.army)); break;

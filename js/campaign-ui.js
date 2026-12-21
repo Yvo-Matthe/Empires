@@ -176,7 +176,7 @@ class CampaignUI {
 
   displayProg(a) {
     if (a.to === null || this.w.battleOf(a.id)) return a.prog;
-    return Math.min(1, a.prog + (this.elapsed() * 1) / this.w.legTime(a.prov, a.to));
+    return Math.min(1, a.prog + (this.elapsed() * this.w.pace(a)) / this.w.legTime(a.prov, a.to));
   }
 
   banner(c, a, x, y, small) {
@@ -216,9 +216,17 @@ class CampaignUI {
     }
     c.setLineDash([]);
 
-    // The selected army's route
+    // The selected army's route, and the army it is chasing
     const sel = this.selArmy && w.army(this.selArmy);
-    if (sel && sel.to !== null) {
+    const prey = sel && w.targetOf(sel);
+    if (prey) {
+      const from = w.armyPos(sel, this.displayProg(sel)), to = w.armyPos(prey, this.displayProg(prey));
+      c.strokeStyle = prey.owner === sel.owner ? '#8fe08a' : '#ff5a4a'; c.lineWidth = 3;
+      c.setLineDash([10, 6]); c.lineDashOffset = -t * 30;
+      c.beginPath(); c.moveTo(from.x, from.y - 12); c.lineTo(to.x, to.y - 12); c.stroke();
+      c.setLineDash([]); c.lineDashOffset = 0;
+      c.beginPath(); c.arc(to.x, to.y - 2, 18 + Math.sin(t * 6) * 3, 0, Math.PI * 2); c.stroke();
+    } else if (sel && sel.to !== null) {
       const pos = w.armyPos(sel, this.displayProg(sel));
       c.strokeStyle = '#ffe680'; c.lineWidth = 3;
       c.beginPath(); c.moveTo(pos.x, pos.y);
@@ -268,9 +276,9 @@ class CampaignUI {
 
     // Battles
     for (const b of s.battles) {
-      const p = PROVINCES[b.prov];
+      const p = w.battlePos(b);
       c.font = `${22 + Math.sin(t * 6) * 3}px serif`;
-      c.fillText('⚔️', p.x + 30, p.y - 2);
+      c.fillText('⚔️', p.x + (b.field ? 0 : 30), p.y - (b.field ? 30 : 2));
     }
 
     // Armies: standing in provinces, or marching along the roads.
@@ -336,8 +344,18 @@ class CampaignUI {
   }
 
   // Left click selects armies and provinces; right click marches the selected army.
+  // Right click on another army sends the selected army after it: to attack it, or to join it.
   click(x, y, right) {
     if (this.s.over) return;
+    const sel = this.selArmy && this.w.army(this.selArmy);
+    if (right && sel && sel.owner === this.me) {
+      for (const h of [...this.hits].reverse()) {
+        if (h.a.id !== sel.id && Math.abs(x - h.x) < 14 * h.k && y > h.y - 4 && y < h.y + 32 * h.k) {
+          this.act('pursue', { army: sel.id, target: h.a.id });
+          return;
+        }
+      }
+    }
     if (!right) {
       for (const h of [...this.hits].reverse()) {
         if (Math.abs(x - h.x) < 14 * h.k && y > h.y - 4 && y < h.y + 32 * h.k) {
@@ -369,6 +387,7 @@ class CampaignUI {
     switch (c) {
       case 'move': r = w.move(me, args.army, args.to); break;
       case 'halt': r = w.halt(me, args.army); break;
+      case 'pursue': r = w.pursue(me, args.army, args.target); break;
       case 'recruit': r = w.recruit(me, args.prov, args.type); if (r.army) this.selArmy = r.army.id; break;
       case 'split': r = w.split(me, args.army); if (r.army) this.selArmy = r.army.id; break;
       case 'general': r = w.appointGeneral(me, args.army); break;
@@ -395,7 +414,7 @@ class CampaignUI {
     const odds = Math.round(w.odds(b) * 100);
     const mine = a.owner === this.me ? a : d;
     const myOdds = a.owner === this.me ? odds : 100 - odds;
-    $('cmp-battle-title').textContent = `Battle of ${PROVINCES[b.prov].name}`;
+    $('cmp-battle-title').textContent = w.battleName(b);
     $('cmp-battle-sides').innerHTML = side(a) + '<div class="vs">vs</div>' + side(d);
     $('cmp-battle-odds').innerHTML = `${a.owner === this.me ? 'You attack.' : 'You are attacked!'} Auto-resolve chance of victory: <b>${myOdds}%</b>` +
       (mine.leader ? '<br><span class="warn">Your leader is in this army. If the battle is lost, so is your reign.</span>' : '');
@@ -481,7 +500,9 @@ class CampaignUI {
 
   armyStatus(a) {
     const b = this.w.battleOf(a.id);
-    if (b) return `⚔️ In battle at ${PROVINCES[b.prov].name}`;
+    if (b) return b.field ? `⚔️ In battle on the road ${PROVINCES[b.field[0]].name}–${PROVINCES[b.field[1]].name}` : `⚔️ In battle at ${PROVINCES[b.prov].name}`;
+    const t = this.w.targetOf(a);
+    if (t) return t.owner === a.owner ? `🤝 Forced march to join ${this.w.armyName(t)}` : `🎯 Hunting ${this.w.armyName(t)} (forced march)`;
     if (a.to === null) return `Standing in ${PROVINCES[a.prov].name}`;
     const dest = a.path.length ? a.path[a.path.length - 1] : a.to;
     return `🚩 Marching to ${PROVINCES[dest].name}`;
@@ -553,15 +574,16 @@ class CampaignUI {
         <div><b>${a.leader ? '👑 ' : a.general ? '⭐ ' : ''}${w.armyName(a)}</b> <span class="muted">strength ${Math.round(w.power(a))}</span></div>
         <div class="muted">${this.armyStatus(a)}</div>
         <ul>${list || '<li class="muted">No other troops</li>'}</ul>
-        ${mine && !busy && w.canMarch(a) ? '<div class="muted">Right-click any province on the map to march there.</div>' : ''}
+        ${mine && !busy && w.canMarch(a) ? '<div class="muted">Right-click any province to march there, or right-click another army, even one on the march, to attack it (enemy) or join it (yours).</div>' : ''}
         ${mine && !busy && !w.canMarch(a) ? `<div class="muted">Troops without a general cannot march.</div>${a.to === null && s.provinces[a.prov].owner === this.me
           ? `<button class="general" ${s.gold[this.me] < GENERAL_COST ? 'disabled' : ''}>⭐ Hire a general (🪙 ${GENERAL_COST})</button>` : ''}` : ''}
         ${mine && !busy && a.to === null && armySize(a.units) > 1 ? '<button class="split">Split army</button>' : ''}
-        ${mine && !busy && a.to !== null ? '<button class="halt">Halt at the next province</button>' : ''}</div>`;
+        ${mine && !busy && (a.to !== null || a.target) ? `<button class="halt">${a.target ? 'Call off the chase' : 'Halt at the next province'}</button>` : ''}</div>`;
     }
     if (this.selProv === null && !sel) {
       html += `<h2>${me.name}</h2><p class="muted">“${me.motto}”</p>
-        <p>Click a province or an army banner to select it, then <b>right-click</b> any province to march there.
+        <p>Click a province or an army banner to select it, then <b>right-click</b> any province to march there, or right-click
+        another army to hunt it down or join it, even while it marches.
         Your provinces pay gold every month. Only armies led by a general or by ${me.leader} can march: hire generals,
         and governors to manage your provinces, at the city hall of each province.</p>`;
       if (this.mp) {

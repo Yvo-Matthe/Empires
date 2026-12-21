@@ -17,6 +17,10 @@ const YEAR_LENGTHS = [
   { key: 'hour', seconds: 60 * 60, name: '1 hour' },
   { key: 'long', seconds: 4 * 60 * 60, name: '4 hours' },
 ];
+// Armies ordered to chase another army make a forced march, so they can catch one that runs.
+const PURSUIT_SPEED = 1.3;
+// Hostile armies on the same road meet when they come this close (map units).
+const ROAD_CONTACT = 8;
 const DECISION_SECONDS = 30; // how long a player has to choose "fight" or "auto-resolve"
 const ENVOY_COST = 80;
 const ENVOY_FAVOR = 12;
@@ -166,6 +170,18 @@ class World {
   recruitCost(owner, type) {
     return Math.round(RECRUIT_COST[type] * ((this.empireOf(owner).mods.unitCost || {})[type] || 1));
   }
+  // How fast an army is marching: 1 is the normal pace, armies chasing another make a forced march.
+  pace(a) { return a.target ? PURSUIT_SPEED : 1; }
+  // The army another army is chasing (to attack or to join), if it still exists.
+  targetOf(a) { return a.target ? this.army(a.target) || null : null; }
+  battleName(b) {
+    if (b.field) return `Battle of the ${PROVINCES[b.field[0]].name}–${PROVINCES[b.field[1]].name} road`;
+    return `Battle of ${PROVINCES[b.prov].name}`;
+  }
+  battlePos(b) {
+    if (b.at) return b.at;
+    return { x: PROVINCES[b.prov].x, y: PROVINCES[b.prov].y };
+  }
   // Where an army is on the map right now, in world coordinates.
   armyPos(a, prog = a.prog) {
     const p = PROVINCES[a.prov];
@@ -197,7 +213,7 @@ class World {
   }
 
   addArmy(owner, prov, units, leader) {
-    const a = { id: this.s.nextArmy++, owner, prov, units, leader: !!leader, general: null, to: null, prog: 0, path: [] };
+    const a = { id: this.s.nextArmy++, owner, prov, units, leader: !!leader, general: null, to: null, prog: 0, path: [], target: null };
     this.s.armies.push(a);
     return a;
   }
@@ -215,7 +231,7 @@ class World {
     if (p.recruited >= this.recruitLimit(prov)) return { error: `${PROVINCES[prov].name} has no more recruits this month` };
     const cost = this.recruitCost(owner, type);
     if (this.s.gold[owner] < cost) return { error: 'Not enough gold' };
-    if (this.s.battles.some((b) => b.prov === prov)) return { error: 'A battle is raging there' };
+    if (this.s.battles.some((b) => !b.field && b.prov === prov)) return { error: 'A battle is raging there' };
     let a = this.idleArmyAt(prov, owner);
     if (a && armySize(a.units) >= MAX_ARMY) return { error: `Armies are limited to ${MAX_ARMY} troops` };
     if (!a) a = this.addArmy(owner, prov, {}, false);
@@ -295,27 +311,106 @@ class World {
     if (!PROVINCES[dest]) return { error: 'No such province' };
     if (this.battleOf(a.id)) return { error: 'That army is in battle' };
     if (!this.canMarch(a)) return { error: 'Troops cannot march without a general. Hire one at the city hall' };
+    if (a.to === null && a.prov === dest) return { error: 'Already there' };
+    a.target = null;
+    this.setCourse(a, dest);
+    return { ok: true };
+  }
+
+  // Point an army at a province: start marching, or on the road carry on or turn back, whichever is shorter.
+  setCourse(a, dest) {
     if (a.to === null) {
       const path = this.route(a.prov, dest);
-      if (!path || !path.length) return { error: 'Already there' };
+      if (!path || !path.length) { a.path = []; return; }
       a.to = path.shift(); a.prog = 0; a.path = path;
-      return { ok: true };
+      return;
     }
-    // On the road: carry on, or turn back if that is shorter.
     const ahead = this.route(a.to, dest), back = this.route(a.prov, dest);
     if (back && (back.length + a.prog < ahead.length + 1 - a.prog) && back[0] !== a.to) {
       [a.prov, a.to] = [a.to, a.prov];
       a.prog = 1 - a.prog;
       a.path = back;
-    } else a.path = ahead;
+    } else a.path = ahead || [];
+  }
+
+  /**
+   * Chase another army wherever it goes, live, also while it marches along the roads. An enemy
+   * army is attacked when caught; a friendly army is joined (its troops merge into it).
+   */
+  pursue(owner, armyId, targetId) {
+    const a = this.army(armyId), t = this.army(targetId);
+    if (this.s.over) return { error: 'The war is over' };
+    if (!a || a.owner !== owner) return { error: 'That is not your army' };
+    if (!t || t === a) return { error: 'No army to go after' };
+    if (this.battleOf(a.id)) return { error: 'That army is in battle' };
+    if (!this.canMarch(a)) return { error: 'Troops cannot march without a general. Hire one at the city hall' };
+    a.target = t.id;
+    if (t.owner === owner && this.touching(a, t) && !this.battleOf(t.id)) { this.merge(a, t); return { ok: true, joined: true }; }
+    this.chase(a);
     return { ok: true };
   }
+
+  // Two armies standing in the same province.
+  touching(a, b) { return a.to === null && b.to === null && a.prov === b.prov; }
+
+  // Fold army `a` into army `b`. An army has one general: a second one is sent home and the
+  // city hall refunds the fee.
+  merge(a, b) {
+    for (const t in a.units) b.units[t] = (b.units[t] || 0) + a.units[t];
+    b.leader = b.leader || a.leader;
+    if (a.general && b.general && COUNTRIES.includes(a.owner)) {
+      this.s.gold[a.owner] += GENERAL_COST;
+      this.log(`${a.general} hands command to ${b.general} and rides home.`);
+    }
+    b.general = b.general || a.general;
+    a.units = {}; a.leader = false; a.general = null; a.target = null;
+    for (const o of this.s.armies) if (o.target === a.id) o.target = b.id;
+    this.removeEmpty();
+    this.log(`Troops join ${this.armyName(b)}.`);
+  }
+
+  // Steer a chasing army toward its target's current place on the map.
+  chase(a) {
+    const t = this.targetOf(a);
+    if (!t) { a.target = null; a.path = []; return; }
+    if (t.to === null) { // standing in a province
+      if (a.to === null && a.prov === t.prov) return;
+      this.setCourse(a, t.prov);
+      return;
+    }
+    // The target is on a road between t.prov and t.to.
+    if (a.to !== null && this.sameRoad(a, t)) {
+      // Same road: head straight at it.
+      const ta = this.roadParam(t, a.prov, a.to);
+      if (ta < a.prog) { [a.prov, a.to] = [a.to, a.prov]; a.prog = 1 - a.prog; }
+      a.path = [];
+      return;
+    }
+    if (a.to === null && (a.prov === t.prov || a.prov === t.to)) {
+      // Step onto the target's road.
+      a.to = a.prov === t.prov ? t.to : t.prov; a.prog = 0; a.path = [];
+      return;
+    }
+    // Otherwise cut it off where it is heading, unless the end it came from is closer.
+    const from = a.to === null ? a.prov : a.to;
+    const ahead = this.route(from, t.to), behind = this.route(from, t.prov);
+    const dest = behind && ahead && behind.length < ahead.length ? t.prov : t.to;
+    this.setCourse(a, dest);
+  }
+
+  sameRoad(a, b) {
+    return a.to !== null && b.to !== null && ((a.prov === b.prov && a.to === b.to) || (a.prov === b.to && a.to === b.prov));
+  }
+
+  // Where army `x` is along the road from `p` to `q`, from 0 (at p) to 1 (at q).
+  roadParam(x, p, q) { return x.prov === p && x.to === q ? x.prog : 1 - x.prog; }
 
   /** Stop at the next province on the way. */
   halt(owner, armyId) {
     const a = this.army(armyId);
     if (!a || a.owner !== owner) return { error: 'That is not your army' };
     a.path = [];
+    a.target = null;
     return { ok: true };
   }
 
@@ -357,10 +452,18 @@ class World {
     const s = this.s;
     const before = this.monthIndex();
     s.time += h;
-    for (const a of [...s.armies]) {
-      if (a.to === null || this.battleOf(a.id) || !this.army(a.id)) continue;
-      a.prog += h / this.legTime(a.prov, a.to);
-      if (a.prog >= 1) this.arrive(a);
+    // Chasers re-aim at their target every step, so they follow it live.
+    for (const a of s.armies) if (a.target && !this.battleOf(a.id)) this.chase(a);
+    // March, then look for armies meeting on the roads (also ones that passed each other this step),
+    // then arrive.
+    const moving = s.armies.filter((a) => a.to !== null && !this.battleOf(a.id));
+    const was = new Map(moving.map((a) => [a.id, { prov: a.prov, to: a.to, prog: a.prog }]));
+    for (const a of moving) a.prog = Math.min(1, a.prog + (h * this.pace(a)) / this.legTime(a.prov, a.to));
+    this.roadContacts(moving, was);
+    if (s.over) return;
+    for (const a of moving) {
+      if (!this.army(a.id) || a.to === null || this.battleOf(a.id) || a.prog < 1) continue;
+      this.arrive(a);
       if (s.over) return;
     }
     this.contacts();
@@ -380,9 +483,13 @@ class World {
     // Enemies here: stop and fight (contacts() starts the battle).
     if (this.armiesAt(prov).some((o) => o.owner !== a.owner)) { a.path = []; return; }
     this.capture(a.owner, prov);
+    // Caught up with a friendly army we were sent to join.
+    const t = this.targetOf(a);
+    if (t && t.owner === a.owner && this.touching(a, t) && !this.battleOf(t.id)) { this.merge(a, t); return; }
+    if (t) { this.chase(a); return; }
     if (a.path.length) { a.to = a.path.shift(); return; }
     // Journey's end: join a friendly army waiting here, unless both have a commander.
-    const other = this.armiesAt(prov).find((b) => b !== a && b.owner === a.owner && !this.battleOf(b.id) && !b.path.length &&
+    const other = this.armiesAt(prov).find((b) => b !== a && b.owner === a.owner && !this.battleOf(b.id) && !b.path.length && !b.target &&
       !((b.leader || b.general) && (a.leader || a.general)));
     if (other) {
       for (const t in a.units) other.units[t] = (other.units[t] || 0) + a.units[t];
@@ -411,7 +518,7 @@ class World {
   // Hostile armies standing in the same province fight.
   contacts() {
     for (let prov = 0; prov < PROVINCES.length; prov++) {
-      if (this.s.battles.some((b) => b.prov === prov)) continue;
+      if (this.s.battles.some((b) => !b.field && b.prov === prov)) continue;
       const here = this.armiesAt(prov);
       if (here.length < 2) continue;
       const owner = this.s.provinces[prov].owner;
@@ -422,8 +529,48 @@ class World {
     }
   }
 
-  startBattle(att, def, prov) {
+  /**
+   * Hostile armies on the same road fight where they meet, live, without waiting to reach a
+   * province. A friendly army chasing another one to join it merges into it there.
+   */
+  roadContacts(moving, was) {
+    const onRoad = (w, p, q) => (w.prov === p && w.to === q) || (w.prov === q && w.to === p);
+    for (let i = 0; i < moving.length; i++) {
+      const a = moving[i];
+      for (let j = i + 1; j < moving.length; j++) {
+        const b = moving[j];
+        if (!this.army(a.id) || !this.army(b.id) || this.battleOf(a.id) || this.battleOf(b.id)) continue;
+        if (a.to === null || b.to === null || !this.sameRoad(a, b)) continue;
+        const friendly = a.owner === b.owner;
+        if (friendly && a.target !== b.id && b.target !== a.id) continue;
+        const p = a.prov, q = a.to, len = Math.hypot(PROVINCES[p].x - PROVINCES[q].x, PROVINCES[p].y - PROVINCES[q].y);
+        const pa = a.prog, pb = this.roadParam(b, p, q);
+        // Did they pass each other during this step?
+        const wa = was.get(a.id), wb = was.get(b.id);
+        let crossed = false;
+        if (wa && wb && onRoad(wa, p, q) && onRoad(wb, p, q)) {
+          const before = this.roadParam(wa, p, q) - this.roadParam(wb, p, q);
+          crossed = before !== 0 && Math.sign(before) !== Math.sign(pa - pb);
+        }
+        if (!crossed && Math.abs(pa - pb) * len > ROAD_CONTACT) continue;
+        if (friendly) {
+          const [joiner, host] = a.target === b.id ? [a, b] : [b, a];
+          this.merge(joiner, host);
+          continue;
+        }
+        // They meet halfway between the two.
+        const at = (pa + pb) / 2;
+        a.prog = at; b.prog = this.roadParam({ prov: p, to: q, prog: at }, b.prov, b.to);
+        const [att, def] = b.target === a.id && a.target !== b.id ? [b, a] : [a, b];
+        this.startBattle(att, def, at < 0.5 ? p : q, { field: [p, q], at: this.armyPos(a) });
+        if (this.s.over) return;
+      }
+    }
+  }
+
+  startBattle(att, def, prov, road) {
     const b = { id: this.s.nextBattle++, prov, attacker: att.id, defender: def.id, state: 'pending', deadline: this.s.time + DECISION_SECONDS, choices: {} };
+    if (road) { b.field = road.field; b.at = road.at; }
     this.s.battles.push(b);
     if (![att.owner, def.owner].some((o) => this.humans.has(o))) { this.autoResolve(b); return; }
     this.events.push({ type: 'battle', id: b.id });
@@ -462,14 +609,15 @@ class World {
   }
 
   // ---------- battles ----------
-  defenseBonus(prov, owner) {
+  defenseBonus(prov, owner, field) {
+    if (field) return 1; // an open road: nobody holds the ground
     return PROVINCES[prov].capital && this.s.provinces[prov].owner === owner ? CAPITAL_WALLS : 1.1;
   }
 
   // Odds for the attacker winning an auto-resolved battle.
   odds(battle) {
     const a = this.army(battle.attacker), d = this.army(battle.defender);
-    const pa = this.power(a), pd = this.power(d) * this.defenseBonus(battle.prov, d.owner); // defenders hold the ground
+    const pa = this.power(a), pd = this.power(d) * this.defenseBonus(battle.prov, d.owner, battle.field); // defenders hold the ground
     const r = pa / (pa + pd);
     return (r * r) / (r * r + (1 - r) * (1 - r));
   }
@@ -496,7 +644,7 @@ class World {
   /** Apply a battle outcome. survivors = [attacker, defender] as { units, leader }. */
   applyBattle(battle, survivors, attackerWon) {
     const a = this.army(battle.attacker), d = this.army(battle.defender);
-    const name = PROVINCES[battle.prov].name;
+    const name = battle.field ? `the ${PROVINCES[battle.field[0]].name}–${PROVINCES[battle.field[1]].name} road` : PROVINCES[battle.prov].name;
     const fallen = [];
     [a, d].forEach((army, i) => {
       if (army.leader && !survivors[i].leader) fallen.push(army.owner);
@@ -508,8 +656,9 @@ class World {
     });
     const winner = attackerWon ? a : d;
     this.s.battles = this.s.battles.filter((b) => b !== battle && b.id !== battle.id);
-    this.log(`Battle of ${name}: the ${this.empireOf(winner.owner).name} ${attackerWon ? 'storm' : 'hold'} ${name}.`);
-    this.events.push({ type: 'resolved', id: battle.id, prov: battle.prov, winner: winner.owner, loser: (attackerWon ? d : a).owner });
+    this.log(battle.field ? `${this.battleName(battle)}: the ${this.empireOf(winner.owner).name} win the day.`
+      : `Battle of ${name}: the ${this.empireOf(winner.owner).name} ${attackerWon ? 'storm' : 'hold'} ${name}.`);
+    this.events.push({ type: 'resolved', id: battle.id, prov: battle.prov, field: battle.field || null, winner: winner.owner, loser: (attackerWon ? d : a).owner });
     for (const owner of fallen) {
       if (owner === REBELS) continue;
       this.log(`${this.empireOf(owner).leader} has fallen at ${name}!`);
@@ -518,7 +667,9 @@ class World {
     // The loser is destroyed; a winning attacker takes the province.
     if (attackerWon) { d.units = {}; d.leader = false; d.general = null; } else { a.units = {}; a.leader = false; a.general = null; }
     this.removeEmpty();
-    if (attackerWon && this.army(a.id) && !this.s.over) this.capture(a.owner, battle.prov);
+    // Anyone chasing a destroyed army stops at the next province.
+    for (const o of this.s.armies) if (o.target && !this.army(o.target)) { o.target = null; o.path = []; }
+    if (attackerWon && !battle.field && this.army(a.id) && !this.s.over) this.capture(a.owner, battle.prov);
     this.checkOver();
     return { attackerWon };
   }
@@ -543,7 +694,7 @@ class World {
       empires: sides.map((x) => this.s.empires[x.owner]),
       owners: sides.map((x) => x.owner),
       battle: { armies: sides.map((x) => ({ units: { ...x.units }, leader: x.leader })) },
-      name: `Battle of ${PROVINCES[battle.prov].name}`,
+      name: this.battleName(battle),
     };
   }
 
@@ -604,13 +755,19 @@ class World {
   aiThink(owner) {
     const cap = this.capitalOf(owner);
     for (const a of this.s.armies) {
-      if (a.owner !== owner || a.to !== null || this.battleOf(a.id)) continue;
+      if (a.owner !== owner || a.to !== null || a.target || this.battleOf(a.id)) continue;
       // The king stays home in the capital unless his army is overwhelming.
       if (a.leader && this.power(a) < 40) {
         if (a.prov !== cap && this.s.provinces[cap].owner === owner) this.move(owner, a.id, cap);
         continue;
       }
       if (!this.canMarch(a)) continue;
+      // Intercept a weaker enemy army marching on a road next to us.
+      if (!a.leader && !a.target) {
+        const prey = this.s.armies.find((o) => o.owner !== owner && o.to !== null && !this.battleOf(o.id) &&
+          [o.prov, o.to].some((n) => n === a.prov || this.adj[a.prov].includes(n)) && this.power(a) > this.power(o) * 1.3);
+        if (prey) { this.pursue(owner, a.id, prey.id); continue; }
+      }
       const targets = this.adj[a.prov]
         .filter((n) => this.s.provinces[n].owner !== owner)
         // Free provinces that already back us at the Council are left in peace.

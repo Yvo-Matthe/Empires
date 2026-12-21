@@ -14,7 +14,7 @@ Total War, alone or with friends. Every player has a **leader**; if the leader d
 
 ## Play
 
-**On Windows, the easy way:** download `Empires-<version>.exe` and double-click it. Nothing else
+**On Windows, the easy way:** download `Empires-<version>.exe` from the [latest release](https://github.com/Yvo-Matthe/Empires/releases/latest) and double-click it. Nothing else
 needs installing. It opens the game in its own window and runs the game server inside, so single
 player, the world campaign and hosting multiplayer all just work. The first time, Windows may show
 "Windows protected your PC" (the program isn't signed): press **More info** > **Run anyway**. When it
@@ -27,7 +27,7 @@ asks about the firewall, allow private networks so friends can join.
 - Multiplayer worlds are saved in `%APPDATA%\Empires\worlds`.
 
 Build the .exe yourself with `npm install` and `npm run dist` (it lands in `dist/`; this works on
-Windows and on Linux), or run the **Windows .exe** workflow in the GitHub Actions tab: it builds the .exe on Windows and publishes it as a release tagged `v<version>` (bump `version` in `package.json` first). `npm run desktop`
+Windows and on Linux), Every change merged into `main` builds a new .exe on GitHub and publishes it as a new release (`v0.1.<n>`; the **Windows .exe** workflow in the Actions tab). `npm run desktop`
 opens the app without packaging it.
 
 **Single player** needs nothing installed: open `index.html` in Chrome, Edge or Firefox.

@@ -537,6 +537,67 @@ class Game {
     for (const id of cat.crew) { const c = this.byId.get(id); if (dist(c.x, c.y, cat.x, cat.y) <= CREW_REACH) near++; }
     cat.manned = near >= cat.def.crew;
   }
+  // ---------- shelter ----------
+  // A leader can take shelter in their own Town Center or Castle: out of reach and healing fast,
+  // while the building shoots more arrows. If the building falls or is taken, the leader is thrown out.
+  canShelter(u, b) {
+    return !!u && !!b && u.entity === 'unit' && !u.dead && u.type === 'leader' && !u.inside &&
+      b.entity === 'building' && !b.dead && b.owner === u.owner && b.complete && !!b.def.shelter && !b.guest;
+  }
+
+  cmdShelter(units, b) {
+    for (const u of units) if (this.canShelter(u, b)) this.setOrder(u, { type: 'shelter', target: b });
+  }
+
+  // Send the leader sheltering in a building back out.
+  cmdLeave(b) { if (b && b.guest) this.ejectGuest(b, false); }
+
+  // Nearest of the player's buildings a leader could shelter in.
+  nearestShelter(u) {
+    let best = null, bestD = Infinity;
+    for (const b of this.entities) {
+      if (b.entity !== 'building' || b.owner !== u.owner || !b.complete || b.dead || !b.def.shelter || b.guest) continue;
+      const d = dist(b.x, b.y, u.x, u.y);
+      if (d < bestD) { bestD = d; best = b; }
+    }
+    return best;
+  }
+
+  doShelter(u, o, dt) {
+    const b = o.target;
+    if (!this.canShelter(u, b)) { u.order = null; return; }
+    if (this.edgeDist(u, b) <= INTERACT) {
+      u.inside = b.id;
+      b.guest = u.id;
+      u.x = b.x; u.y = b.y;
+      u.path = [];
+      u.order = null;
+      this.releaseFarm(u);
+      this.events.push({ type: 'sheltered', id: u.id, building: b.id, owner: u.owner });
+      return;
+    }
+    u.repathT -= dt;
+    if (this.edgeDist(u, b) < 1.5 * TILE) { this.stepToward(u, b.x, b.y, dt); return; }
+    if (!u.path.length && u.repathT <= 0) {
+      u.repathT = 0.8;
+      this.pathToEntity(u, b);
+      if (!u.path.length && ++u.stuck > 6) { u.order = null; return; }
+    }
+    this.follow(u, dt);
+  }
+
+  // Put the leader sheltering in b back on open ground next to it.
+  ejectGuest(b, forced = true) {
+    const u = b.guest && this.byId.get(b.guest);
+    b.guest = 0;
+    if (!u || u.inside !== b.id) return;
+    u.inside = 0;
+    const t = this.freeTileNear(b, b.x, b.y1 + TILE);
+    if (t) { u.x = (t[0] + 0.5) * TILE; u.y = (t[1] + 0.5) * TILE; } else { u.x = b.x; u.y = b.y1 + u.radius; }
+    this.setOrder(u, null);
+    this.events.push({ type: 'unsheltered', id: u.id, building: b.id, owner: u.owner, forced, x: u.x, y: u.y });
+  }
+
 
   // Send the nearest unit that can ride to each horse; anyone left over just walks there.
   cmdMount(units, horse) {
@@ -1039,6 +1100,17 @@ class Game {
       this.updateCrew(u);
       if (!u.manned) return; // keeps its orders and waits for a crew
     }
+    if (u.inside) {
+      const b = this.byId.get(u.inside);
+      if (!b || b.dead || b.owner !== u.owner || b.guest !== u.id) {
+        if (b && b.guest === u.id) this.ejectGuest(b);
+        else { u.inside = 0; this.setOrder(u, null); }
+        return;
+      }
+      u.x = b.x; u.y = b.y;
+      if (u.hp < u.maxHp) u.hp = Math.min(u.maxHp, u.hp + (u.def.regen || 1) * SHELTER_HEAL * dt);
+      return;
+    }
     if (u.def.regen && u.hp < u.maxHp && this.time - u.lastHit > 6) u.hp = Math.min(u.maxHp, u.hp + u.def.regen * dt);
     const o = u.order;
     if (!o) return this.idle(u, dt);
@@ -1063,6 +1135,7 @@ class Game {
       case 'mount': this.doMount(u, o, dt); break;
       case 'haul': this.doHaul(u, o, dt); break;
       case 'crew': this.doCrew(u, o, dt); break;
+      case 'shelter': this.doShelter(u, o, dt); break;
     }
   }
 

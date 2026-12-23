@@ -54,7 +54,7 @@ function makeSnapshot(game) {
       tk: Object.keys(p.techs),
     })),
     mk: Object.fromEntries(Object.entries(game.market).map(([k, v]) => [k, r2(v)])),
-    ev: game.events.filter((ev) => ev.type === 'alert' || ev.type === 'built' || ev.type === 'defeated' || ev.type === 'researched' || ev.type === 'captured' || ev.type === 'council' || ev.type === 'siege' || ev.type === 'impact')
+    ev: game.events.filter((ev) => ev.type === 'alert' || ev.type === 'built' || ev.type === 'defeated' || ev.type === 'researched' || ev.type === 'captured' || ev.type === 'council' || ev.type === 'siege' || ev.type === 'impact' || ev.type === 'sheltered' || ev.type === 'unsheltered')
       .map((ev) => ({ ...ev, x: ev.x && Math.round(ev.x), y: ev.y && Math.round(ev.y) })),
     over: game.over,
   };

@@ -636,6 +636,11 @@ class World {
       for (let i = 0; i < win.units[t]; i++) if (rng() >= share) n++;
       if (n) units[t] = n;
     }
+    // The winner always keeps someone on the field: one soldier at least, unless the leader is there.
+    if (!armySize(units) && !win.leader) {
+      const t = Object.keys(win.units).find((k) => win.units[k] > 0);
+      if (t) units[t] = 1;
+    }
     const winner = { units, leader: win.leader && rng() >= share * 0.3, general: !!win.general && rng() >= share * 0.3 };
     if (win.leader && !winner.leader && !armySize(units)) winner.leader = true; // someone has to hold the field
     if (win.general && !winner.general && !winner.leader && !armySize(units)) winner.general = true;

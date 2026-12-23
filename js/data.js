@@ -128,6 +128,10 @@ const UNITS = {
 
 // Who can crew a siege engine.
 const SIEGE_CREW = ['manatarms', 'archer', 'longbowman'];
+// A leader sheltering in a Town Center or Castle (BUILDINGS.x.shelter) cannot be reached, heals
+// SHELTER_HEAL times faster, and the building shoots SHELTER_ARROWS more arrows.
+const SHELTER_HEAL = 4;
+const SHELTER_ARROWS = 2;
 
 const BUILDINGS = {
   towncenter: {

@@ -645,9 +645,23 @@ class Renderer {
       c.strokeStyle = 'rgba(0,0,0,0.2)'; c.lineWidth = 1;
       for (let k = 1; k < 4; k++) { c.beginPath(); c.moveTo(rx, ry + (rh * k) / 4); c.lineTo(rx + rw, ry + (rh * k) / 4); c.stroke(); }
     };
-    const door = (dx, dy, dw, dh) => {
-      c.fillStyle = '#3a2614';
-      c.beginPath(); c.moveTo(dx, dy + dh); c.lineTo(dx, dy + dw / 2); c.arc(dx + dw / 2, dy + dw / 2, dw / 2, Math.PI, 0); c.lineTo(dx + dw, dy + dh); c.closePath(); c.fill();
+    // Doors are sized to the people who use them: a person on foot stands about 26 px tall,
+    // a rider about 34 px, so a door is at least that high. Drawn from its bottom centre.
+    const door = (cx, bottom, dw, dh) => {
+      const dx = cx - dw / 2, dy = bottom - dh;
+      const arch = (ox, oy, ow, oh) => {
+        c.beginPath(); c.moveTo(ox, oy + oh); c.lineTo(ox, oy + ow / 2); c.arc(ox + ow / 2, oy + ow / 2, ow / 2, Math.PI, 0); c.lineTo(ox + ow, oy + oh); c.closePath(); c.fill();
+      };
+      c.fillStyle = 'rgba(0,0,0,0.25)'; arch(dx - 2, dy - 2, dw + 4, dh + 2); // frame
+      c.fillStyle = '#3a2614'; arch(dx, dy, dw, dh);
+      c.strokeStyle = 'rgba(0,0,0,0.3)'; c.lineWidth = 1; // planks
+      for (let k = dw / 3; k < dw - 1; k += dw / 3) { c.beginPath(); c.moveTo(dx + k, dy + 3); c.lineTo(dx + k, bottom); c.stroke(); }
+      c.fillStyle = '#c9a24a'; c.fillRect(dx + dw - 4, dy + dh * 0.55, 2, 2); // handle
+    };
+    const window_ = (wx, wy, ww, wh) => {
+      c.fillStyle = '#3a2c1c'; c.fillRect(wx, wy, ww, wh);
+      c.fillStyle = 'rgba(255,220,140,0.35)'; c.fillRect(wx + 1, wy + 1, ww - 2, wh - 2);
+      c.strokeStyle = '#6b4a2b'; c.lineWidth = 1; c.strokeRect(wx, wy, ww, wh);
     };
     const banner = (bx, by, len = 18) => {
       c.strokeStyle = '#2b2b2b'; c.lineWidth = 2;
@@ -675,18 +689,20 @@ class Renderer {
       }
       case 'house':
         shadow();
-        walls(x + 6, y + 22, w - 12, h - 26, '#d9c8a0');
-        c.fillStyle = woodD; c.fillRect(x + 6, y + 22, 3, h - 26); c.fillRect(x + w - 9, y + 22, 3, h - 26);
-        roof(x + 4, y + 4, w - 8, 20, '#8b4a2b');
-        door(x + w / 2 - 5, y + h - 16, 10, 12);
-        c.fillStyle = col; c.fillRect(x + w / 2 - 6, y + 4, 12, 3);
+        walls(x + 6, y + 14, w - 12, h - 18, '#d9c8a0');
+        c.fillStyle = woodD; c.fillRect(x + 6, y + 14, 3, h - 18); c.fillRect(x + w - 9, y + 14, 3, h - 18);
+        c.fillRect(x + 6, y + 30, w - 12, 2);
+        roof(x + 4, y - 10, w - 8, 26, '#8b4a2b');
+        window_(x + 12, y + 20, 8, 7); window_(x + w - 20, y + 20, 8, 7);
+        door(x + w / 2, y + h - 4, 14, 26);
+        c.fillStyle = col; c.fillRect(x + w / 2 - 6, y - 10, 12, 3);
         break;
       case 'mill': {
         shadow();
-        walls(x + 10, y + 18, w - 20, h - 22, '#d9c8a0');
-        roof(x + 8, y + 8, w - 16, 12, '#8b4a2b');
-        door(x + w / 2 - 4, y + h - 14, 8, 10);
-        const cx = x + w / 2, cy = y + 14, a = t * 1.2;
+        walls(x + 10, y + 10, w - 20, h - 14, '#d9c8a0');
+        roof(x + 8, y - 4, w - 16, 16, '#8b4a2b');
+        door(x + w / 2, y + h - 4, 14, 26);
+        const cx = x + w / 2, cy = y + 6, a = t * 1.2;
         c.strokeStyle = '#5a3e22'; c.lineWidth = 3;
         for (let k = 0; k < 4; k++) {
           const aa = a + (k * Math.PI) / 2;
@@ -769,7 +785,9 @@ class Renderer {
         for (let k = x + 6; k < x + w - 6; k += 16) c.fillRect(k, y + 30, 3, h - 34);
         roof(x + 4, y + 8, w - 8, 24, b.type === 'stable' ? '#7a5a33' : '#6d3b2a');
         c.fillStyle = col; c.fillRect(x + 10, y + 30, w - 20, 4);
-        door(x + w / 2 - 8, y + h - 22, 16, 18);
+        // Stable doors are tall enough for a rider; the others for a soldier on foot.
+        if (b.type === 'stable') door(x + w / 2, y + h - 4, 24, 36);
+        else door(x + w / 2, y + h - 4, 20, 30);
         if (b.type === 'barracks') {
           c.strokeStyle = '#ccc'; c.lineWidth = 2;
           c.beginPath(); c.moveTo(x + 14, y + h - 6); c.lineTo(x + 20, y + h - 24); c.moveTo(x + 22, y + h - 6); c.lineTo(x + 16, y + h - 24); c.stroke();
@@ -796,6 +814,7 @@ class Renderer {
         for (let k = 0; k < 6; k++) c.fillRect(tx + (k % 2) * 10 + 4, y - 8 + k * 12, 10, 3);
         crenel(tx - 3, y - 14, tw + 6, stone);
         c.fillStyle = '#222'; c.fillRect(x + w / 2 - 2, y + 4, 4, 9);
+        door(x + w / 2, y + h - 6, 14, 26);
         c.fillStyle = col;
         c.beginPath(); c.moveTo(tx - 3, y - 18); c.lineTo(x + w / 2, y - 38); c.lineTo(tx + tw + 3, y - 18); c.closePath(); c.fill();
         banner(x + w / 2, y - 36, 12);
@@ -814,7 +833,7 @@ class Renderer {
         c.fillStyle = 'rgba(0,0,0,0.18)';
         c.beginPath(); c.moveTo(x + w / 2, y - 20); c.lineTo(x + w / 2 + 24, y + 8); c.lineTo(x + w / 2, y + 8); c.closePath(); c.fill();
         c.fillStyle = '#2a1e12'; c.fillRect(x + w / 2 - 4, y + 20, 8, 10);
-        door(x + w / 2 - 10, y + h - 26, 20, 22);
+        door(x + w / 2, y + h - 6, 28, 38);
         c.fillStyle = trim; c.fillRect(x + w / 2 - 14, y + 40, 28, 3);
         banner(x + w / 2, y - 18, 14);
         banner(x + 12, y + 40); banner(x + w - 12, y + 40);
@@ -836,9 +855,12 @@ class Renderer {
           c.fillStyle = col;
           c.beginPath(); c.moveTo(cx - 2, cy); c.lineTo(cx + 10, cy - 16); c.lineTo(cx + 22, cy); c.closePath(); c.fill();
         }
-        c.fillStyle = '#3a2614'; c.beginPath(); c.moveTo(x + w / 2 - 12, y + h - 4); c.lineTo(x + w / 2 - 12, y + h - 18); c.arc(x + w / 2, y + h - 18, 12, Math.PI, 0); c.lineTo(x + w / 2 + 12, y + h - 4); c.fill();
+        // Gatehouse with a portcullis, high enough for mounted knights.
+        c.fillStyle = 'rgba(0,0,0,0.25)'; c.beginPath(); c.moveTo(x + w / 2 - 18, y + h - 4); c.lineTo(x + w / 2 - 18, y + h - 28); c.arc(x + w / 2, y + h - 28, 18, Math.PI, 0); c.lineTo(x + w / 2 + 18, y + h - 4); c.fill();
+        c.fillStyle = '#3a2614'; c.beginPath(); c.moveTo(x + w / 2 - 16, y + h - 4); c.lineTo(x + w / 2 - 16, y + h - 28); c.arc(x + w / 2, y + h - 28, 16, Math.PI, 0); c.lineTo(x + w / 2 + 16, y + h - 4); c.fill();
         c.strokeStyle = '#777'; c.lineWidth = 1;
-        for (let k = -9; k <= 9; k += 4) { c.beginPath(); c.moveTo(x + w / 2 + k, y + h - 26); c.lineTo(x + w / 2 + k, y + h - 4); c.stroke(); }
+        for (let k = -12; k <= 12; k += 4) { const top = y + h - 28 - Math.sqrt(Math.max(0, 256 - k * k)) + 2; c.beginPath(); c.moveTo(x + w / 2 + k, top); c.lineTo(x + w / 2 + k, y + h - 4); c.stroke(); }
+        for (let k = y + h - 36; k < y + h - 4; k += 8) { c.beginPath(); c.moveTo(x + w / 2 - 15, k); c.lineTo(x + w / 2 + 15, k); c.stroke(); }
         // Hanging banners in empire colors
         for (const bx of [x + w / 2 - 22, x + w / 2 + 14]) {
           c.fillStyle = col; c.fillRect(bx, y + 6, 8, 22);

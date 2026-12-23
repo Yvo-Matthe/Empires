@@ -507,13 +507,13 @@ class Game {
       return;
     }
     u.repathT -= dt;
-    if (this.edgeDist(u, h) < 1.5 * TILE) { this.stepToward(u, h.x, h.y, dt); return; }
+    if (this.edgeDist(u, h) < 1.5 * TILE && this.closeIn(u, h, dt)) return;
     if (!u.path.length || u.repathT <= 0) {
       u.repathT = 0.8;
       this.pathToEntity(u, h);
       if (!u.path.length) {
         // Already next to the horse's tile: walk straight up to it.
-        if (this.edgeDist(u, h) < 3 * TILE) { this.stepToward(u, h.x, h.y, dt); return; }
+        if (this.edgeDist(u, h) < 3 * TILE && this.stepToward(u, h.x, h.y, dt)) return;
         if (++u.stuck > 6) u.order = null;
         return;
       }
@@ -544,7 +544,7 @@ class Game {
       if (!u.path.length) {
         this.pathToEntity(u, t);
         if (!u.path.length) {
-          if (dist(u.x, u.y, t.x, t.y) < 4 * TILE) { this.stepToward(u, t.x, t.y, dt); return; }
+          if (dist(u.x, u.y, t.x, t.y) < 4 * TILE && this.stepToward(u, t.x, t.y, dt)) return;
           if (++u.stuck > 6) u.order = null;
           return;
         }
@@ -807,21 +807,63 @@ class Game {
     if (u.path.length === 1 && u.finalPoint) { px = u.finalPoint.x; py = u.finalPoint.y; }
     const t = this.map.terrain[Math.floor(u.y / TILE) * this.map.w + Math.floor(u.x / TILE)];
     const dx = px - u.x, dy = py - u.y, d = Math.hypot(dx, dy), step = u.def.speed * dt * (t === T_ROAD || t === T_BRIDGE ? ROAD_SPEED : 1);
-    if (d <= step) { u.x = px; u.y = py; u.path.shift(); } else { u.x += (dx / d) * step; u.y += (dy / d) * step; }
+    const nx = d <= step ? px : u.x + (dx / d) * step, ny = d <= step ? py : u.y + (dy / d) * step;
+    const free = (x, y) => Pathfinder.passable(this.map, Math.floor(x / TILE), Math.floor(y / TILE));
+    if (!free(nx, ny) && free(u.x, u.y)) {
+      // Shoved off the line by another unit, so the straight way to the next point now runs
+      // into a tree or rock. Step back to the middle of our own tile, where the straight lines
+      // of a path are known to be clear, and find the way to the end of the path from there.
+      const [ex, ey] = u.path[u.path.length - 1];
+      const fin = u.finalPoint, cx = Math.floor(u.x / TILE), cy = Math.floor(u.y / TILE);
+      this.pathTo(u, { x0: ex, y0: ey, x1: ex, y1: ey }, 0);
+      u.finalPoint = fin;
+      if (!u.path.length && (cx !== ex || cy !== ey)) { u.moving = false; return true; } // no way on: let the order decide
+      u.path.unshift([cx, cy]);
+      u.moving = true;
+      return false;
+    }
+    if (d <= step) u.path.shift();
+    u.x = nx; u.y = ny;
     if (Math.abs(dx) > 0.5) u.facing = dx < 0 ? -1 : 1;
     u.moving = true;
     return false;
   }
 
-  // Straight-line step toward a point, used for the last few pixels of a chase.
+  // Straight-line step toward a point, used for the last few pixels of a chase. When a tree or
+  // rock is in the way the unit slides along it instead. Returns false if it could not move at all.
   stepToward(u, x, y, dt) {
     const dx = x - u.x, dy = y - u.y, d = Math.hypot(dx, dy);
-    if (d < 1) return;
+    if (d < 1) return true;
     const step = Math.min(d, u.def.speed * dt);
-    const nx = u.x + (dx / d) * step, ny = u.y + (dy / d) * step;
-    if (Pathfinder.passable(this.map, Math.floor(nx / TILE), Math.floor(ny / TILE))) { u.x = nx; u.y = ny; }
-    u.facing = dx < 0 ? -1 : 1;
-    u.moving = true;
+    const free = (px, py) => Pathfinder.passable(this.map, Math.floor(px / TILE), Math.floor(py / TILE));
+    const sx = Math.sign(dx) * Math.min(Math.abs(dx), step), sy = Math.sign(dy) * Math.min(Math.abs(dy), step);
+    const tries = [[(dx / d) * step, (dy / d) * step], Math.abs(dx) > Math.abs(dy) ? [sx, 0] : [0, sy], Math.abs(dx) > Math.abs(dy) ? [0, sy] : [sx, 0]];
+    for (const [mx, my] of tries) {
+      if (Math.abs(mx) + Math.abs(my) < 0.01 || !free(u.x + mx, u.y + my)) continue;
+      u.x += mx; u.y += my;
+      u.facing = dx < 0 ? -1 : 1;
+      u.moving = true;
+      return true;
+    }
+    return false;
+  }
+
+  // Walk the last stretch up to something close by. Straight at it when the way is clear;
+  // when a tree or rock blocks the straight line (often after another unit shoved us aside),
+  // take a path round it, or settle in the middle of our own tile, which is close enough to
+  // work from. Returns false when none of that helps, so the caller can count it as stuck.
+  closeIn(u, e, dt) {
+    if (this.stepToward(u, e.x, e.y, dt)) return true;
+    this.pathToEntity(u, e);
+    if (!u.path.length) {
+      const tx = Math.floor(u.x / TILE), ty = Math.floor(u.y / TILE), r = this.rectOf(e);
+      const near = Math.max(r.x0 - tx, 0, tx - r.x1, r.y0 - ty, 0, ty - r.y1) <= 1;
+      const cx = (tx + 0.5) * TILE, cy = (ty + 0.5) * TILE;
+      if (near && Pathfinder.passable(this.map, tx, ty) && dist(u.x, u.y, cx, cy) > 1) u.path = [[tx, ty]];
+    }
+    if (!u.path.length) return false;
+    this.follow(u, dt);
+    return true;
   }
 
   edgeDist(u, e) {
@@ -978,7 +1020,7 @@ class Game {
       return;
     }
     u.repathT -= dt;
-    if (t.entity === 'unit' && d < 1.5 * TILE) { this.stepToward(u, t.x, t.y, dt); return; }
+    if (t.entity === 'unit' && d < 1.5 * TILE && this.stepToward(u, t.x, t.y, dt)) return;
     // Chasing a unit far away: keep the long path instead of searching again every moment.
     if (!u.path.length || (t.entity === 'unit' && u.repathT <= 0 && d < 24 * TILE)) {
       u.repathT = 0.8;
@@ -1089,8 +1131,9 @@ class Game {
           if (d >= min) continue;
           const push = Math.min(2, (min - d) * 0.5);
           const nx = dx / d, ny = dy / d;
-          // Busy workers are pushed less so they keep their spot at a resource.
-          const wu = u.moving ? 1 : 0.5, wv = v.moving ? 1 : 0.5;
+          // Busy workers are pushed less so they keep their spot at a resource; a working
+          // gatherer barely moves when someone walks past.
+          const wu = u.moving ? 1 : u.working ? 0.2 : 0.5, wv = v.moving ? 1 : v.working ? 0.2 : 0.5;
           this.nudge(u, -nx * push * wu, -ny * push * wu);
           this.nudge(v, nx * push * wv, ny * push * wv);
         }
@@ -1197,7 +1240,7 @@ class Game {
     }
     u.working = false;
     if (!u.path.length) {
-      if (t.entity === 'node' && this.edgeDist(u, t) < 1.5 * TILE) { this.stepToward(u, t.x, t.y, dt); return; }
+      if (t.entity === 'node' && this.edgeDist(u, t) < 1.5 * TILE && this.closeIn(u, t, dt)) return;
       this.pathToEntity(u, t);
       if (t.entity === 'building') { u.finalPoint = { x: t.x, y: t.y }; }
       if (!u.path.length) {
@@ -1243,7 +1286,7 @@ class Game {
       return;
     }
     if (!u.path.length) {
-      if (this.edgeDist(u, d) < 1.5 * TILE) { this.stepToward(u, d.x, d.y, dt); return; }
+      if (this.edgeDist(u, d) < 1.5 * TILE && this.closeIn(u, d, dt)) return;
       this.pathToEntity(u, d);
       if (!u.path.length) {
         u.stuck = (u.stuck || 0) + 1;
@@ -1295,7 +1338,7 @@ class Game {
     }
     u.working = false;
     if (!u.path.length) {
-      if (this.edgeDist(u, b) < 1.5 * TILE) { this.stepToward(u, b.x, b.y, dt); return; }
+      if (this.edgeDist(u, b) < 1.5 * TILE && this.closeIn(u, b, dt)) return;
       this.pathToEntity(u, b);
       if (!u.path.length) {
         u.stuck = (u.stuck || 0) + 1;

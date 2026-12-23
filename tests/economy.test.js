@@ -276,3 +276,39 @@ test('right-clicking a gatherer with a mounted villager hauls for it', () => {
   assert.strictEqual(rider.order.target, tree);
   assert.strictEqual(rider.mount, 'mediumhorse');
 });
+
+test('gatherers shoved aside by passing soldiers get back to work on their own', () => {
+  // Soldiers keep marching through villagers chopping at the edge of a wood. A shove can leave
+  // a villager where the straight line back to its tree runs into another tree; it used to walk
+  // on the spot there forever until the player gave the order again.
+  for (const seed of [2, 3, 7]) {
+    const g = new S.Game({ seed, ai: [false, false] });
+    const tc = g.entities.find((e) => e.owner === 0 && e.type === 'towncenter');
+    const vs = [], ss = [];
+    for (let i = 0; i < 12; i++) vs.push(g.addUnit(0, 'peasant', tc.x + 70, tc.y + 70));
+    for (let i = 0; i < 16; i++) ss.push(g.addUnit(0, 'spearman', tc.x + 70, tc.y - 70));
+    const near = (k) => g.map.nodes.filter((n) => n.kind === k).sort((a, b) => Math.hypot(a.x - tc.x, a.y - tc.y) - Math.hypot(b.x - tc.x, b.y - tc.y))[0];
+    g.cmdGather(vs.slice(0, 8), near('tree'));
+    g.cmdGather(vs.slice(8), near('gold'));
+    const still = new Map();
+    let rnd = 7;
+    for (let i = 0; i < 20 * 300; i++) {
+      if (i % 60 === 0) {
+        const v = vs[(i / 60) % vs.length];
+        rnd = (rnd * 16807) % 2147483647;
+        const ox = (rnd % 200) - 100, oy = ((rnd >> 8) % 200) - 100;
+        g.cmdMove(ss, v.x + ox, v.y + oy);
+      }
+      g.step();
+      g.events.length = 0;
+      for (const v of vs) {
+        assert.ok(v.order, `villager ${v.id} stopped working (seed ${seed})`);
+        const key = `${v.carry.amount}|${v.order.type}|${Math.round(v.x / 8)},${Math.round(v.y / 8)}`;
+        const s = still.get(v.id) || { key: '', t: 0 };
+        if (s.key === key) s.t++; else { s.key = key; s.t = 0; }
+        still.set(v.id, s);
+        assert.ok(s.t < 20 * 15, `villager ${v.id} stuck at ${Math.round(v.x)},${Math.round(v.y)} (seed ${seed})`);
+      }
+    }
+  }
+});

@@ -52,6 +52,8 @@ class UI {
     } else if (ev.type === 'council') {
       const mine = ev.votes[this.player];
       this.message(`🗳️ The World Council of ${ev.year} has met: you have ${mine} of ${ev.total} votes, ${ev.need} are needed.`, ev.winTeam === null ? '' : 'good');
+    } else if (ev.type === 'impact') {
+      this.r.puffs.push({ x: ev.x, y: ev.y, t: performance.now() });
     } else if (ev.type === 'defeated') {
       const p = this.game.players[ev.player];
       if (ev.player !== this.player) this.message(`${ev.reason || (p.name || p.empire.name) + ' has been defeated'}!`, 'good');
@@ -470,6 +472,13 @@ class UI {
           action: () => { this.mode = 'haul'; this.placing = null; },
         };
       }
+      const crews = units.filter((u) => u.def.siege || (u.order && u.order.type === 'crew'));
+      if (crews.length && !riders.length) {
+        out[10] = {
+          icon: '🔓', name: 'Release crew', desc: 'The crew leaves the catapult and fights on its own again. Without two crew a catapult cannot move or shoot.',
+          action: () => this.cmd.dismount(crews),
+        };
+      }
       if (riders.length) {
         out[10] = {
           icon: '🦶', name: 'Dismount', desc: 'Get off the horse. It waits here and anyone can ride it again (right-click it). Villagers must dismount to gather or build.',
@@ -602,6 +611,12 @@ class UI {
       html += `<div class="stats">⚔️ ${e.def.atk} &nbsp; 🛡️ ${e.def.armor}${e.def.range > 1 ? ` &nbsp; 🎯 ${e.def.range}` : ''} &nbsp; 👁️ ${e.def.sight}</div>`;
       if (e.mount) html += `<div class="status">🐎 Riding a ${UNITS[e.mount].name.toLowerCase()}${e.def.worker ? ` · hauls up to ${UNITS[e.mount].haul}` : ''}</div>`;
       if (e.def.horse && e.owner === this.player) html += `<div class="status">No rider. Right-click it with a villager or soldier to mount.</div>`;
+      if (e.def.siege && e.owner === this.player) {
+        const n = e.crew ? e.crew.length : 0;
+        html += e.manned ? `<div class="status">👷 Crew ${n} / ${e.def.crew}: ready to move and shoot</div>`
+          : `<div class="warn">👷 Crew ${n} / ${e.def.crew}: ${n < e.def.crew ? 'right-click it with men-at-arms or archers to crew it' : 'the crew is on its way'}. It cannot move or shoot until then.</div>`;
+      }
+      if (!e.def.worker && e.order && e.order.type === 'crew' && e.owner === this.player) html += `<div class="status">👷 Crewing a catapult</div>`;
       if (e.def.worker && e.owner === this.player) {
         const o = e.order;
         const what = !o ? 'Idle' : o.type === 'build' ? 'Building' : o.type === 'gather' ? `Gathering ${o.target && o.target.res ? o.target.res : 'food'}` :

@@ -39,7 +39,8 @@ class AIController {
     const mine = g.entities.filter((e) => e.owner === pid && !e.dead);
     const units = mine.filter((e) => e.entity === 'unit');
     const peasants = units.filter((u) => u.def.worker);
-    const army = units.filter((u) => !u.def.worker && !u.def.horse && u.type !== 'leader');
+    // Soldiers crewing a catapult follow it, so they get no orders of their own.
+    const army = units.filter((u) => !u.def.worker && !u.def.horse && u.type !== 'leader' && !(u.order && u.order.type === 'crew'));
     const leader = units.find((u) => u.type === 'leader');
     const blds = mine.filter((e) => e.entity === 'building');
     if (g.battle) { this.battleThink(army, leader); return; }
@@ -56,6 +57,7 @@ class AIController {
     this.haulers();
     this.trade();
     this.trainArmy();
+    this.crewSiege();
     this.useArmy();
   }
 
@@ -145,6 +147,7 @@ class AIController {
     if (t > 600 && !this.count('paddock')) want.push('paddock');
     if (t > 600 && this.count('tower') < 2) want.push('tower');
     if (t > 780 && !this.count('castle')) want.push('castle');
+    if (t > 720 && !this.count('siegeworkshop')) want.push('siegeworkshop');
     if (t > 720 && this.count('barracks') < 2 && p.res.wood > 350) want.push('barracks');
     if (t > 900 && this.count('lumbercamp') < 2) want.push('lumbercamp');
 
@@ -323,6 +326,11 @@ class AIController {
     if (army.length >= 60) return;
     for (const b of blds) {
       if (!b.complete || !b.def.trains || b.type === 'towncenter' || b.type === 'paddock' || b.queue.length >= 2) continue;
+      if (b.type === 'siegeworkshop') {
+        // A catapult for every eight soldiers or so, at most three.
+        const cats = army.filter((u) => u.def.siege).length + blds.reduce((s, x) => s + x.queue.filter((q) => UNITS[q.type].siege).length, 0);
+        if (cats >= Math.min(3, Math.floor(army.length / 8))) continue;
+      }
       const options = g.trainable(b);
       let type = options[0];
       if (b.type === 'barracks') type = enemyCav > 3 && this.rng() < 0.6 ? 'spearman' : this.rng() < 0.65 ? 'manatarms' : 'spearman';
@@ -334,8 +342,23 @@ class AIController {
     }
   }
 
+  // Every catapult needs two men-at-arms or archers: take the nearest ones not out fighting.
+  crewSiege() {
+    const g = this.g, { army } = this.ctx;
+    for (const cat of army) {
+      if (!cat.def.siege) continue;
+      g.pruneCrew(cat);
+      if (cat.crew.length >= cat.def.crew) continue;
+      const cands = army.filter((u) => g.canCrew(u) && !this.wave.has(u.id) && (!u.order || u.order.type === 'move') &&
+        dist(u.x, u.y, cat.x, cat.y) < 30 * TILE);
+      g.cmdCrew(cands, cat);
+    }
+  }
+
   useArmy() {
-    const g = this.g, { army, home } = this.ctx;
+    const g = this.g, { home } = this.ctx;
+    // A catapult without its crew cannot go anywhere yet.
+    const army = this.ctx.army.filter((u) => (!u.def.siege || u.manned) && !(u.order && u.order.type === 'crew'));
     for (const id of this.wave) if (!g.byId.has(id)) this.wave.delete(id);
 
     // Defend the base.

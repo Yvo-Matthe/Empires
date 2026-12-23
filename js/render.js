@@ -25,6 +25,7 @@ class Renderer {
     this.tileNoise = new Float32Array(this.W * this.H).map(() => this.rng());
     this.markers = []; // command feedback
     this.pings = []; // minimap alerts
+    this.puffs = []; // dust where catapult stones land
     this.buildTerrain();
     this.visionSeen = -1;
     this.fog = document.createElement('canvas');
@@ -336,6 +337,7 @@ class Renderer {
 
   // ---------- frame ----------
   render(ui) {
+    this.viewer = ui.player;
     const c = this.ctx, g = this.game, cam = this.cam;
     this.refreshDepleted();
     c.setTransform(1, 0, 0, 1, 0, 0);
@@ -386,11 +388,33 @@ class Renderer {
     for (const p of g.projectiles) {
       const t = p.target;
       if (!inView(p, 64)) continue;
+      if (p.stone) {
+        // A stone in flight, with its shadow on the ground below.
+        c.fillStyle = 'rgba(0,0,0,0.25)';
+        c.beginPath(); c.ellipse(p.x, p.y, 4, 2, 0, 0, Math.PI * 2); c.fill();
+        c.fillStyle = '#6f6a62';
+        c.beginPath(); c.arc(p.x, p.y - (p.h || 0), 4, 0, Math.PI * 2); c.fill();
+        c.fillStyle = '#9a948a';
+        c.beginPath(); c.arc(p.x - 1, p.y - (p.h || 0) - 1, 1.6, 0, Math.PI * 2); c.fill();
+        continue;
+      }
       const a = Math.atan2(t.y - p.y, t.x - p.x);
       c.beginPath();
       c.moveTo(p.x - Math.cos(a) * 7, p.y - Math.sin(a) * 7);
       c.lineTo(p.x + Math.cos(a) * 4, p.y + Math.sin(a) * 4);
       c.stroke();
+    }
+
+    // Dust clouds where stones landed.
+    const nowP = performance.now();
+    this.puffs = this.puffs.filter((pf) => nowP - pf.t < 700);
+    for (const pf of this.puffs) {
+      const k = (nowP - pf.t) / 700;
+      c.fillStyle = `rgba(150,130,100,${0.55 * (1 - k)})`;
+      for (let i = 0; i < 5; i++) {
+        const a = (i / 5) * Math.PI * 2 + pf.x;
+        c.beginPath(); c.arc(pf.x + Math.cos(a) * 14 * k, pf.y - 4 + Math.sin(a) * 7 * k, 5 + 9 * k, 0, Math.PI * 2); c.fill();
+      }
     }
 
     // Health bars
@@ -761,9 +785,10 @@ class Renderer {
       }
       case 'barracks':
       case 'archeryrange':
+      case 'siegeworkshop':
       case 'stable': {
         shadow();
-        const wallC = b.type === 'stable' ? wood : '#cbbd9c';
+        const wallC = b.type === 'stable' || b.type === 'siegeworkshop' ? wood : '#cbbd9c';
         walls(x + 6, y + 30, w - 12, h - 34, wallC);
         c.fillStyle = woodD;
         for (let k = x + 6; k < x + w - 6; k += 16) c.fillRect(k, y + 30, 3, h - 34);
@@ -779,6 +804,14 @@ class Renderer {
             c.fillStyle = '#c0392b'; c.beginPath(); c.arc(cx, cy, 4.5, 0, Math.PI * 2); c.fill();
             c.fillStyle = '#f5f0e0'; c.beginPath(); c.arc(cx, cy, 2, 0, Math.PI * 2); c.fill();
           }
+        } else if (b.type === 'siegeworkshop') {
+          // Spare wheels and a half-built throwing arm in the yard.
+          for (const wx of [x + 16, x + w - 16]) {
+            c.fillStyle = '#3f2a17'; c.beginPath(); c.arc(wx, y + h - 11, 7, 0, Math.PI * 2); c.fill();
+            c.fillStyle = wood; c.beginPath(); c.arc(wx, y + h - 11, 2.5, 0, Math.PI * 2); c.fill();
+          }
+          c.strokeStyle = woodD; c.lineWidth = 3;
+          c.beginPath(); c.moveTo(x + w / 2 - 20, y + h - 4); c.lineTo(x + w / 2 + 20, y + h - 30); c.stroke();
         } else {
           c.fillStyle = '#e1c25a';
           c.fillRect(x + 8, y + h - 14, 14, 9); c.fillRect(x + w - 22, y + h - 14, 14, 9);
@@ -854,6 +887,7 @@ class Renderer {
   drawUnit(c, u) {
     const p = this.game.players[u.owner];
     const col = p.color, trim = p.trim;
+    if (u.def.siege) { this.drawCatapult(c, u, col, trim); return; }
     const cav = u.def.tags.includes('cavalry') || u.def.horse;
     const bob = u.moving ? Math.sin(u.anim * 14) * 1.5 : 0;
     const swing = u.attackAnim > 0 ? Math.sin((u.attackAnim / 0.25) * Math.PI) : (u.working ? Math.abs(Math.sin(u.anim * 6)) : 0);
@@ -1035,6 +1069,53 @@ class Renderer {
         break;
       default:
         c.restore();
+    }
+    c.restore();
+  }
+
+  // A wooden catapult on four wheels. The arm swings up when it throws; a red flag shows
+  // when it has no full crew and cannot move or shoot.
+  drawCatapult(c, u, col, trim) {
+    c.save();
+    c.translate(Math.round(u.x), Math.round(u.y));
+    c.fillStyle = 'rgba(0,0,0,0.3)';
+    c.beginPath(); c.ellipse(0, 7, 16, 5, 0, 0, Math.PI * 2); c.fill();
+    c.scale(u.facing, 1);
+    const wood = '#8a6238', woodD = '#5e4024';
+    // Frame
+    c.fillStyle = wood; c.fillRect(-14, -3, 28, 5);
+    c.fillStyle = woodD; c.fillRect(-14, 1, 28, 2);
+    c.fillStyle = col; c.fillRect(-12, -2, 6, 3);
+    c.fillStyle = trim; c.fillRect(-11, -1.5, 4, 1);
+    // Wheels
+    const spin = u.moving ? u.anim * 6 : 0;
+    for (const wx of [-10, 9]) {
+      c.fillStyle = '#3f2a17'; c.beginPath(); c.arc(wx, 4, 4.5, 0, Math.PI * 2); c.fill();
+      c.strokeStyle = '#a07a4a'; c.lineWidth = 1;
+      c.beginPath(); c.moveTo(wx + Math.cos(spin) * 4, 4 + Math.sin(spin) * 4); c.lineTo(wx - Math.cos(spin) * 4, 4 - Math.sin(spin) * 4); c.stroke();
+    }
+    // Uprights and crossbar
+    c.fillStyle = woodD;
+    c.fillRect(-1, -14, 3, 12); c.fillRect(-4, -15, 9, 3);
+    // Throwing arm: cocked back at rest, flung forward right after a throw.
+    const ang = u.attackAnim > 0 ? -0.6 : -2.5;
+    c.save();
+    c.translate(0, -2);
+    c.rotate(ang);
+    c.strokeStyle = wood; c.lineWidth = 3;
+    c.beginPath(); c.moveTo(-4, 0); c.lineTo(18, 0); c.stroke();
+    // Bucket, loaded with a stone when ready.
+    c.fillStyle = woodD; c.beginPath(); c.arc(18, 0, 3.5, 0, Math.PI * 2); c.fill();
+    if (u.attackAnim <= 0) { c.fillStyle = '#7a756c'; c.beginPath(); c.arc(18, -1, 2.4, 0, Math.PI * 2); c.fill(); }
+    c.restore();
+    // Counterweight rope
+    c.strokeStyle = '#c9b48a'; c.lineWidth = 1;
+    c.beginPath(); c.moveTo(-9, -1); c.lineTo(-3, -6); c.stroke();
+    if (!u.manned && u.owner === this.viewer) {
+      c.scale(u.facing, 1);
+      c.fillStyle = '#e74c3c';
+      c.font = 'bold 10px sans-serif'; c.textAlign = 'center';
+      c.fillText(`👷 ${u.crew ? u.crew.length : 0}/${u.def.crew}`, 0, -32);
     }
     c.restore();
   }

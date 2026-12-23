@@ -102,6 +102,16 @@ const UNITS = {
     cost: { food: 90, gold: 30, iron: 15 }, time: 30, tags: ['horse'], horse: true, haul: 70,
     desc: 'Slowest, in heavy barding. A mounted villager hauls 70.',
   },
+  // Siege engines are built at the Siege Workshop. A catapult only moves and shoots while two
+  // soldiers crew it (see SIEGE_CREW): right-click it with them. Its stones land where the
+  // target stood when they were thrown and hurt everything close by. It cannot hit units
+  // standing right next to it (minRange, in tiles), and takes no population (its crew does).
+  catapult: {
+    name: 'Catapult', icon: '☄️', hp: 160, atk: 22, armor: 2, range: 10, minRange: 3, cooldown: 5, speed: 30,
+    sight: 6, cost: { wood: 180, gold: 90 }, time: 30, tags: ['siege'], bonus: { building: 80, siege: 20 },
+    siege: true, crew: 2, splash: 1, projectile: true,
+    desc: 'Hurls stones over walls. Needs a crew of two men-at-arms or archers to move and shoot. Wrecks buildings and packed troops, but cannot hit enemies right next to it.',
+  },
   // Unique units, trained at the Castle by their empire only.
   paladin: {
     name: 'Royal Paladin', icon: '🛡️', hp: 100, atk: 13, armor: 3, range: 0.4, cooldown: 1.7, speed: 52,
@@ -114,6 +124,9 @@ const UNITS = {
     projectile: true, unique: true, desc: 'Valmont unique unit. Outranges every other archer.',
   },
 };
+
+// Who can crew a siege engine.
+const SIEGE_CREW = ['manatarms', 'archer', 'longbowman'];
 
 const BUILDINGS = {
   towncenter: {
@@ -143,6 +156,9 @@ const BUILDINGS = {
   paddock: { name: 'Paddock', icon: '🐴', size: 3, hp: 700, armor: 1, cost: { wood: 120 }, time: 25, sight: 4,
     trains: ['lighthorse', 'mediumhorse', 'heavyhorse'], requires: 'mill',
     desc: 'Breeds light, medium and heavy horses. Right-click a horse with a villager or soldier to mount it.' },
+  siegeworkshop: { name: 'Siege Workshop', icon: '🛠️', size: 3, hp: 1200, armor: 2, cost: { wood: 200, iron: 50 }, time: 40,
+    sight: 5, trains: ['catapult'], requires: 'barracks',
+    desc: 'Builds catapults. Each needs two men-at-arms or archers to crew it.' },
   tower: { name: 'Watch Tower', icon: '🗼', size: 2, hp: 900, armor: 3, cost: { wood: 25, stone: 125 }, time: 40,
     sight: 9, attack: { atk: 6, range: 7, cooldown: 2, arrows: 1 }, desc: 'Defensive tower that shoots arrows.' },
   castle: {
@@ -156,7 +172,7 @@ const BUILDINGS = {
 // the page and V is Stop).
 const BUILD_MENU = {
   economy: ['house', 'farm', 'mill', 'lumbercamp', 'miningcamp', 'market', 'paddock', 'towncenter'],
-  military: ['barracks', 'archeryrange', 'stable', 'tower', 'castle'],
+  military: ['barracks', 'archeryrange', 'stable', 'siegeworkshop', 'tower', 'castle'],
 };
 
 const EMPIRES = {

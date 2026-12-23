@@ -14,6 +14,8 @@ function localCommands(game, pid) {
     move: (units, x, y, am) => game.cmdMove(units, x, y, am),
     stop: (units) => game.cmdStop(units),
     dismount: (units) => game.cmdDismount(units),
+    shelter: (units, b) => game.cmdShelter(units, b),
+    leave: (b) => game.cmdLeave(b),
     haul: (units, target) => game.cmdHaul(units, target),
     place: (type, tx, ty, units) => game.cmdPlace(pid, type, tx, ty, units),
     train: (b, type) => game.cmdTrain(b, type),

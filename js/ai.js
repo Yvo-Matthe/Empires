@@ -47,7 +47,8 @@ class AIController {
     const mine = g.entities.filter((e) => e.owner === pid && !e.dead);
     const units = mine.filter((e) => e.entity === 'unit');
     const peasants = units.filter((u) => u.def.worker);
-    let army = units.filter((u) => !u.def.worker && !u.def.horse && u.type !== 'leader');
+    // Soldiers crewing a catapult follow it, so they get no orders of their own.
+    const army = units.filter((u) => !u.def.worker && !u.def.horse && u.type !== 'leader' && !(u.order && u.order.type === 'crew'));
     const leader = units.find((u) => u.type === 'leader');
     const blds = mine.filter((e) => e.entity === 'building');
     if (g.battle) { this.battleThink(army, leader); return; }
@@ -66,8 +67,10 @@ class AIController {
     this.assignIdle();
     this.research();
     this.haulers();
+    this.warhorses();
     this.trade();
     this.trainArmy();
+    this.crewSiege();
     this.useArmy();
   }
 
@@ -94,13 +97,39 @@ class AIController {
     }
   }
 
-  // The AI keeps its leader safe behind its Town Center.
+  // The AI keeps its leader safe behind its Town Center, and shelters inside its Town Center or
+  // Castle when enemies come close or the leader is badly hurt. Once all is quiet again, out they come.
   guardLeader(leader, home) {
-    if (!leader || leader.order) return;
+    if (!leader) return;
+    const g = this.g;
+    const danger = this.leaderInDanger(leader);
+    if (danger) this.lastDanger = g.time;
+    if (leader.inside) {
+      const quiet = g.time - (this.lastDanger ?? -99) > 20;
+      if (quiet && leader.hp >= leader.maxHp * 0.9) g.cmdLeave(g.byId.get(leader.inside));
+      return;
+    }
+    if (danger || leader.hp < leader.maxHp * 0.4) {
+      if (leader.order && leader.order.type === 'shelter') return;
+      const refuge = g.nearestShelter(leader);
+      if (refuge && dist(refuge.x, refuge.y, leader.x, leader.y) < 30 * TILE) { g.cmdShelter([leader], refuge); return; }
+    }
+    if (leader.order) return;
     const enemy = this.enemyStart();
     const a = Math.atan2(enemy.y * TILE - home.y, enemy.x * TILE - home.x) + Math.PI;
     const x = home.x + Math.cos(a) * 4 * TILE, y = home.y + Math.sin(a) * 4 * TILE;
     if (dist(leader.x, leader.y, x, y) > 3 * TILE) this.g.cmdMove([leader], x, y);
+  }
+
+  // Several armed enemies close to the leader (or to wherever the leader shelters).
+  leaderInDanger(leader) {
+    const g = this.g, r = 10 * TILE;
+    let n = 0;
+    g.forEntitiesNear(leader.x, leader.y, r, (e) => {
+      if (e.entity === 'unit' && !e.dead && !e.def.worker && !e.def.horse && g.isEnemy(this.pid, e.owner) &&
+          dist(e.x, e.y, leader.x, leader.y) < r) n++;
+    });
+    return n >= 3;
   }
 
   count(type, completeOnly = false) {
@@ -154,9 +183,10 @@ class AIController {
     if (n >= 12 && this.count('miningcamp') < 2) want.push('miningcamp');
     if (t > 540 && this.count('miningcamp') < 3) want.push('miningcamp');
     if (t > 660 && !this.count('market')) want.push('market');
-    if (t > 600 && !this.count('paddock')) want.push('paddock');
+    if ((t > 600 || this.count('stable')) && !this.count('paddock')) want.push('paddock');
     if (t > 600 && this.count('tower') < 2) want.push('tower');
     if (t > 780 && !this.count('castle')) want.push('castle');
+    if (t > 720 && !this.count('siegeworkshop')) want.push('siegeworkshop');
     if (t > 720 && this.count('barracks') < 2 && p.res.wood > 350) want.push('barracks');
     if (t > 900 && this.count('lumbercamp') < 2) want.push('lumbercamp');
     // Hard opponents build a second and third set of production buildings to field bigger armies.
@@ -307,7 +337,7 @@ class AIController {
     const g = this.g, { p, blds, peasants } = this.ctx;
     const paddock = blds.find((b) => b.type === 'paddock' && b.complete);
     if (!paddock) return;
-    const horses = g.entities.filter((e) => e.owner === this.pid && !e.dead && e.def.horse);
+    const horses = g.entities.filter((e) => e.owner === this.pid && !e.dead && e.type === 'lighthorse');
     const riding = peasants.filter((u) => u.mount);
     const queued = paddock.queue.length;
     if (horses.length + riding.length + queued < 2 && p.res.food > 150) g.cmdTrain(paddock, 'lighthorse');
@@ -316,6 +346,30 @@ class AIController {
       const rider = peasants.filter((u) => !u.mount && u.order && u.order.type === 'gather' && u.order.target && u.order.target.res === 'wood' && u.carry.amount < 3)
         .sort((a, b) => dist(a.x, a.y, h.x, h.y) - dist(b.x, b.y, h.x, h.y))[0];
       if (rider) g.cmdMount([rider], h);
+    }
+  }
+
+  // Knights and paladins leave their buildings on foot: breed warhorses and put them in the saddle.
+  warhorses() {
+    const g = this.g, { p, army, blds } = this.ctx;
+    const paddock = blds.find((b) => b.type === 'paddock' && b.complete);
+    if (!paddock) return;
+    // Only knights that are not fighting walk off to fetch a horse.
+    const knights = army.filter((u) => (u.type === 'knight' || u.type === 'paladin') && !u.mount &&
+      (!u.order || u.order.type === 'move' || u.order.type === 'attackMove' || u.order.type === 'mount'));
+    const horses = g.entities.filter((e) => e.owner === this.pid && !e.dead && (e.type === 'mediumhorse' || e.type === 'heavyhorse'));
+    const free = horses.filter((h) => !army.some((u) => u.order && u.order.type === 'mount' && u.order.target === h));
+    const queued = paddock.queue.filter((q) => q.type !== 'lighthorse').length;
+    if (knights.length > free.length + queued && paddock.queue.length < 2) {
+      const type = knights.some((u) => u.type === 'paladin') ? 'heavyhorse' : 'mediumhorse';
+      const cost = g.unitDef(this.pid, type).cost;
+      if (RESOURCES.every((r) => p.res[r] >= (cost[r] || 0))) g.cmdTrain(paddock, type);
+    }
+    for (const h of free) {
+      const riders = knights.filter((u) => !(u.order && u.order.type === 'mount'));
+      // Heavy horses go to paladins first.
+      const pick = riders.filter((u) => h.type !== 'heavyhorse' || u.type === 'paladin');
+      if (pick.length || riders.length) g.cmdMount(pick.length ? pick : riders, h);
     }
   }
 
@@ -344,11 +398,15 @@ class AIController {
     if (army.length + queued >= this.diff.armyCap) return;
     for (const b of blds) {
       if (!b.complete || !b.def.trains || b.type === 'towncenter' || b.type === 'paddock' || b.queue.length >= 2) continue;
+      if (b.type === 'siegeworkshop') {
+        // A catapult for every eight soldiers or so, at most three.
+        const cats = army.filter((u) => u.def.siege).length + blds.reduce((s, x) => s + x.queue.filter((q) => UNITS[q.type].siege).length, 0);
+        if (cats >= Math.min(3, Math.floor(army.length / 8))) continue;
+      }
       const options = g.trainable(b);
       let type = options[0];
       if (b.type === 'barracks') type = enemyCav > 3 && this.rng() < 0.6 ? 'spearman' : this.rng() < 0.65 ? 'manatarms' : 'spearman';
-      if (b.type === 'stable' && options.includes('knight')) type = enemyArch > 4 || this.rng() < 0.6 ? 'knight' : 'footknight';
-      if (!options.includes(type)) continue;
+      
       const cost = g.unitDef(this.pid, type).cost;
       let ok = true;
       for (const k in cost) if (p.res[k] - cost[k] < reserve[k]) ok = false;
@@ -356,8 +414,23 @@ class AIController {
     }
   }
 
+  // Every catapult needs two men-at-arms or archers: take the nearest ones not out fighting.
+  crewSiege() {
+    const g = this.g, { army } = this.ctx;
+    for (const cat of army) {
+      if (!cat.def.siege) continue;
+      g.pruneCrew(cat);
+      if (cat.crew.length >= cat.def.crew) continue;
+      const cands = army.filter((u) => g.canCrew(u) && !this.wave.has(u.id) && (!u.order || u.order.type === 'move') &&
+        dist(u.x, u.y, cat.x, cat.y) < 30 * TILE);
+      g.cmdCrew(cands, cat);
+    }
+  }
+
   useArmy() {
-    const g = this.g, { army, home } = this.ctx;
+    const g = this.g, { home } = this.ctx;
+    // A catapult without its crew cannot go anywhere yet.
+    const army = this.ctx.army.filter((u) => (!u.def.siege || u.manned) && !(u.order && u.order.type === 'crew'));
     for (const id of this.wave) if (!g.byId.has(id)) this.wave.delete(id);
 
     // Defend the base.

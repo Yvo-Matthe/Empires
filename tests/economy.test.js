@@ -207,34 +207,35 @@ test('a mounted hauler takes loads from gatherers so they work more', () => {
   assert.ok(hauled > alone * 1.15, `with a hauler ${hauled} wood, without ${alone}`);
 });
 
-test('knights ride out mounted, can dismount, and snapshots carry the mount', () => {
+test('knights leave the stable on foot, tougher than a man-at-arms, and ride once given a horse', () => {
   const { g, tc } = paddockGame();
   const stable = g.addBuilding(0, 'stable', tc.tx - 6, tc.ty, true);
   g.addBuilding(0, 'house', tc.tx, tc.ty + 6, true);
-  g.cmdTrain(stable, 'knight');
-  run(g, 21);
+  assert.ok(!g.cmdTrain(stable, 'knight').error);
+  run(g, 19);
   const k = g.entities.find((e) => e.type === 'knight');
+  assert.ok(k, 'a knight was trained');
+  assert.strictEqual(k.mount, null, 'no horse yet');
+  assert.ok(k.def.tags.includes('infantry'));
+  const maa = g.unitDef(1, 'manatarms'), kn = g.unitDef(1, 'knight');
+  assert.ok(kn.hp > maa.hp && kn.atk > maa.atk && kn.armor > maa.armor);
+  const h = g.addUnit(0, 'mediumhorse', k.x + 20, k.y);
+  g.cmdMount([k], h);
+  run(g, 3);
   assert.strictEqual(k.mount, 'mediumhorse');
+  assert.ok(k.def.tags.includes('cavalry'));
   const snap = JSON.parse(JSON.stringify(S.makeSnapshot(g)));
   assert.strictEqual(snap.e.find((e) => e.i === k.id).mt, 'mediumhorse');
   g.cmdDismount([k]);
-  assert.ok(g.entities.some((e) => e.type === 'mediumhorse'), 'the knight can fight on foot and leave the horse');
-  assert.ok(g.unitDef(0, 'knight', null).tags.includes('infantry'));
+  assert.ok(g.entities.some((e) => e.type === 'mediumhorse'), 'the knight can get off and leave the horse');
 });
 
-test('the stable also trains a foot knight with no horse, tougher than a man-at-arms', () => {
-  const { g, tc } = paddockGame();
-  const stable = g.addBuilding(0, 'stable', tc.tx - 6, tc.ty, true);
-  g.addBuilding(0, 'house', tc.tx, tc.ty + 6, true);
-  assert.ok(g.trainable(stable).includes('footknight'));
-  assert.ok(!g.cmdTrain(stable, 'footknight').error);
-  run(g, 19);
-  const k = g.entities.find((e) => e.type === 'footknight');
-  assert.ok(k, 'a foot knight was trained');
-  assert.strictEqual(k.mount, null);
-  assert.ok(k.def.tags.includes('infantry'));
-  const maa = g.unitDef(1, 'manatarms'), fk = g.unitDef(1, 'footknight');
-  assert.ok(fk.hp > maa.hp && fk.atk > maa.atk && fk.armor > maa.armor);
+test('only the leader starts in the saddle: paladins also leave on foot', () => {
+  const g = new S.Game({ seed: 3, empires: ['aldermark', 'valmont'] });
+  const p = g.addUnit(0, 'paladin', 100, 100);
+  assert.strictEqual(p.mount, null);
+  const leader = g.entities.find((e) => e.type === 'leader');
+  assert.ok(leader.def.tags.includes('cavalry'));
 });
 
 test('a mounted villager hunts deer from the saddle but gets off the horse to gather anything else', () => {

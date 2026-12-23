@@ -981,7 +981,7 @@ class Renderer {
       c.fillStyle = u.type === 'paladin' ? '#e6c25a' : '#8e969e';
       c.beginPath(); c.arc(0, -15, 4.2, Math.PI, 0); c.fill();
       c.fillRect(-4.2, -15, 8.4, 2);
-      if (u.type === 'knight' || u.type === 'footknight' || u.type === 'paladin') {
+      if (u.type === 'knight' || u.type === 'paladin') {
         c.fillStyle = u.type === 'paladin' ? '#fff' : col;
         c.fillRect(-0.8, -22, 1.6, 4);
       }
@@ -991,7 +991,7 @@ class Renderer {
     c.save();
     c.translate(4, -8);
     c.lineCap = 'round';
-    switch (u.type) {
+    switch (u.type === 'knight' && u.mount ? 'knight-lance' : u.type) {
       case 'peasant': {
         c.rotate(-0.6 + swing * 1.2);
         const carry = u.carry.res, building = u.order && u.order.type === 'build';
@@ -1022,13 +1022,13 @@ class Renderer {
         c.fillStyle = shade(col, -0.2); c.beginPath(); c.arc(-5, -6, 4, 0, Math.PI * 2); c.fill();
         break;
       case 'manatarms':
-      case 'footknight':
+      case 'knight':
       case 'paladin':
       case 'leader':
         c.rotate(-0.8 + swing * 1.8);
         c.strokeStyle = '#ddd'; c.lineWidth = 2;
         c.beginPath(); c.moveTo(0, 0); c.lineTo(0, -13); c.stroke();
-        c.strokeStyle = u.type === 'manatarms' ? '#6b4a2b' : u.type === 'footknight' ? '#9aa1a8' : '#e6c25a';
+        c.strokeStyle = u.type === 'manatarms' ? '#6b4a2b' : u.type === 'knight' ? '#9aa1a8' : '#e6c25a';
         c.beginPath(); c.moveTo(-3, -1); c.lineTo(3, -1); c.stroke();
         c.restore();
         c.fillStyle = col;
@@ -1048,7 +1048,7 @@ class Renderer {
         c.fillStyle = '#5b3a1e'; c.fillRect(-6, -12, 3, 9);
         break;
       }
-      case 'knight':
+      case 'knight-lance':
         c.rotate(0.15 - swing * 0.4);
         c.strokeStyle = '#7a5530'; c.lineWidth = 2;
         c.beginPath(); c.moveTo(-6, 2); c.lineTo(18, -4); c.stroke();

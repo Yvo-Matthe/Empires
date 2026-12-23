@@ -54,6 +54,7 @@ class AIController {
     this.assignIdle();
     this.research();
     this.haulers();
+    this.warhorses();
     this.trade();
     this.trainArmy();
     this.useArmy();
@@ -142,7 +143,7 @@ class AIController {
     if (n >= 12 && this.count('miningcamp') < 2) want.push('miningcamp');
     if (t > 540 && this.count('miningcamp') < 3) want.push('miningcamp');
     if (t > 660 && !this.count('market')) want.push('market');
-    if (t > 600 && !this.count('paddock')) want.push('paddock');
+    if ((t > 600 || this.count('stable')) && !this.count('paddock')) want.push('paddock');
     if (t > 600 && this.count('tower') < 2) want.push('tower');
     if (t > 780 && !this.count('castle')) want.push('castle');
     if (t > 720 && this.count('barracks') < 2 && p.res.wood > 350) want.push('barracks');
@@ -288,7 +289,7 @@ class AIController {
     const g = this.g, { p, blds, peasants } = this.ctx;
     const paddock = blds.find((b) => b.type === 'paddock' && b.complete);
     if (!paddock) return;
-    const horses = g.entities.filter((e) => e.owner === this.pid && !e.dead && e.def.horse);
+    const horses = g.entities.filter((e) => e.owner === this.pid && !e.dead && e.type === 'lighthorse');
     const riding = peasants.filter((u) => u.mount);
     const queued = paddock.queue.length;
     if (horses.length + riding.length + queued < 2 && p.res.food > 150) g.cmdTrain(paddock, 'lighthorse');
@@ -297,6 +298,30 @@ class AIController {
       const rider = peasants.filter((u) => !u.mount && u.order && u.order.type === 'gather' && u.order.target && u.order.target.res === 'wood' && u.carry.amount < 3)
         .sort((a, b) => dist(a.x, a.y, h.x, h.y) - dist(b.x, b.y, h.x, h.y))[0];
       if (rider) g.cmdMount([rider], h);
+    }
+  }
+
+  // Knights and paladins leave their buildings on foot: breed warhorses and put them in the saddle.
+  warhorses() {
+    const g = this.g, { p, army, blds } = this.ctx;
+    const paddock = blds.find((b) => b.type === 'paddock' && b.complete);
+    if (!paddock) return;
+    // Only knights that are not fighting walk off to fetch a horse.
+    const knights = army.filter((u) => (u.type === 'knight' || u.type === 'paladin') && !u.mount &&
+      (!u.order || u.order.type === 'move' || u.order.type === 'attackMove' || u.order.type === 'mount'));
+    const horses = g.entities.filter((e) => e.owner === this.pid && !e.dead && (e.type === 'mediumhorse' || e.type === 'heavyhorse'));
+    const free = horses.filter((h) => !army.some((u) => u.order && u.order.type === 'mount' && u.order.target === h));
+    const queued = paddock.queue.filter((q) => q.type !== 'lighthorse').length;
+    if (knights.length > free.length + queued && paddock.queue.length < 2) {
+      const type = knights.some((u) => u.type === 'paladin') ? 'heavyhorse' : 'mediumhorse';
+      const cost = g.unitDef(this.pid, type).cost;
+      if (RESOURCES.every((r) => p.res[r] >= (cost[r] || 0))) g.cmdTrain(paddock, type);
+    }
+    for (const h of free) {
+      const riders = knights.filter((u) => !(u.order && u.order.type === 'mount'));
+      // Heavy horses go to paladins first.
+      const pick = riders.filter((u) => h.type !== 'heavyhorse' || u.type === 'paladin');
+      if (pick.length || riders.length) g.cmdMount(pick.length ? pick : riders, h);
     }
   }
 
@@ -326,7 +351,7 @@ class AIController {
       const options = g.trainable(b);
       let type = options[0];
       if (b.type === 'barracks') type = enemyCav > 3 && this.rng() < 0.6 ? 'spearman' : this.rng() < 0.65 ? 'manatarms' : 'spearman';
-      if (b.type === 'stable') type = enemyArch > 4 || this.rng() < 0.6 ? 'knight' : 'footknight';
+      
       const cost = g.unitDef(this.pid, type).cost;
       let ok = true;
       for (const k in cost) if (p.res[k] - cost[k] < reserve[k]) ok = false;

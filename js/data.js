@@ -61,7 +61,7 @@ const UNITS = {
   leader: {
     name: 'Leader', icon: '👑', hp: 320, atk: 14, armor: 3, range: 0.4, cooldown: 1.6, speed: 72,
     sight: 9, cost: {}, time: 0, tags: ['cavalry', 'leader'], bonus: { infantry: 3 }, regen: 1.5,
-    desc: 'You, in the field. Strong, and slowly heals out of combat, but if your leader falls, your reign ends.',
+    desc: 'You, in the field, on an elite heavy horse. Strong, and slowly heals out of combat, but if your leader falls, your reign ends.',
   },
   spearman: {
     name: 'Spearman', icon: '🔱', hp: 55, atk: 4, armor: 0, range: 0.5, cooldown: 1.8, speed: 54,
@@ -78,17 +78,12 @@ const UNITS = {
     sight: 7, cost: { wood: 25, gold: 45 }, time: 14, tags: ['ranged'], bonus: { infantry: 2 },
     projectile: true, desc: 'Ranged unit. Strong against infantry, weak against cavalry.',
   },
-  // Knights and Paladins leave the stable already mounted (stats below are on foot).
+  // Knights leave the Stable on foot. Mounted cavalry is a knight who gets a horse from the Paddock
+  // (right-click the horse). Only the leader starts in the saddle.
   knight: {
-    name: 'Knight', icon: '🐎', hp: 70, atk: 10, armor: 2, range: 0.4, cooldown: 1.8, speed: 54,
-    sight: 7, cost: { food: 60, gold: 60, iron: 30 }, time: 20, tags: ['infantry'], bonus: { ranged: 4 }, mounted: 'mediumhorse',
-    desc: 'Comes riding a medium horse. Runs down archers, fears spearmen. Can dismount and fight on foot.',
-  },
-  // A knight who fights on foot: trained at the Stable, no horse, heavier armour than a Man-at-Arms.
-  footknight: {
-    name: 'Foot Knight', icon: '🗡️', hp: 100, atk: 11, armor: 3, range: 0.4, cooldown: 1.8, speed: 50,
-    sight: 6, cost: { food: 60, gold: 50, iron: 35 }, time: 18, tags: ['infantry'], bonus: { infantry: 2, civilian: 3 },
-    desc: 'A knight in full plate who fights on foot. Tougher than a Man-at-Arms. Can mount a horse from the Paddock.',
+    name: 'Knight', icon: '🗡️', hp: 95, atk: 11, armor: 3, range: 0.4, cooldown: 1.8, speed: 50,
+    sight: 7, cost: { food: 60, gold: 50, iron: 35 }, time: 18, tags: ['infantry'], bonus: { ranged: 4, infantry: 2 },
+    desc: 'A knight in full plate who leaves the Stable on foot, tougher than a Man-at-Arms. Give him a horse from the Paddock and he becomes cavalry that runs down archers.',
   },
   // Horses are units of their own, bred at the Paddock. Any villager or soldier can mount one
   // (right-click the horse) and dismount again. A rider adds the horse's hp and armour and
@@ -112,7 +107,7 @@ const UNITS = {
   paladin: {
     name: 'Royal Paladin', icon: '🛡️', hp: 100, atk: 13, armor: 3, range: 0.4, cooldown: 1.7, speed: 52,
     sight: 7, cost: { food: 80, gold: 80, iron: 30 }, time: 24, tags: ['infantry'], bonus: { ranged: 5, infantry: 2 },
-    mounted: 'heavyhorse', unique: true, desc: 'Aldermark unique unit. Elite holy knight in gilded plate on a heavy horse.',
+    unique: true, desc: 'Aldermark unique unit. Elite holy knight in gilded plate. Leaves the Castle on foot: give him a heavy horse from the Paddock.',
   },
   longbowman: {
     name: 'Longbowman', icon: '🎯', hp: 40, atk: 6, armor: 1, range: 7, cooldown: 2, speed: 54,
@@ -145,8 +140,8 @@ const BUILDINGS = {
   archeryrange: { name: 'Archery Range', icon: '🏹', size: 3, hp: 1200, armor: 2, cost: { wood: 175, gold: 25 },
     time: 35, sight: 5, trains: ['archer'], requires: 'barracks', desc: 'Trains archers.' },
   stable: { name: 'Stable', icon: '🐎', size: 3, hp: 1200, armor: 2, cost: { wood: 175, stone: 50 }, time: 35,
-    sight: 5, trains: ['knight', 'footknight'], requires: 'barracks',
-    desc: 'Trains knights, who come riding a medium horse, and foot knights, who fight on foot.' },
+    sight: 5, trains: ['knight'], requires: 'barracks',
+    desc: 'Trains knights. They come out on foot: mount them on horses from the Paddock to make cavalry.' },
   paddock: { name: 'Paddock', icon: '🐴', size: 3, hp: 700, armor: 1, cost: { wood: 120 }, time: 25, sight: 4,
     trains: ['lighthorse', 'mediumhorse', 'heavyhorse'], requires: 'mill',
     desc: 'Breeds light, medium and heavy horses. Right-click a horse with a villager or soldier to mount it.' },
@@ -176,7 +171,7 @@ const EMPIRES = {
     description: 'A proud highland kingdom of knightly orders and golden wheat fields.',
     leader: 'King Edric',
     bonuses: [
-      'Chivalric Orders: Knights, Foot Knights and Royal Paladins have +20% HP',
+      'Chivalric Orders: Knights and Royal Paladins have +20% HP',
       'Royal Granaries: farmers gather 15% faster',
       'Crown Masons: Castles are built 25% faster',
     ],
@@ -185,7 +180,7 @@ const EMPIRES = {
       'Heavy Plate: Spearmen and Men-at-Arms move 10% slower',
     ],
     mods: {
-      unitHp: { knight: 1.2, footknight: 1.2, paladin: 1.2 },
+      unitHp: { knight: 1.2, paladin: 1.2 },
       gather: { farm: 1.15 },
       buildTime: { castle: 0.75 },
       unitCost: { archer: 1.25 },
@@ -206,14 +201,14 @@ const EMPIRES = {
       'Yeomanry: archers have +1 range',
     ],
     weaknesses: [
-      'Few Horses: Knights cost 25% more',
+      'Few Horses: horses cost 25% more',
       'Stony Soil: farmers gather 10% slower',
     ],
     mods: {
       gather: { tree: 1.15, farm: 0.9 },
       buildCost: { tower: { stone: 0.8 }, castle: { stone: 0.8 } },
       unitRange: { archer: 1 },
-      unitCost: { knight: 1.25 },
+      unitCost: { lighthorse: 1.25, mediumhorse: 1.25, heavyhorse: 1.25 },
     },
   },
 };

@@ -349,7 +349,7 @@ class Renderer {
     this.drawTerrain(c, far);
 
     const inView = (e, pad) => e.x > cam.x - pad && e.x < cam.x + this.viewW + pad && e.y > cam.y - pad && e.y < cam.y + this.viewH + pad;
-    const shown = (e) => g.isAlly(e.owner, ui.player) || (e.entity === 'building' ? g.explored[Math.floor(e.y / TILE) * this.W + Math.floor(e.x / TILE)] : g.isVisible(e));
+    const shown = (e) => !e.inside && (g.isAlly(e.owner, ui.player) || (e.entity === 'building' ? g.explored[Math.floor(e.y / TILE) * this.W + Math.floor(e.x / TILE)] : g.isVisible(e)));
     const sel = ui.selection;
 
     // Provinces, seen from above.
@@ -652,6 +652,24 @@ class Renderer {
       return;
     }
     this.drawBuildingArt(c, b, x, y, w, h, col, trim);
+    if (b.guest) this.drawRoyalStandard(c, b.x, y - 26);
+  }
+
+  // A gold standard with a crown over a building the leader shelters in.
+  drawRoyalStandard(c, x, y) {
+    c.strokeStyle = '#3b2a1a';
+    c.lineWidth = 2;
+    c.beginPath(); c.moveTo(x, y + 18); c.lineTo(x, y - 16); c.stroke();
+    const wave = Math.sin(performance.now() / 220) * 2;
+    c.fillStyle = '#ffd34d';
+    c.beginPath(); c.moveTo(x, y - 16); c.lineTo(x + 20, y - 12 + wave); c.lineTo(x + 18, y - 2 + wave); c.lineTo(x, y - 4); c.closePath(); c.fill();
+    c.strokeStyle = '#8a6a10'; c.lineWidth = 1; c.stroke();
+    // Crown
+    c.fillStyle = '#b8860b';
+    const cx = x + 9, cy = y - 7 + wave * 0.5;
+    c.beginPath();
+    c.moveTo(cx - 5, cy + 3); c.lineTo(cx - 5, cy - 2); c.lineTo(cx - 2.5, cy + 0.5); c.lineTo(cx, cy - 3);
+    c.lineTo(cx + 2.5, cy + 0.5); c.lineTo(cx + 5, cy - 2); c.lineTo(cx + 5, cy + 3); c.closePath(); c.fill();
   }
 
   drawBuildingArt(c, b, x, y, w, h, col, trim) {
@@ -1170,6 +1188,7 @@ class Renderer {
     const m = this.miniCanvas.getContext('2d');
     m.putImageData(this.miniBase, 0, 0);
     for (const e of g.entities) {
+      if (e.inside) continue; // a sheltering leader shows as the building
       if (e.owner !== player && !(e.entity === 'building' ? g.explored[Math.floor(e.y / TILE) * this.W + Math.floor(e.x / TILE)] : g.isVisible(e))) continue;
       m.fillStyle = g.players[e.owner].color;
       const big = this.W > 160 ? 2 : 0; // keep things visible on a big map

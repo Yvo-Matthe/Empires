@@ -16,7 +16,7 @@ function loadSim() {
   // Script-level const/class declarations are not properties of the context, so collect them.
   return vm.runInContext(`({ Game, Pathfinder, generateMap, generateRealm, REALM_SIZES, REALM_TAX, realmSize, mapConnected, makeSnapshot, EMPIRES, UNITS, BUILDINGS,
     DIFFICULTY, TECHS, MARKET, RESOURCES, NODE_RES, TILE, MAP_W, MAP_H, TICK, START_POS, MAX_PLAYERS, PLAYABLE_EMPIRES, World, PROVINCES, armySize, yearLength,
-    YEAR_LENGTHS, VOTES_TO_WIN, TOTAL_VOTES })`, ctx);
+    YEAR_LENGTHS, VOTES_TO_WIN, TOTAL_VOTES, SHELTER_ARROWS, SHELTER_HEAL })`, ctx);
 }
 
 module.exports = { loadSim };

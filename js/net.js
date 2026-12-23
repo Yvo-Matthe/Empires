@@ -20,7 +20,7 @@ function makeSnapshot(game) {
       const o = en.order, t = o && o.target;
       return {
         i: en.id, k: 0, t: en.type, o: en.owner, x: Math.round(en.x), y: Math.round(en.y), h: Math.ceil(en.hp),
-        f: en.facing, g: en.female ? 1 : 0, mt: en.mount || 0, m: en.moving ? 1 : 0, a: en.attackAnim > 0 ? 1 : 0, w: en.working ? 1 : 0, lh,
+        f: en.facing, g: en.female ? 1 : 0, mt: en.mount || 0, m: en.moving ? 1 : 0, a: en.attackAnim > 0 ? 1 : 0, w: en.working ? 1 : 0, lh, in: en.inside || 0,
         c: en.carry.amount > 0 ? [en.carry.res, Math.floor(en.carry.amount)] : 0,
         r: o ? [o.type, t && t.entity === 'node' ? t.res : t && t.def && t.def.farm ? 'food' : 0] : 0,
         cw: en.def.siege ? [en.crew.length, en.manned ? 1 : 0] : 0,
@@ -31,7 +31,7 @@ function makeSnapshot(game) {
       c: en.complete ? 1 : 0, p: r2(en.progress), q: en.queue.map((q) => [q.type, r2(q.progress)]),
       ry: en.rally ? [Math.round(en.rally.x), Math.round(en.rally.y)] : 0, b: en.blocked ? 1 : 0, wk: en.worker ? 1 : 0,
       rs: en.research ? [en.research.tech, r2(en.research.progress)] : 0,
-      sg: en.siege ? r2(en.siege) : 0,
+      sg: en.siege ? r2(en.siege) : 0, gs: en.guest || 0,
     };
   });
   const e = [], alive = new Set();
@@ -89,6 +89,7 @@ function applySnapshot(game, s) {
       en.moving = !!d.m;
       if (d.a && !(en.attackAnim > 0)) en.attackAnim = en.def.siege ? 0.6 : 0.25;
       en.working = !!d.w;
+      en.inside = d.in || 0;
       en.carry = d.c ? { res: d.c[0], amount: d.c[1] } : { res: null, amount: 0 };
       en.order = d.r ? { type: d.r[0], target: d.r[1] ? { res: d.r[1] } : null } : null;
       if (d.cw) { en.crew = Array(d.cw[0]).fill(0); en.manned = !!d.cw[1]; }
@@ -101,6 +102,7 @@ function applySnapshot(game, s) {
       en.worker = d.wk ? 1 : null;
       en.research = d.rs ? { tech: d.rs[0], progress: d.rs[1] } : null;
       en.siege = d.sg || 0;
+      en.guest = d.gs || 0;
     }
   }
   if (s.full === false) for (const id of s.gone || []) { const en = game.byId.get(id); if (en) game.kill(en, null); }
@@ -177,6 +179,8 @@ function netCommands(net, game, pid) {
     move(units, x, y, attackMove) { send('move', { u: ids(units), x, y, am: !!attackMove }); },
     stop(units) { send('stop', { u: ids(units) }); },
     dismount(units) { send('dismount', { u: ids(units) }); },
+    shelter(units, b) { send('shelter', { u: ids(units), b: b.id }); },
+    leave(b) { send('leave', { b: b.id }); },
     haul(units, target) { send('haul', { u: ids(units), tg: target.id }); },
     place(type, tx, ty, units) {
       const p = game.players[pid];

@@ -32,6 +32,14 @@ opens the app without packaging it.
 
 **Single player** needs nothing installed: open `index.html` in Chrome, Edge or Firefox.
 
+**Computer opponents** come in three levels, picked when you start a game or world:
+
+- **Easy** hardly ever attacks: a small raid now and then, and only on an enemy it has found (seen, or been
+  attacked by). It does not take Free Lords towns; in the World Campaign it leaves your country alone until you attack it.
+- **Medium** sends a scout out, attacks enemies (players or other AIs) once it finds them, and takes the odd free town.
+- **Hard** knows where everyone is, builds more barracks and a much bigger army, attacks early and often, and
+  takes towns aggressively. In the World Campaign it attacks with only a small edge and spends more on troops.
+
 **Multiplayer** (and single player) through the game server:
 
 ```sh

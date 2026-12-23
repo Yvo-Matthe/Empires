@@ -28,9 +28,9 @@
         <label>Realm size <select id="realm-size"></select></label>
         <label>One game year lasts <select id="realm-year" class="year-select"></select></label>
         <label>Opponent
-          <select id="realm-difficulty">
+          <select id="realm-difficulty" title="Easy: hardly ever attacks. Medium: scouts and attacks once it finds you. Hard: big armies, early and frequent attacks, takes towns.">
             <option value="easy">Easy</option>
-            <option value="normal" selected>Normal</option>
+            <option value="normal" selected>Medium</option>
             <option value="hard">Hard</option>
           </select>
         </label>
@@ -42,14 +42,21 @@
           World Council votes: win a majority and you are elected World Leader. Your leader commands your main army:
           if your leader falls, your reign ends. For co-op or versus worlds with friends, open the Multiplayer tab.</p>
         <label>One game year lasts <select id="cmp-year" class="year-select"></select></label>
+        <label>Opponent
+          <select id="cmp-difficulty" title="Easy: only takes free provinces and leaves you alone unless you attack first. Medium: attacks when it has the edge. Hard: attacks at the slightest edge and recruits more.">
+            <option value="easy">Easy</option>
+            <option value="normal" selected>Medium</option>
+            <option value="hard">Hard</option>
+          </select>
+        </label>
         <button id="cmp-new" class="primary">New Campaign</button>
         <button id="cmp-continue">Continue Campaign</button>
       </div>
       <div id="sp-panel" class="panel hidden">
         <label>Opponent difficulty
-          <select id="difficulty">
+          <select id="difficulty" title="Easy: hardly ever attacks. Medium: scouts and attacks once it finds you. Hard: big armies, early and frequent attacks, takes towns.">
             <option value="easy">Easy</option>
-            <option value="normal" selected>Normal</option>
+            <option value="normal" selected>Medium</option>
             <option value="hard">Hard</option>
           </select>
         </label>
@@ -68,6 +75,11 @@
           <button id="mp-create" class="primary">Create Battle Room</button>
           <button id="mp-create-world" class="primary">Create World</button>
           <label class="inline">year <select id="mp-year" class="year-select"></select></label>
+          <label class="inline">AI <select id="mp-world-difficulty" title="How the computer plays a country nobody rules in a world.">
+            <option value="easy">Easy</option>
+            <option value="normal" selected>Medium</option>
+            <option value="hard">Hard</option>
+          </select></label>
           <span class="or">or</span>
           <input id="mp-code" maxlength="4" placeholder="CODE" class="code-input">
           <button id="mp-join">Join</button>
@@ -82,9 +94,9 @@
           <div id="mp-host-tools">
             <button id="mp-add-ai">Add AI Player</button>
             <label>AI difficulty
-              <select id="mp-difficulty">
+              <select id="mp-difficulty" title="Easy: hardly ever attacks. Medium: scouts and attacks once it finds you. Hard: big armies, early and frequent attacks, takes towns.">
                 <option value="easy">Easy</option>
-                <option value="normal" selected>Normal</option>
+                <option value="normal" selected>Medium</option>
                 <option value="hard">Hard</option>
               </select>
             </label>

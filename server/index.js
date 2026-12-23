@@ -282,7 +282,7 @@ function roomMessage(ws, room, m) {
       break;
     }
     case 'difficulty':
-      if (isHost && !room.match && S.DIFFICULTY[m.difficulty]) {
+      if (isHost && !room.match && Object.hasOwn(S.DIFFICULTY, m.difficulty)) {
         room.difficulty = m.difficulty;
         for (const p of room.players) if (p.ai) p.name = aiName(room);
         roomState(room);
@@ -504,7 +504,7 @@ wss.on('connection', (ws, req) => {
       case 'createWorld': {
         leaveAll(ws);
         const empire = cleanEmpire(m.empire);
-        const w = new S.World({ empire, seed: Math.floor(Math.random() * 1e6), yearLen: S.yearLength(m.year), humans: [] });
+        const w = new S.World({ empire, seed: Math.floor(Math.random() * 1e6), yearLen: S.yearLength(m.year), humans: [], difficulty: String(m.difficulty || 'normal') });
         joinWorld(ws, makeWorldRoom(newCode(), w, hashPassword(cleanPassword(m.password))), cleanName(m.name), empire);
         return;
       }

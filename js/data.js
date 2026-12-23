@@ -245,8 +245,31 @@ EMPIRES.rebels = {
 };
 const PLAYABLE_EMPIRES = Object.keys(EMPIRES).filter((k) => !EMPIRES[k].hidden);
 
+// How the computer plays. Easy hardly ever attacks: a small raid now and then, and only on enemies it has
+// found (seen, or been hit by). Medium scouts, attacks enemies once it finds them and takes the odd free
+// town. Hard knows where everyone is, builds a bigger army, attacks early and often, and takes towns.
+//   gather: gathering speed, workers: villager target, armyCap: most soldiers it keeps,
+//   firstAttack / attackEvery: seconds, waveStart / waveGrow / waveMax: soldiers per attack wave,
+//   scout: sends a soldier to explore, omniscient: always knows where enemies are,
+//   towns: attacks Free Lords towns (Realm), reserve: resources kept back from army training.
 const DIFFICULTY = {
-  easy: { name: 'Easy', gather: 0.8, firstAttack: 600, waveStart: 5, workers: 18 },
-  normal: { name: 'Normal', gather: 1.0, firstAttack: 420, waveStart: 7, workers: 24 },
-  hard: { name: 'Hard', gather: 1.25, firstAttack: 300, waveStart: 9, workers: 30 },
+  easy: {
+    name: 'Easy', gather: 0.8, workers: 16, armyCap: 10, firstAttack: 1200, attackEvery: 540,
+    waveStart: 3, waveGrow: 1, waveMax: 5, scout: false, omniscient: false, towns: false, reserve: 2,
+  },
+  normal: {
+    name: 'Medium', gather: 1.0, workers: 24, armyCap: 40, firstAttack: 480, attackEvery: 180,
+    waveStart: 7, waveGrow: 3, waveMax: 20, scout: true, omniscient: false, towns: true, reserve: 1,
+  },
+  hard: {
+    name: 'Hard', gather: 1.25, workers: 34, armyCap: 90, firstAttack: 270, attackEvery: 80,
+    waveStart: 10, waveGrow: 4, waveMax: 40, scout: true, omniscient: true, towns: true, reserve: 0.5,
+  },
+};
+// The computer rulers of the World Campaign: how big an edge an army wants before it attacks
+// (power ratio), whether it goes after the other country at all, and how much gold it spends on troops.
+const CAMPAIGN_DIFFICULTY = {
+  easy: { name: 'Easy', edge: 2.5, attackCountry: false, reserve: 400 },
+  normal: { name: 'Medium', edge: 1.3, attackCountry: true, reserve: 120 },
+  hard: { name: 'Hard', edge: 1.1, attackCountry: true, reserve: 40 },
 };

@@ -25,7 +25,7 @@ class Game {
     this.events = [];
     this.depleted = [];
     this.over = null; // { winner }
-    this.difficulty = DIFFICULTY[difficulty];
+    this.difficulty = Object.hasOwn(DIFFICULTY, difficulty) ? DIFFICULTY[difficulty] : DIFFICULTY.normal;
     this.occupied = new Int32Array(this.map.w * this.map.h); // building id per tile (incl. walkable farms)
     this.visible = new Uint8Array(this.map.w * this.map.h);
     this.explored = new Uint8Array(this.map.w * this.map.h);

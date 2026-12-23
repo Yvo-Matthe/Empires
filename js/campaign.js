@@ -90,7 +90,7 @@ class World {
    * Loading: { state, humans }. `humans` lists the countries people control right now; the
    * computer rules the others (and answers their battles). It is not saved: the host sets it.
    */
-  constructor({ empire = 'aldermark', empires, seed = 1, yearLen = YEAR_LENGTHS[0].seconds, humans = [0], state } = {}) {
+  constructor({ empire = 'aldermark', empires, seed = 1, yearLen = YEAR_LENGTHS[0].seconds, humans = [0], difficulty = 'normal', state } = {}) {
     this.adj = World.adjacency();
     this.humans = new Set(humans);
     this.events = [];
@@ -101,7 +101,7 @@ class World {
       gold: [400, 400],
       provinces: PROVINCES.map((p, id) => ({ id, owner: p.owner, recruited: 0, favor: [0, 0], envoy: [-1, -1], governor: null })),
       armies: [], battles: [], council: [], nextArmy: 1, nextBattle: 1, nextName: seed % CHARACTER_NAMES.length,
-      log: [], over: null, aiT: 0,
+      log: [], over: null, aiT: 0, difficulty: Object.hasOwn(CAMPAIGN_DIFFICULTY, difficulty) ? difficulty : 'normal',
     };
     // Each country starts with its king and a guard in the capital, and a field army under a general.
     // The free lords garrison their provinces.
@@ -504,6 +504,7 @@ class World {
     const p = this.s.provinces[prov];
     if (p.owner === owner) return;
     const prev = p.owner;
+    this.provoke(prev, owner);
     p.owner = owner;
     if (p.governor) this.log(`${p.governor}, governor of ${PROVINCES[prov].name}, flees.`);
     p.governor = null;
@@ -572,6 +573,7 @@ class World {
     const b = { id: this.s.nextBattle++, prov, attacker: att.id, defender: def.id, state: 'pending', deadline: this.s.time + DECISION_SECONDS, choices: {} };
     if (road) { b.field = road.field; b.at = road.at; }
     this.s.battles.push(b);
+    this.provoke(def.owner, att.owner);
     if (![att.owner, def.owner].some((o) => this.humans.has(o))) { this.autoResolve(b); return; }
     this.events.push({ type: 'battle', id: b.id });
   }
@@ -709,6 +711,15 @@ class World {
   }
 
   // ---------- computer rulers ----------
+  // `victim` was attacked by `by`: an Easy ruler strikes back from now on.
+  provoke(victim, by) {
+    if (victim === by || victim === REBELS || by === REBELS || victim === undefined) return;
+    (this.s.provoked ||= [false, false])[victim] = true;
+  }
+
+  // How the computer rulers play (older saves have no difficulty: Medium).
+  get aiLevel() { return Object.hasOwn(CAMPAIGN_DIFFICULTY, this.s.difficulty || '') ? CAMPAIGN_DIFFICULTY[this.s.difficulty] : CAMPAIGN_DIFFICULTY.normal; }
+
   aiRecruit(owner) {
     const owned = this.s.provinces.filter((p) => p.owner === owner).map((p) => p.id);
     // Recruit at the frontier first, then the capital.
@@ -717,7 +728,7 @@ class World {
     const spots = [...new Set([...frontier, ...(this.s.provinces[cap].owner === owner ? [cap] : [])])];
     const rng = mulberry32(this.s.seed * 13 + this.monthIndex() * 7 + owner);
     let guard = 200;
-    while (guard-- > 0 && spots.length && this.s.gold[owner] >= 120) { // keep a small reserve
+    while (guard-- > 0 && spots.length && this.s.gold[owner] >= this.aiLevel.reserve) { // keep a reserve
       const prov = spots[Math.floor(rng() * spots.length)];
       const opts = this.recruitable(owner);
       const r = this.recruit(owner, prov, opts[Math.floor(rng() * opts.length)].type);
@@ -753,7 +764,9 @@ class World {
   }
 
   aiThink(owner) {
-    const cap = this.capitalOf(owner);
+    const cap = this.capitalOf(owner), lvl = this.aiLevel;
+    // Easy rulers only go after the other country's lands and armies once it has attacked them.
+    const hostile = (o) => o !== owner && (o === REBELS || lvl.attackCountry || this.s.provoked?.[owner]);
     for (const a of this.s.armies) {
       if (a.owner !== owner || a.to !== null || a.target || this.battleOf(a.id)) continue;
       // The king stays home in the capital unless his army is overwhelming.
@@ -764,24 +777,24 @@ class World {
       if (!this.canMarch(a)) continue;
       // Intercept a weaker enemy army marching on a road next to us.
       if (!a.leader && !a.target) {
-        const prey = this.s.armies.find((o) => o.owner !== owner && o.to !== null && !this.battleOf(o.id) &&
-          [o.prov, o.to].some((n) => n === a.prov || this.adj[a.prov].includes(n)) && this.power(a) > this.power(o) * 1.3);
+        const prey = this.s.armies.find((o) => hostile(o.owner) && o.to !== null && !this.battleOf(o.id) &&
+          [o.prov, o.to].some((n) => n === a.prov || this.adj[a.prov].includes(n)) && this.power(a) > this.power(o) * lvl.edge);
         if (prey) { this.pursue(owner, a.id, prey.id); continue; }
       }
       const targets = this.adj[a.prov]
-        .filter((n) => this.s.provinces[n].owner !== owner)
+        .filter((n) => hostile(this.s.provinces[n].owner))
         // Free provinces that already back us at the Council are left in peace.
         .filter((n) => { const p = this.s.provinces[n]; return !(p.owner === REBELS && p.favor[owner] >= FAVOR_TO_VOTE && p.favor[owner] > p.favor[1 - owner]); })
         .map((n) => {
           const d = this.armiesAt(n).filter((x) => x.owner !== owner).reduce((t, x) => t + this.power(x), 0) * this.defenseBonus(n, this.s.provinces[n].owner);
           return { n, def: d, value: PROVINCES[n].income + (PROVINCES[n].capital ? 200 : 0) };
         })
-        .filter((t) => this.power(a) > t.def * 1.3)
+        .filter((t) => this.power(a) > t.def * lvl.edge)
         .sort((x, y) => y.value / (y.def + 1) - x.value / (x.def + 1));
       if (targets.length) { this.move(owner, a.id, targets[0].n); continue; }
       // Nothing to attack here: march toward the nearest province we do not hold.
       if (!a.leader) {
-        const step = this.stepToward(a.prov, (id) => this.s.provinces[id].owner !== owner);
+        const step = this.stepToward(a.prov, (id) => hostile(this.s.provinces[id].owner));
         if (step !== null && step !== cap && this.s.provinces[step].owner === owner) this.move(owner, a.id, step);
       }
     }

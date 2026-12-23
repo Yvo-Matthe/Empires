@@ -11,6 +11,13 @@ class AIController {
     this.nextAttack = this.diff.firstAttack;
     this.alarm = null;
     this.wave = new Set();
+    // Enemy players this AI has found (seen, or been attacked by), and free towns it has seen.
+    // Hard knows where everyone is from the start.
+    this.found = new Set();
+    this.foundTowns = new Set();
+    this.scoutId = 0;
+    this.scoutGoals = null;
+    this.nextScout = 60;
     this.rng = mulberry32(game.seed * 31 + pid);
   }
 
@@ -24,6 +31,7 @@ class AIController {
   onAttacked(target, attacker) {
     const home = this.home();
     if (!home) return;
+    if (attacker && attacker.owner !== undefined && !this.g.players[attacker.owner].neutral) this.found.add(attacker.owner);
     // Only raise the alarm for fights near our base.
     if (dist(target.x, target.y, home.x, home.y) < 22 * TILE) this.alarm = { time: this.g.time, attacker };
   }
@@ -46,7 +54,11 @@ class AIController {
     if (g.battle) { this.battleThink(army, leader); return; }
     const home = this.home();
     if (!home) return;
-    this.ctx = { p, peasants, army, blds, home };
+    const scout = this.scoutId && g.byId.get(this.scoutId);
+    if (scout && !scout.dead) army = army.filter((u) => u !== scout);
+    this.ctx = { p, peasants, army, blds, home, mine };
+    this.discover();
+    this.scout(scout);
 
     this.guardLeader(leader, home);
     this.trainPeasants();
@@ -177,6 +189,13 @@ class AIController {
     if (t > 720 && !this.count('siegeworkshop')) want.push('siegeworkshop');
     if (t > 720 && this.count('barracks') < 2 && p.res.wood > 350) want.push('barracks');
     if (t > 900 && this.count('lumbercamp') < 2) want.push('lumbercamp');
+    // Hard opponents build a second and third set of production buildings to field bigger armies.
+    if (this.diff.armyCap >= 80) {
+      if (t > 420 && this.count('barracks') < 2) want.push('barracks');
+      if (t > 600 && this.count('archeryrange') < 2) want.push('archeryrange');
+      if (t > 900 && this.count('barracks') < 3 && p.res.wood > 250) want.push('barracks');
+      if (t > 1000 && this.count('stable') < 2) want.push('stable');
+    }
 
     for (const type of want) {
       if (!g.buildingUnlocked(this.pid, type)) continue;
@@ -370,11 +389,13 @@ class AIController {
   trainArmy() {
     const g = this.g, { p, blds, army } = this.ctx;
     // Keep a reserve for houses and new peasants.
-    const reserve = { food: 60, wood: 40, stone: 0, gold: 0, iron: 0 };
+    const k = this.diff.reserve;
+    const reserve = { food: 60 * k, wood: 40 * k, stone: 0, gold: 0, iron: 0 };
     const foes = g.entities.filter((e) => e.entity === 'unit' && g.isEnemy(this.pid, e.owner));
     const enemyCav = foes.filter((e) => e.def.tags.includes('cavalry')).length;
     const enemyArch = foes.filter((e) => e.def.tags.includes('ranged')).length;
-    if (army.length >= 60) return;
+    const queued = blds.reduce((s, b) => s + (b.type === 'towncenter' ? 0 : b.queue.length), 0);
+    if (army.length + queued >= this.diff.armyCap) return;
     for (const b of blds) {
       if (!b.complete || !b.def.trains || b.type === 'towncenter' || b.type === 'paddock' || b.queue.length >= 2) continue;
       if (b.type === 'siegeworkshop') {
@@ -428,8 +449,8 @@ class AIController {
       if (target) {
         g.cmdMove(free, target.x, target.y, true);
         free.forEach((u) => this.wave.add(u.id));
-        this.waveSize = Math.min(30, this.waveSize + 3);
-        this.nextAttack = g.time + 100;
+        this.waveSize = Math.min(this.diff.waveMax, this.waveSize + this.diff.waveGrow);
+        this.nextAttack = g.time + this.diff.attackEvery;
       }
     }
 
@@ -438,6 +459,7 @@ class AIController {
     if (idleWave.length) {
       const target = this.attackTarget(idleWave[0]);
       if (target) g.cmdMove(idleWave, target.x, target.y, true);
+      else for (const u of idleWave) this.wave.delete(u.id); // nothing left in reach: go home
     }
 
     // Everyone else gathers at a rally point in front of the base.
@@ -456,15 +478,85 @@ class AIController {
     return foes.sort((a, b) => dist(a.x, a.y, me.x, me.y) - dist(b.x, b.y, me.x, me.y))[0];
   }
 
+  // Whom this AI may attack: on Hard everyone; on Easy and Medium only enemies it has found.
+  // Free Lords towns (Realm) are taken on Medium and Hard; Medium only goes for towns it has seen.
+  canTarget(e) {
+    const g = this.g;
+    if (e.dead || e.entity !== 'building' || e.owner === undefined || !g.isEnemy(this.pid, e.owner)) return false;
+    if (g.players[e.owner].neutral) return this.diff.towns && e.site !== undefined && (this.diff.omniscient || this.foundTowns.has(e.id));
+    return this.diff.omniscient || this.found.has(e.owner);
+  }
+
   attackTarget(from) {
     const g = this.g;
     const origin = from || this.ctx.home;
     let best = null, bestD = Infinity;
     for (const e of g.entities) {
-      if (!this.g.isEnemy(this.pid, e.owner) || e.dead || e.entity !== 'building') continue;
+      if (!this.canTarget(e)) continue;
       const d = dist(e.x, e.y, origin.x, origin.y) + (e.type === 'tower' || e.type === 'castle' ? 15 * TILE : 0);
       if (d < bestD) { bestD = d; best = e; }
     }
     return best;
   }
+
+  // Note every enemy within sight of our units and buildings.
+  discover() {
+    if (this.diff.omniscient) return;
+    const g = this.g;
+    if (Math.floor(g.time) % 2) return; // every other second is plenty
+    for (const m of this.ctx.mine) {
+      const r = (m.def.sight || 7) * TILE;
+      g.forEntitiesNear(m.x, m.y, r, (e) => {
+        if (e.dead || e.owner === undefined || e.owner === this.pid || !g.isEnemy(this.pid, e.owner)) return;
+        if (dist(e.x, e.y, m.x, m.y) > r + (e.size || 0) * TILE / 2) return;
+        if (!g.players[e.owner].neutral) this.found.add(e.owner);
+        else if (e.site !== undefined) this.foundTowns.add(e.id);
+      });
+    }
+  }
+
+  // Medium and Hard send one soldier out to explore: first toward the other start positions
+  // (nearest first), then the free towns, then random open ground. A scout that gets stuck moves on
+  // to its next goal; a lost scout is replaced after a while.
+  scout(current) {
+    if (!this.diff.scout) return;
+    const g = this.g, { army, home } = this.ctx;
+    if (!current || current.dead) {
+      this.scoutId = 0;
+      const pool = army.filter((u) => !this.wave.has(u.id));
+      if (g.time < this.nextScout || !pool.length) return;
+      const fast = pool.sort((a, b) => b.def.speed - a.def.speed)[0];
+      this.scoutId = fast.id;
+      this.ctx.army = army.filter((u) => u !== fast);
+      this.nextScout = g.time + 150;
+      current = fast;
+      this.scoutGoals = null;
+      this.scoutSeen = null;
+    }
+    // Stuck (blocked path or unreachable spot) for 20 s: give up on this goal.
+    const was = this.scoutSeen;
+    if (current.order && was && dist(was.x, was.y, current.x, current.y) < TILE) {
+      if (g.time - was.t > 20) current.order = null;
+    } else this.scoutSeen = { x: current.x, y: current.y, t: g.time };
+    if (current.order) return;
+    if (!this.scoutGoals || !this.scoutGoals.length) {
+      const byDist = (a, b) => dist(b.x, b.y, home.x, home.y) - dist(a.x, a.y, home.x, home.y);
+      const goals = [];
+      for (let i = 0; i < 6; i++) {
+        const tx = Math.floor((0.08 + this.rng() * 0.84) * g.map.w), ty = Math.floor((0.08 + this.rng() * 0.84) * g.map.h);
+        if (Pathfinder.passable(g.map, tx, ty)) goals.push({ x: (tx + 0.5) * TILE, y: (ty + 0.5) * TILE });
+      }
+      if (!this.scoutGoals) {
+        // The stack pops from the end: start positions first, then towns, then the random spots.
+        const towns = (g.map.sites || []).filter((s) => s.capital < 0).map((s) => ({ x: (s.x + 0.5) * TILE, y: (s.y + 0.5) * TILE + 4 * TILE }));
+        const starts = g.map.starts.filter((s, i) => i !== this.pid).map((s) => ({ x: (s.x + 0.5) * TILE, y: (s.y + 0.5) * TILE }));
+        goals.push(...towns.sort(byDist), ...starts.sort(byDist));
+      }
+      this.scoutGoals = goals;
+    }
+    const goal = this.scoutGoals.pop();
+    if (goal) g.cmdMove([current], goal.x, goal.y);
+  }
+
+
 }

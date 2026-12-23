@@ -82,13 +82,39 @@ class AIController {
     }
   }
 
-  // The AI keeps its leader safe behind its Town Center.
+  // The AI keeps its leader safe behind its Town Center, and shelters inside its Town Center or
+  // Castle when enemies come close or the leader is badly hurt. Once all is quiet again, out they come.
   guardLeader(leader, home) {
-    if (!leader || leader.order) return;
+    if (!leader) return;
+    const g = this.g;
+    const danger = this.leaderInDanger(leader);
+    if (danger) this.lastDanger = g.time;
+    if (leader.inside) {
+      const quiet = g.time - (this.lastDanger ?? -99) > 20;
+      if (quiet && leader.hp >= leader.maxHp * 0.9) g.cmdLeave(g.byId.get(leader.inside));
+      return;
+    }
+    if (danger || leader.hp < leader.maxHp * 0.4) {
+      if (leader.order && leader.order.type === 'shelter') return;
+      const refuge = g.nearestShelter(leader);
+      if (refuge && dist(refuge.x, refuge.y, leader.x, leader.y) < 30 * TILE) { g.cmdShelter([leader], refuge); return; }
+    }
+    if (leader.order) return;
     const enemy = this.enemyStart();
     const a = Math.atan2(enemy.y * TILE - home.y, enemy.x * TILE - home.x) + Math.PI;
     const x = home.x + Math.cos(a) * 4 * TILE, y = home.y + Math.sin(a) * 4 * TILE;
     if (dist(leader.x, leader.y, x, y) > 3 * TILE) this.g.cmdMove([leader], x, y);
+  }
+
+  // Several armed enemies close to the leader (or to wherever the leader shelters).
+  leaderInDanger(leader) {
+    const g = this.g, r = 10 * TILE;
+    let n = 0;
+    g.forEntitiesNear(leader.x, leader.y, r, (e) => {
+      if (e.entity === 'unit' && !e.dead && !e.def.worker && !e.def.horse && g.isEnemy(this.pid, e.owner) &&
+          dist(e.x, e.y, leader.x, leader.y) < r) n++;
+    });
+    return n >= 3;
   }
 
   count(type, completeOnly = false) {

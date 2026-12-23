@@ -115,12 +115,17 @@ const UNITS = {
   },
 };
 
+// A leader sheltering in a Town Center or Castle (BUILDINGS.x.shelter) cannot be reached, heals
+// SHELTER_HEAL times faster, and the building shoots SHELTER_ARROWS more arrows.
+const SHELTER_HEAL = 4;
+const SHELTER_ARROWS = 2;
+
 const BUILDINGS = {
   towncenter: {
     name: 'Town Center', icon: '🏛️', size: 4, hp: 2400, armor: 3, cost: { wood: 275, stone: 100 }, time: 80,
     pop: 10, sight: 8, trains: ['peasant'], dropoff: ['food', 'wood', 'stone', 'gold', 'iron'],
-    attack: { atk: 5, range: 6, cooldown: 2, arrows: 1 },
-    desc: 'Heart of your empire. Trains villagers and accepts every resource.',
+    attack: { atk: 5, range: 6, cooldown: 2, arrows: 1 }, shelter: true,
+    desc: 'Heart of your empire. Trains villagers and accepts every resource. Your leader can take shelter inside.',
   },
   house: { name: 'House', icon: '🏠', size: 2, hp: 500, armor: 1, cost: { wood: 30 }, time: 15, pop: 5, sight: 3,
     desc: 'Supports 5 population.' },
@@ -147,8 +152,8 @@ const BUILDINGS = {
     sight: 9, attack: { atk: 6, range: 7, cooldown: 2, arrows: 1 }, desc: 'Defensive tower that shoots arrows.' },
   castle: {
     name: 'Castle', icon: '🏰', size: 4, hp: 4200, armor: 5, cost: { stone: 600, gold: 100 }, time: 120, pop: 10,
-    sight: 10, trains: ['@unique'], requires: 'stable', attack: { atk: 7, range: 8, cooldown: 1.6, arrows: 3 },
-    desc: 'Mighty fortress. Trains your empire\'s unique unit.',
+    sight: 10, trains: ['@unique'], requires: 'stable', attack: { atk: 7, range: 8, cooldown: 1.6, arrows: 3 }, shelter: true,
+    desc: 'Mighty fortress. Trains your empire\'s unique unit. Your leader can take shelter inside.',
   },
 };
 

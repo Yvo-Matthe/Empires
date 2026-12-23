@@ -237,6 +237,7 @@ class Game {
     b.complete = true;
     b.progress = 1;
     b.siege = 0;
+    this.ejectGuest(b);
     if (to !== this.neutral) this.players[to].stats.built++;
     this.events.push({ type: 'captured', site: b.site, owner: to, prev, x: b.x, y: b.y });
   }
@@ -373,7 +374,7 @@ class Game {
       x: (tx + def.size / 2) * TILE, y: (ty + def.size / 2) * TILE,
       x0: tx * TILE, y0: ty * TILE, x1: (tx + def.size) * TILE, y1: (ty + def.size) * TILE,
       maxHp: def.hp, hp: complete ? def.hp : Math.max(1, def.hp * 0.1), complete, progress: complete ? 1 : 0,
-      queue: [], research: null, rally: null, cooldown: 0, worker: null, lastHit: -99, blocked: false,
+      queue: [], research: null, rally: null, cooldown: 0, worker: null, lastHit: -99, blocked: false, guest: 0,
     };
     for (let y = ty; y < ty + def.size; y++) for (let x = tx; x < tx + def.size; x++) {
       const i = y * this.map.w + x;
@@ -460,6 +461,67 @@ class Game {
   cmdHaul(units, target) {
     if (!target || (target.entity !== 'node' && !(target.entity === 'building' && target.def.farm))) return;
     for (const u of units) if (u.def.worker && u.mount) this.setOrder(u, { type: 'haul', target });
+  }
+
+  // ---------- shelter ----------
+  // A leader can take shelter in their own Town Center or Castle: out of reach and healing fast,
+  // while the building shoots more arrows. If the building falls or is taken, the leader is thrown out.
+  canShelter(u, b) {
+    return !!u && !!b && u.entity === 'unit' && !u.dead && u.type === 'leader' && !u.inside &&
+      b.entity === 'building' && !b.dead && b.owner === u.owner && b.complete && !!b.def.shelter && !b.guest;
+  }
+
+  cmdShelter(units, b) {
+    for (const u of units) if (this.canShelter(u, b)) this.setOrder(u, { type: 'shelter', target: b });
+  }
+
+  // Send the leader sheltering in a building back out.
+  cmdLeave(b) { if (b && b.guest) this.ejectGuest(b, false); }
+
+  // Nearest of the player's buildings a leader could shelter in.
+  nearestShelter(u) {
+    let best = null, bestD = Infinity;
+    for (const b of this.entities) {
+      if (b.entity !== 'building' || b.owner !== u.owner || !b.complete || b.dead || !b.def.shelter || b.guest) continue;
+      const d = dist(b.x, b.y, u.x, u.y);
+      if (d < bestD) { bestD = d; best = b; }
+    }
+    return best;
+  }
+
+  doShelter(u, o, dt) {
+    const b = o.target;
+    if (!this.canShelter(u, b)) { u.order = null; return; }
+    if (this.edgeDist(u, b) <= INTERACT) {
+      u.inside = b.id;
+      b.guest = u.id;
+      u.x = b.x; u.y = b.y;
+      u.path = [];
+      u.order = null;
+      this.releaseFarm(u);
+      this.events.push({ type: 'sheltered', id: u.id, building: b.id, owner: u.owner });
+      return;
+    }
+    u.repathT -= dt;
+    if (this.edgeDist(u, b) < 1.5 * TILE) { this.stepToward(u, b.x, b.y, dt); return; }
+    if (!u.path.length && u.repathT <= 0) {
+      u.repathT = 0.8;
+      this.pathToEntity(u, b);
+      if (!u.path.length && ++u.stuck > 6) { u.order = null; return; }
+    }
+    this.follow(u, dt);
+  }
+
+  // Put the leader sheltering in b back on open ground next to it.
+  ejectGuest(b, forced = true) {
+    const u = b.guest && this.byId.get(b.guest);
+    b.guest = 0;
+    if (!u || u.inside !== b.id) return;
+    u.inside = 0;
+    const t = this.freeTileNear(b, b.x, b.y1 + TILE);
+    if (t) { u.x = (t[0] + 0.5) * TILE; u.y = (t[1] + 0.5) * TILE; } else { u.x = b.x; u.y = b.y1 + u.radius; }
+    this.setOrder(u, null);
+    this.events.push({ type: 'unsheltered', id: u.id, building: b.id, owner: u.owner, forced, x: u.x, y: u.y });
   }
 
   canMount(u) { return u.entity === 'unit' && !u.dead && !u.mount && !u.def.horse && u.type !== 'leader'; }
@@ -615,6 +677,15 @@ class Game {
     if (target && target.entity !== 'node' && this.isEnemy(pid, target.owner)) {
       this.cmdAttack(units, target);
       return 'attack';
+    }
+    // Right-click your own Town Center or Castle with the leader to take shelter there.
+    if (target && target.entity === 'building' && target.owner === pid) {
+      const leaders = units.filter((u) => this.canShelter(u, target));
+      if (leaders.length) {
+        this.cmdShelter(leaders, target);
+        units = units.filter((u) => !leaders.includes(u));
+        if (!units.length) return 'shelter';
+      }
     }
     // Right-click your own riderless horse to mount it.
     if (target && target.entity === 'unit' && target.owner === pid && target.def.horse && units.some((u) => this.canMount(u))) {
@@ -864,7 +935,7 @@ class Game {
     for (const c of this.grid) c.length = 0;
     const cols = this.cellCols, rows = this.grid.length / cols, cs = GRID_CELL * TILE;
     for (const e of this.entities) {
-      if (e.dead) continue;
+      if (e.dead || e.inside) continue; // a sheltered leader is out of reach
       const cx = clamp(Math.floor(e.x / cs), 0, cols - 1), cy = clamp(Math.floor(e.y / cs), 0, rows - 1);
       this.grid[cy * cols + cx].push(e);
     }
@@ -897,6 +968,17 @@ class Game {
     if (u.attackAnim > 0) u.attackAnim -= dt;
     u.moving = false;
     u.working = false;
+    if (u.inside) {
+      const b = this.byId.get(u.inside);
+      if (!b || b.dead || b.owner !== u.owner || b.guest !== u.id) {
+        if (b && b.guest === u.id) this.ejectGuest(b);
+        else { u.inside = 0; this.setOrder(u, null); }
+        return;
+      }
+      u.x = b.x; u.y = b.y;
+      if (u.hp < u.maxHp) u.hp = Math.min(u.maxHp, u.hp + (u.def.regen || 1) * SHELTER_HEAL * dt);
+      return;
+    }
     if (u.def.regen && u.hp < u.maxHp && this.time - u.lastHit > 6) u.hp = Math.min(u.maxHp, u.hp + u.def.regen * dt);
     const o = u.order;
     if (!o) return this.idle(u, dt);
@@ -920,6 +1002,7 @@ class Game {
       case 'build': this.doBuild(u, o, dt); break;
       case 'mount': this.doMount(u, o, dt); break;
       case 'haul': this.doHaul(u, o, dt); break;
+      case 'shelter': this.doShelter(u, o, dt); break;
     }
   }
 
@@ -950,7 +1033,7 @@ class Game {
 
   doAttack(u, o, dt) {
     const t = o.target;
-    if (!t || t.dead || (t.owner !== undefined && !this.isEnemy(u.owner, t.owner))) {
+    if (!t || t.dead || t.inside || (t.owner !== undefined && !this.isEnemy(u.owner, t.owner))) {
       if (o.resume) { this.setOrder(u, o.resume); return; }
       // Look for the next enemy nearby before giving up.
       const next = this.findEnemy(u, u.def.sight * TILE);
@@ -1005,7 +1088,7 @@ class Game {
   updateProjectiles(dt) {
     for (const p of this.projectiles) {
       const t = p.target;
-      if (t.dead) { p.done = true; continue; }
+      if (t.dead || t.inside) { p.done = true; continue; }
       const dx = t.x - p.x, dy = t.y - 6 - p.y, d = Math.hypot(dx, dy), step = 380 * dt;
       p.t += dt;
       if (d <= step + 4) {
@@ -1055,6 +1138,7 @@ class Game {
       e.queue = [];
       if (e.research && !killer) refund(p.res, TECHS[e.research.tech].cost);
       e.research = null;
+      if (e.guest) this.ejectGuest(e);
     }
     if (killer && killer.owner !== undefined && killer.owner !== e.owner) this.players[killer.owner].stats.killed++;
     this.events.push({ type: 'death', id: e.id, owner: e.owner });
@@ -1069,7 +1153,7 @@ class Game {
 
   // Soft collision between units.
   separate() {
-    const units = this.entities.filter((e) => e.entity === 'unit');
+    const units = this.entities.filter((e) => e.entity === 'unit' && !e.inside);
     const cell = 2 * TILE, cols = Math.ceil(this.map.w / 2);
     const grid = new Map();
     for (const u of units) {
@@ -1369,8 +1453,9 @@ class Game {
         if (best) {
           b.cooldown = atk.cooldown;
           const dmg = Math.max(1, atk.atk - (best.def.armor || 0));
-          for (let i = 0; i < atk.arrows; i++) {
-            this.fireArrow({ x: b.x + (i - (atk.arrows - 1) / 2) * 16, y: b.y - b.size * 6, id: b.id }, best, dmg, b.owner);
+          const arrows = atk.arrows + (b.guest ? SHELTER_ARROWS : 0);
+          for (let i = 0; i < arrows; i++) {
+            this.fireArrow({ x: b.x + (i - (arrows - 1) / 2) * 16, y: b.y - b.size * 6, id: b.id }, best, dmg, b.owner);
           }
         }
       }
@@ -1422,6 +1507,7 @@ class Game {
   }
 
   isVisible(e) {
+    if (e.inside) return false;
     const i = Math.floor(e.y / TILE) * this.map.w + Math.floor(e.x / TILE);
     return this.visible[i] === 1;
   }

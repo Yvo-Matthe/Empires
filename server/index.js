@@ -119,6 +119,8 @@ class Match {
       case 'move': if (units.length) g.cmdMove(units, num(m.x), num(m.y), !!m.am); break;
       case 'stop': g.cmdStop(units); break;
       case 'dismount': g.cmdDismount(units); break;
+      case 'shelter': if (own(b) && b.entity === 'building') g.cmdShelter(units, b); break;
+      case 'leave': if (own(b) && b.entity === 'building') g.cmdLeave(b); break;
       case 'haul': if (target && !target.dead && (target.entity === 'node' || target.owner === slot)) g.cmdHaul(units, target); break;
       case 'place': {
         if (!S.BUILDINGS[m.type]) return;

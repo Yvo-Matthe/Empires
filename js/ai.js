@@ -48,7 +48,7 @@ class AIController {
     const units = mine.filter((e) => e.entity === 'unit');
     const peasants = units.filter((u) => u.def.worker);
     // Soldiers crewing a catapult follow it, so they get no orders of their own.
-    const army = units.filter((u) => !u.def.worker && !u.def.horse && u.type !== 'leader' && !(u.order && u.order.type === 'crew'));
+    let army = units.filter((u) => !u.def.worker && !u.def.horse && u.type !== 'leader' && !(u.order && u.order.type === 'crew'));
     const leader = units.find((u) => u.type === 'leader');
     const blds = mine.filter((e) => e.entity === 'building');
     if (g.battle) { this.battleThink(army, leader); return; }
@@ -168,6 +168,7 @@ class AIController {
   planBuildings() {
     const g = this.g, { p, peasants, blds, home } = this.ctx;
     const building = blds.filter((b) => !b.complete).length;
+    this.saveFor = null;
     if (building >= 2) return;
     const n = peasants.length, t = g.time;
     const want = [];
@@ -201,6 +202,9 @@ class AIController {
       if (!g.buildingUnlocked(this.pid, type)) continue;
       if (!canAfford(p.res, g.buildingCost(this.pid, type))) {
         if (type === 'house' || type === 'farm') return; // save up for essentials
+        // Hold back army training until the first building we can't afford is paid for,
+        // or a big army would eat every last bit of wood.
+        if (!this.saveFor) this.saveFor = g.buildingCost(this.pid, type);
         continue;
       }
       const spot = this.findSpot(type);
@@ -391,6 +395,7 @@ class AIController {
     // Keep a reserve for houses and new peasants.
     const k = this.diff.reserve;
     const reserve = { food: 60 * k, wood: 40 * k, stone: 0, gold: 0, iron: 0 };
+    if (this.saveFor && army.length >= 5) for (const r in this.saveFor) reserve[r] += this.saveFor[r];
     const foes = g.entities.filter((e) => e.entity === 'unit' && g.isEnemy(this.pid, e.owner));
     const enemyCav = foes.filter((e) => e.def.tags.includes('cavalry')).length;
     const enemyArch = foes.filter((e) => e.def.tags.includes('ranged')).length;
@@ -406,7 +411,7 @@ class AIController {
       const options = g.trainable(b);
       let type = options[0];
       if (b.type === 'barracks') type = enemyCav > 3 && this.rng() < 0.6 ? 'spearman' : this.rng() < 0.65 ? 'manatarms' : 'spearman';
-      
+      if (!options.includes(type)) continue;
       const cost = g.unitDef(this.pid, type).cost;
       let ok = true;
       for (const k in cost) if (p.res[k] - cost[k] < reserve[k]) ok = false;

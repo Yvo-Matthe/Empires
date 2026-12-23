@@ -54,6 +54,11 @@ class UI {
       this.message(`🗳️ The World Council of ${ev.year} has met: you have ${mine} of ${ev.total} votes, ${ev.need} are needed.`, ev.winTeam === null ? '' : 'good');
     } else if (ev.type === 'impact') {
       this.r.puffs.push({ x: ev.x, y: ev.y, t: performance.now() });
+    } else if (ev.type === 'sheltered' && ev.owner === this.player) {
+      this.message(`👑 ${this.me.empire.leader} has taken shelter. Select the building and press C to come out.`);
+    } else if (ev.type === 'unsheltered' && ev.owner === this.player && ev.forced) {
+      this.message(`👑 The walls have fallen: ${this.me.empire.leader} is out in the open!`, 'warn');
+      this.r.pings.push({ x: ev.x, y: ev.y, t: performance.now() });
     } else if (ev.type === 'defeated') {
       const p = this.game.players[ev.player];
       if (ev.player !== this.player) this.message(`${ev.reason || (p.name || p.empire.name) + ' has been defeated'}!`, 'good');

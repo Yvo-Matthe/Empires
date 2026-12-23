@@ -283,7 +283,7 @@ class Game {
 
   // ---------- stats with empire modifiers ----------
   // Stats of a unit type, optionally riding a horse (by default the horse it is trained on).
-  unitDef(pid, type, mount = UNITS[type].mounted || null) {
+  unitDef(pid, type, mount = null) {
     const key = pid + ':' + type + ':' + (mount || '');
     let d = this.defCache.get(key);
     if (!d) {
@@ -353,7 +353,7 @@ class Game {
   }
 
   // ---------- entity creation ----------
-  addUnit(pid, type, x, y, id = this.nextId++, mount = UNITS[type].mounted || null) {
+  addUnit(pid, type, x, y, id = this.nextId++, mount = null) {
     const def = this.unitDef(pid, type, mount);
     const u = {
       id, entity: 'unit', type, def, mount, owner: pid, x, y, hp: def.hp, maxHp: def.hp,

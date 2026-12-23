@@ -3,6 +3,7 @@
 
 const INTERACT = 18; // px, edge distance at which peasants gather/build/drop off
 const GRID_CELL = 8; // tiles per side of an entity bucket
+const CREW_REACH = 3 * TILE; // how close a crew member must stand for a siege engine to work
 
 class Game {
   constructor({ seed = 1, empires = ['aldermark', 'valmont'], difficulty = 'normal', ai = [false, true], teams, viewer, battle, realm } = {}) {
@@ -210,7 +211,7 @@ class Game {
     const count = new Map();
     let defended = false;
     this.forEntitiesNear(b.x, b.y, (SIEGE_RANGE + 2) * TILE, (e) => {
-      if (e.entity !== 'unit' || e.dead || e.def.worker || e.def.horse || dist(e.x, e.y, b.x, b.y) > (SIEGE_RANGE + 2) * TILE) return; // riderless horses neither hold nor defend a town
+      if (e.entity !== 'unit' || e.dead || e.def.worker || e.def.horse || e.def.siege || dist(e.x, e.y, b.x, b.y) > (SIEGE_RANGE + 2) * TILE) return; // riderless horses neither hold nor defend a town
       if (!this.isEnemy(e.owner, b.owner)) { defended = true; return; }
       if (dist(e.x, e.y, b.x, b.y) <= SIEGE_RANGE * TILE) count.set(e.owner, (count.get(e.owner) || 0) + 1);
     });
@@ -356,12 +357,13 @@ class Game {
     const def = this.unitDef(pid, type, mount);
     const u = {
       id, entity: 'unit', type, def, mount, owner: pid, x, y, hp: def.hp, maxHp: def.hp,
-      radius: def.tags.includes('cavalry') || def.horse ? 10 : 7, order: null, path: [], finalPoint: null,
+      radius: def.siege ? 12 : def.tags.includes('cavalry') || def.horse ? 10 : 7, order: null, path: [], finalPoint: null,
       carry: { res: null, amount: 0 }, cooldown: 0, scanT: Math.random() * 0.5, repathT: 0,
       facing: 1, moving: false, anim: Math.random() * 10, lastHit: -99, attackAnim: 0,
     };
     // The workforce is men and women in turn.
     if (def.worker) { const p = this.players[pid]; u.female = (p.workers = (p.workers || 0) + 1) % 2 === 0; }
+    if (def.siege) { u.crew = []; u.manned = false; }
     this.entities.push(u);
     this.byId.set(u.id, u);
     return u;
@@ -463,68 +465,78 @@ class Game {
     for (const u of units) if (u.def.worker && u.mount) this.setOrder(u, { type: 'haul', target });
   }
 
-  // ---------- shelter ----------
-  // A leader can take shelter in their own Town Center or Castle: out of reach and healing fast,
-  // while the building shoots more arrows. If the building falls or is taken, the leader is thrown out.
-  canShelter(u, b) {
-    return !!u && !!b && u.entity === 'unit' && !u.dead && u.type === 'leader' && !u.inside &&
-      b.entity === 'building' && !b.dead && b.owner === u.owner && b.complete && !!b.def.shelter && !b.guest;
-  }
+  canMount(u) { return u.entity === 'unit' && !u.dead && !u.mount && !u.def.horse && !u.def.siege && u.type !== 'leader'; }
 
-  cmdShelter(units, b) {
-    for (const u of units) if (this.canShelter(u, b)) this.setOrder(u, { type: 'shelter', target: b });
-  }
+  // ---------- siege engines and their crews ----------
+  // Men-at-arms and archers on foot can crew a catapult. Riders must dismount first.
+  canCrew(u) { return u.entity === 'unit' && !u.dead && !u.mount && SIEGE_CREW.includes(u.type); }
+  isCrewOf(u, cat) { return !!u && !u.dead && u.order && u.order.type === 'crew' && u.order.target === cat; }
 
-  // Send the leader sheltering in a building back out.
-  cmdLeave(b) { if (b && b.guest) this.ejectGuest(b, false); }
-
-  // Nearest of the player's buildings a leader could shelter in.
-  nearestShelter(u) {
-    let best = null, bestD = Infinity;
-    for (const b of this.entities) {
-      if (b.entity !== 'building' || b.owner !== u.owner || !b.complete || b.dead || !b.def.shelter || b.guest) continue;
-      const d = dist(b.x, b.y, u.x, u.y);
-      if (d < bestD) { bestD = d; best = b; }
+  // Send the nearest free soldiers to the empty seats of a siege engine.
+  cmdCrew(units, cat) {
+    if (!cat || cat.dead || !cat.def.siege) return [];
+    this.pruneCrew(cat);
+    const free = cat.def.crew - cat.crew.length;
+    const picked = units.filter((u) => this.canCrew(u) && u.owner === cat.owner && !cat.crew.includes(u.id))
+      .sort((a, b) => dist(a.x, a.y, cat.x, cat.y) - dist(b.x, b.y, cat.x, cat.y)).slice(0, Math.max(0, free));
+    for (const u of picked) {
+      this.setOrder(u, { type: 'crew', target: cat });
+      cat.crew.push(u.id);
     }
-    return best;
+    return picked;
+  }
+  pruneCrew(cat) { cat.crew = cat.crew.filter((id) => this.isCrewOf(this.byId.get(id), cat)); }
+  leaveCrew(u) {
+    const cat = u.order && u.order.target;
+    if (cat && cat.crew) cat.crew = cat.crew.filter((id) => id !== u.id);
+  }
+  // Ordering a siege engine together with its own crew moves the engine; the crew follows it.
+  withoutCrew(units) {
+    return units.filter((u) => !(u.order && u.order.type === 'crew' && units.includes(u.order.target)));
   }
 
-  doShelter(u, o, dt) {
-    const b = o.target;
-    if (!this.canShelter(u, b)) { u.order = null; return; }
-    if (this.edgeDist(u, b) <= INTERACT) {
-      u.inside = b.id;
-      b.guest = u.id;
-      u.x = b.x; u.y = b.y;
-      u.path = [];
-      u.order = null;
-      this.releaseFarm(u);
-      this.events.push({ type: 'sheltered', id: u.id, building: b.id, owner: u.owner });
-      return;
+  // Where crew member i stands: behind the engine, one on each side. If trees or a wall
+  // are in the way, beside or in front of it instead.
+  crewSeat(cat, i) {
+    const side = i === 0 ? -1 : 1, f = cat.facing;
+    const spots = [[-f * 20, side * 11], [0, side * 20], [f * 20, side * 11], [-f * 20, -side * 11], [0, -side * 20]];
+    for (const [dx, dy] of spots) {
+      const x = cat.x + dx, y = cat.y + dy;
+      if (Pathfinder.passable(this.map, Math.floor(x / TILE), Math.floor(y / TILE))) return { x, y };
+    }
+    return { x: cat.x, y: cat.y };
+  }
+
+  doCrew(u, o, dt) {
+    const cat = o.target;
+    if (!cat || cat.dead || cat.owner !== u.owner || !cat.crew.includes(u.id)) { this.setOrder(u, null); return; }
+    const seat = this.crewSeat(cat, cat.crew.indexOf(u.id));
+    const d = dist(u.x, u.y, seat.x, seat.y);
+    if (d < 3) { u.facing = cat.facing; u.working = cat.moving || cat.attackAnim > 0; return; }
+    if (d < 3 * TILE && !u.path.length) {
+      const ox = u.x, oy = u.y;
+      this.stepToward(u, seat.x, seat.y, dt);
+      if (u.x !== ox || u.y !== oy) return;
+      // Something is in the way: close in by the path finder instead.
+      if (dist(u.x, u.y, cat.x, cat.y) <= CREW_REACH * 0.6) { u.moving = false; u.facing = cat.facing; return; }
+      u.repathT = 0;
     }
     u.repathT -= dt;
-    if (this.edgeDist(u, b) < 1.5 * TILE) { this.stepToward(u, b.x, b.y, dt); return; }
-    if (!u.path.length && u.repathT <= 0) {
-      u.repathT = 0.8;
-      this.pathToEntity(u, b);
-      if (!u.path.length && ++u.stuck > 6) { u.order = null; return; }
+    if (!u.path.length || u.repathT <= 0) {
+      u.repathT = 1;
+      this.pathToEntity(u, cat);
+      if (!u.path.length) { if (++u.stuck > 10) this.setOrder(u, null); return; }
     }
-    this.follow(u, dt);
+    if (this.follow(u, dt)) u.repathT = 0;
   }
 
-  // Put the leader sheltering in b back on open ground next to it.
-  ejectGuest(b, forced = true) {
-    const u = b.guest && this.byId.get(b.guest);
-    b.guest = 0;
-    if (!u || u.inside !== b.id) return;
-    u.inside = 0;
-    const t = this.freeTileNear(b, b.x, b.y1 + TILE);
-    if (t) { u.x = (t[0] + 0.5) * TILE; u.y = (t[1] + 0.5) * TILE; } else { u.x = b.x; u.y = b.y1 + u.radius; }
-    this.setOrder(u, null);
-    this.events.push({ type: 'unsheltered', id: u.id, building: b.id, owner: u.owner, forced, x: u.x, y: u.y });
+  // An engine works only while its full crew stands next to it.
+  updateCrew(cat) {
+    this.pruneCrew(cat);
+    let near = 0;
+    for (const id of cat.crew) { const c = this.byId.get(id); if (dist(c.x, c.y, cat.x, cat.y) <= CREW_REACH) near++; }
+    cat.manned = near >= cat.def.crew;
   }
-
-  canMount(u) { return u.entity === 'unit' && !u.dead && !u.mount && !u.def.horse && u.type !== 'leader'; }
 
   // Send the nearest unit that can ride to each horse; anyone left over just walks there.
   cmdMount(units, horse) {
@@ -535,7 +547,11 @@ class Game {
 
   cmdDismount(units) {
     for (const u of units) {
-      if (u.dead || !u.mount || u.entity !== 'unit') continue;
+      if (u.dead || u.entity !== 'unit') continue;
+      // The same button releases a siege crew: from the engine, or one crew member.
+      if (u.def.siege) { for (const id of u.crew) { const c = this.byId.get(id); if (this.isCrewOf(c, u)) this.setOrder(c, null); } u.crew = []; continue; }
+      if (u.order && u.order.type === 'crew') { this.setOrder(u, null); continue; }
+      if (!u.mount) continue;
       const ratio = u.hp / u.maxHp, mount = u.mount;
       const t = this.freeTileNear({ tx: Math.floor(u.x / TILE), ty: Math.floor(u.y / TILE), size: 1 }, u.x + TILE, u.y);
       const [hx, hy] = t ? [(t[0] + 0.5) * TILE, (t[1] + 0.5) * TILE] : [u.x + 12, u.y];
@@ -569,13 +585,13 @@ class Game {
       return;
     }
     u.repathT -= dt;
-    if (this.edgeDist(u, h) < 1.5 * TILE) { this.stepToward(u, h.x, h.y, dt); return; }
+    if (this.edgeDist(u, h) < 1.5 * TILE && this.closeIn(u, h, dt)) return;
     if (!u.path.length || u.repathT <= 0) {
       u.repathT = 0.8;
       this.pathToEntity(u, h);
       if (!u.path.length) {
         // Already next to the horse's tile: walk straight up to it.
-        if (this.edgeDist(u, h) < 3 * TILE) { this.stepToward(u, h.x, h.y, dt); return; }
+        if (this.edgeDist(u, h) < 3 * TILE && this.stepToward(u, h.x, h.y, dt)) return;
         if (++u.stuck > 6) u.order = null;
         return;
       }
@@ -606,7 +622,7 @@ class Game {
       if (!u.path.length) {
         this.pathToEntity(u, t);
         if (!u.path.length) {
-          if (dist(u.x, u.y, t.x, t.y) < 4 * TILE) { this.stepToward(u, t.x, t.y, dt); return; }
+          if (dist(u.x, u.y, t.x, t.y) < 4 * TILE && this.stepToward(u, t.x, t.y, dt)) return;
           if (++u.stuck > 6) u.order = null;
           return;
         }
@@ -631,14 +647,15 @@ class Game {
   }
 
   cmdAttack(units, target) {
-    for (const u of units) if (!u.def.horse) this.setOrder(u, { type: 'attack', target });
+    for (const u of this.withoutCrew(units)) if (!u.def.horse) this.setOrder(u, { type: 'attack', target });
   }
 
   cmdStop(units) {
-    for (const u of units) this.setOrder(u, null);
+    for (const u of this.withoutCrew(units)) this.setOrder(u, null);
   }
 
   cmdMove(units, x, y, attackMove = false) {
+    units = this.withoutCrew(units);
     // Spread the group in a loose square formation around the target point.
     const n = units.length;
     const cols = Math.ceil(Math.sqrt(n));
@@ -672,7 +689,7 @@ class Game {
 
   // Right-click style command: figure out what the player meant.
   cmdSmart(pid, units, x, y, target) {
-    units = units.filter((u) => u.entity === 'unit' && u.owner === pid && !u.dead);
+    units = this.withoutCrew(units.filter((u) => u.entity === 'unit' && u.owner === pid && !u.dead));
     if (!units.length) return null;
     if (target && target.entity !== 'node' && this.isEnemy(pid, target.owner)) {
       this.cmdAttack(units, target);
@@ -693,6 +710,13 @@ class Game {
       const rest = units.filter((u) => u !== rider);
       if (rest.length) this.cmdMove(rest, x, y);
       return 'mount';
+    }
+    // Right-click your own siege engine with soldiers to crew it.
+    if (target && target.entity === 'unit' && target.owner === pid && target.def.siege && units.some((u) => this.canCrew(u))) {
+      const crew = this.cmdCrew(units, target);
+      const rest = units.filter((u) => !crew.includes(u) && u !== target);
+      if (rest.length) this.cmdMove(rest, x, y);
+      return 'crew';
     }
     const workers = units.filter((u) => u.def.worker), others = units.filter((u) => !u.def.worker);
     // Right-click one of your gatherers with a mounted villager to haul for them.
@@ -798,6 +822,7 @@ class Game {
 
   setOrder(u, order, shared) {
     this.releaseFarm(u);
+    if (u.order && u.order.type === 'crew' && u.order !== order) this.leaveCrew(u);
     u.order = order;
     u.path = [];
     u.finalPoint = null;
@@ -878,21 +903,63 @@ class Game {
     if (u.path.length === 1 && u.finalPoint) { px = u.finalPoint.x; py = u.finalPoint.y; }
     const t = this.map.terrain[Math.floor(u.y / TILE) * this.map.w + Math.floor(u.x / TILE)];
     const dx = px - u.x, dy = py - u.y, d = Math.hypot(dx, dy), step = u.def.speed * dt * (t === T_ROAD || t === T_BRIDGE ? ROAD_SPEED : 1);
-    if (d <= step) { u.x = px; u.y = py; u.path.shift(); } else { u.x += (dx / d) * step; u.y += (dy / d) * step; }
+    const nx = d <= step ? px : u.x + (dx / d) * step, ny = d <= step ? py : u.y + (dy / d) * step;
+    const free = (x, y) => Pathfinder.passable(this.map, Math.floor(x / TILE), Math.floor(y / TILE));
+    if (!free(nx, ny) && free(u.x, u.y)) {
+      // Shoved off the line by another unit, so the straight way to the next point now runs
+      // into a tree or rock. Step back to the middle of our own tile, where the straight lines
+      // of a path are known to be clear, and find the way to the end of the path from there.
+      const [ex, ey] = u.path[u.path.length - 1];
+      const fin = u.finalPoint, cx = Math.floor(u.x / TILE), cy = Math.floor(u.y / TILE);
+      this.pathTo(u, { x0: ex, y0: ey, x1: ex, y1: ey }, 0);
+      u.finalPoint = fin;
+      if (!u.path.length && (cx !== ex || cy !== ey)) { u.moving = false; return true; } // no way on: let the order decide
+      u.path.unshift([cx, cy]);
+      u.moving = true;
+      return false;
+    }
+    if (d <= step) u.path.shift();
+    u.x = nx; u.y = ny;
     if (Math.abs(dx) > 0.5) u.facing = dx < 0 ? -1 : 1;
     u.moving = true;
     return false;
   }
 
-  // Straight-line step toward a point, used for the last few pixels of a chase.
+  // Straight-line step toward a point, used for the last few pixels of a chase. When a tree or
+  // rock is in the way the unit slides along it instead. Returns false if it could not move at all.
   stepToward(u, x, y, dt) {
     const dx = x - u.x, dy = y - u.y, d = Math.hypot(dx, dy);
-    if (d < 1) return;
+    if (d < 1) return true;
     const step = Math.min(d, u.def.speed * dt);
-    const nx = u.x + (dx / d) * step, ny = u.y + (dy / d) * step;
-    if (Pathfinder.passable(this.map, Math.floor(nx / TILE), Math.floor(ny / TILE))) { u.x = nx; u.y = ny; }
-    u.facing = dx < 0 ? -1 : 1;
-    u.moving = true;
+    const free = (px, py) => Pathfinder.passable(this.map, Math.floor(px / TILE), Math.floor(py / TILE));
+    const sx = Math.sign(dx) * Math.min(Math.abs(dx), step), sy = Math.sign(dy) * Math.min(Math.abs(dy), step);
+    const tries = [[(dx / d) * step, (dy / d) * step], Math.abs(dx) > Math.abs(dy) ? [sx, 0] : [0, sy], Math.abs(dx) > Math.abs(dy) ? [0, sy] : [sx, 0]];
+    for (const [mx, my] of tries) {
+      if (Math.abs(mx) + Math.abs(my) < 0.01 || !free(u.x + mx, u.y + my)) continue;
+      u.x += mx; u.y += my;
+      u.facing = dx < 0 ? -1 : 1;
+      u.moving = true;
+      return true;
+    }
+    return false;
+  }
+
+  // Walk the last stretch up to something close by. Straight at it when the way is clear;
+  // when a tree or rock blocks the straight line (often after another unit shoved us aside),
+  // take a path round it, or settle in the middle of our own tile, which is close enough to
+  // work from. Returns false when none of that helps, so the caller can count it as stuck.
+  closeIn(u, e, dt) {
+    if (this.stepToward(u, e.x, e.y, dt)) return true;
+    this.pathToEntity(u, e);
+    if (!u.path.length) {
+      const tx = Math.floor(u.x / TILE), ty = Math.floor(u.y / TILE), r = this.rectOf(e);
+      const near = Math.max(r.x0 - tx, 0, tx - r.x1, r.y0 - ty, 0, ty - r.y1) <= 1;
+      const cx = (tx + 0.5) * TILE, cy = (ty + 0.5) * TILE;
+      if (near && Pathfinder.passable(this.map, tx, ty) && dist(u.x, u.y, cx, cy) > 1) u.path = [[tx, ty]];
+    }
+    if (!u.path.length) return false;
+    this.follow(u, dt);
+    return true;
   }
 
   edgeDist(u, e) {
@@ -954,9 +1021,9 @@ class Game {
       if (e.dead) continue;
       const p = this.players[e.owner];
       // Riderless horses take no population.
-      if (e.entity === 'unit') { if (!e.def.horse) p.pop++; } else {
+      if (e.entity === 'unit') { if (!e.def.horse && !e.def.siege) p.pop++; } else {
         if (e.complete && e.def.pop) p.popCap += e.def.pop;
-        if (e.queue.length && e.queue[0].progress > 0 && !UNITS[e.queue[0].type].horse) p.pop++;
+        if (e.queue.length && e.queue[0].progress > 0 && !UNITS[e.queue[0].type].horse && !UNITS[e.queue[0].type].siege) p.pop++;
       }
     }
     for (const p of this.players) p.popCap = Math.min(MAX_POP, p.popCap);
@@ -968,16 +1035,9 @@ class Game {
     if (u.attackAnim > 0) u.attackAnim -= dt;
     u.moving = false;
     u.working = false;
-    if (u.inside) {
-      const b = this.byId.get(u.inside);
-      if (!b || b.dead || b.owner !== u.owner || b.guest !== u.id) {
-        if (b && b.guest === u.id) this.ejectGuest(b);
-        else { u.inside = 0; this.setOrder(u, null); }
-        return;
-      }
-      u.x = b.x; u.y = b.y;
-      if (u.hp < u.maxHp) u.hp = Math.min(u.maxHp, u.hp + (u.def.regen || 1) * SHELTER_HEAL * dt);
-      return;
+    if (u.def.siege) {
+      this.updateCrew(u);
+      if (!u.manned) return; // keeps its orders and waits for a crew
     }
     if (u.def.regen && u.hp < u.maxHp && this.time - u.lastHit > 6) u.hp = Math.min(u.maxHp, u.hp + u.def.regen * dt);
     const o = u.order;
@@ -990,7 +1050,7 @@ class Game {
         u.scanT -= dt;
         if (u.scanT <= 0) {
           u.scanT = 0.4;
-          const t = this.findEnemy(u, u.def.sight * TILE);
+          const t = this.findEnemy(u, Math.max(u.def.sight, u.def.siege ? u.def.range : 0) * TILE);
           if (t) { const resume = o; this.setOrder(u, { type: 'attack', target: t, resume }); break; }
         }
         if (this.follow(u, dt)) u.order = null;
@@ -1002,7 +1062,7 @@ class Game {
       case 'build': this.doBuild(u, o, dt); break;
       case 'mount': this.doMount(u, o, dt); break;
       case 'haul': this.doHaul(u, o, dt); break;
-      case 'shelter': this.doShelter(u, o, dt); break;
+      case 'crew': this.doCrew(u, o, dt); break;
     }
   }
 
@@ -1011,7 +1071,7 @@ class Game {
     if (u.scanT > 0) return;
     u.scanT = 0.5;
     if (u.def.worker || u.def.horse) return;
-    const t = this.findEnemy(u, u.def.sight * TILE);
+    const t = this.findEnemy(u, Math.max(u.def.sight, u.def.siege ? u.def.range : 0) * TILE);
     if (t) this.setOrder(u, { type: 'attack', target: t, auto: { x: u.x, y: u.y } });
   }
 
@@ -1022,7 +1082,7 @@ class Game {
       if (e.dead || !this.isEnemy(u.owner, e.owner)) return;
       if (e.entity === 'building' && !includeBuildings) return;
       const d = this.edgeDist(u, e);
-      if (d > radius) return;
+      if (d > radius || this.tooClose(u, e, d)) return;
       let score = d;
       if (e.entity === 'building') score += 6 * TILE;
       else if (e.def.worker) score += 2 * TILE;
@@ -1049,19 +1109,26 @@ class Game {
     }
     const range = u.def.range * TILE + 4;
     const d = this.edgeDist(u, t);
+    if (this.tooClose(u, t, d)) {
+      // A catapult cannot hit what stands at its feet: pick something further off, or wait.
+      const next = this.findEnemy(u, u.def.range * TILE);
+      if (next) { o.target = next; u.path = []; } else u.order = null;
+      return;
+    }
     if (d <= range) {
       u.path = [];
       u.facing = t.x < u.x ? -1 : 1;
       if (u.cooldown <= 0) {
         u.cooldown = u.def.cooldown;
-        u.attackAnim = 0.25;
-        if (u.def.projectile) this.fireArrow(u, t, this.damage(u.def, t), u.owner);
+        u.attackAnim = u.def.siege ? 0.6 : 0.25;
+        if (u.def.splash) this.fireStone(u, t);
+        else if (u.def.projectile) this.fireArrow(u, t, this.damage(u.def, t), u.owner);
         else this.applyDamage(u, t, this.damage(u.def, t));
       }
       return;
     }
     u.repathT -= dt;
-    if (t.entity === 'unit' && d < 1.5 * TILE) { this.stepToward(u, t.x, t.y, dt); return; }
+    if (t.entity === 'unit' && d < 1.5 * TILE && this.stepToward(u, t.x, t.y, dt)) return;
     // Chasing a unit far away: keep the long path instead of searching again every moment.
     if (!u.path.length || (t.entity === 'unit' && u.repathT <= 0 && d < 24 * TILE)) {
       u.repathT = 0.8;
@@ -1085,8 +1152,42 @@ class Game {
     this.projectiles.push({ x: src.x, y: src.y - 10, sx: src.x, sy: src.y - 10, target, dmg, owner, src: src.id, t: 0 });
   }
 
+  tooClose(u, e, d) { return !!u.def.minRange && e.entity === 'unit' && d < u.def.minRange * TILE; }
+
+  // A stone flies in an arc to where the target was and hurts everything it lands among.
+  fireStone(src, target) {
+    const d = dist(src.x, src.y, target.x, target.y);
+    this.projectiles.push({ stone: true, x: src.x, y: src.y - 8, sx: src.x, sy: src.y - 8, tx: target.x, ty: target.y, def: src.def,
+      owner: src.owner, src: src.id, t: 0, dur: 0.4 + d / 260, arc: Math.min(90, 20 + d * 0.25), h: 0 });
+  }
+  stoneLands(p) {
+    const attacker = this.byId.get(p.src) || { owner: p.owner, entity: 'projectile' };
+    const r = p.def.splash * TILE;
+    const hit = [];
+    this.forEntitiesNear(p.tx, p.ty, r + 4 * TILE, (e) => {
+      if (e.dead || !this.isEnemy(p.owner, e.owner)) return;
+      if (e.entity === 'building') {
+        if (p.tx >= e.x0 - 4 && p.tx <= e.x1 + 4 && p.ty >= e.y0 - 4 && p.ty <= e.y1 + 4) hit.push([e, 1]);
+        return;
+      }
+      const d = dist(e.x, e.y, p.tx, p.ty) - e.radius;
+      if (d <= 4) hit.push([e, 1]); else if (d <= r) hit.push([e, 0.5]);
+    });
+    for (const [e, k] of hit) this.applyDamage(attacker, e, Math.max(1, Math.round(this.damage(p.def, e) * k)));
+    this.events.push({ type: 'impact', x: p.tx, y: p.ty });
+  }
+
   updateProjectiles(dt) {
     for (const p of this.projectiles) {
+      if (p.stone) {
+        p.t += dt;
+        const k = Math.min(1, p.t / p.dur);
+        p.x = p.sx + (p.tx - p.sx) * k;
+        p.y = p.sy + (p.ty - p.sy) * k;
+        p.h = Math.sin(k * Math.PI) * p.arc;
+        if (k >= 1) { p.done = true; this.stoneLands(p); }
+        continue;
+      }
       const t = p.target;
       if (t.dead || t.inside) { p.done = true; continue; }
       const dx = t.x - p.x, dy = t.y - 6 - p.y, d = Math.hypot(dx, dy), step = 380 * dt;
@@ -1112,7 +1213,7 @@ class Game {
     }
     if (target.hp <= 0) { this.kill(target, attacker); return; }
     // Idle soldiers fight back; peasants keep working.
-    if (target.entity === 'unit' && !target.def.worker && !target.def.horse && attacker && attacker.entity === 'unit' && !attacker.dead &&
+    if (target.entity === 'unit' && !target.def.worker && !target.def.horse && !target.def.siege && attacker && attacker.entity === 'unit' && !attacker.dead &&
         (!target.order || target.order.type === 'move' && this.players[target.owner].ai)) {
       this.setOrder(target, { type: 'attack', target: attacker, auto: { x: target.x, y: target.y } });
     }
@@ -1173,8 +1274,9 @@ class Game {
           if (d >= min) continue;
           const push = Math.min(2, (min - d) * 0.5);
           const nx = dx / d, ny = dy / d;
-          // Busy workers are pushed less so they keep their spot at a resource.
-          const wu = u.moving ? 1 : 0.5, wv = v.moving ? 1 : 0.5;
+          // Busy workers are pushed less so they keep their spot at a resource; a working
+          // gatherer barely moves when someone walks past.
+          const wu = u.moving ? 1 : u.working ? 0.2 : 0.5, wv = v.moving ? 1 : v.working ? 0.2 : 0.5;
           this.nudge(u, -nx * push * wu, -ny * push * wu);
           this.nudge(v, nx * push * wv, ny * push * wv);
         }
@@ -1281,7 +1383,7 @@ class Game {
     }
     u.working = false;
     if (!u.path.length) {
-      if (t.entity === 'node' && this.edgeDist(u, t) < 1.5 * TILE) { this.stepToward(u, t.x, t.y, dt); return; }
+      if (t.entity === 'node' && this.edgeDist(u, t) < 1.5 * TILE && this.closeIn(u, t, dt)) return;
       this.pathToEntity(u, t);
       if (t.entity === 'building') { u.finalPoint = { x: t.x, y: t.y }; }
       if (!u.path.length) {
@@ -1327,7 +1429,7 @@ class Game {
       return;
     }
     if (!u.path.length) {
-      if (this.edgeDist(u, d) < 1.5 * TILE) { this.stepToward(u, d.x, d.y, dt); return; }
+      if (this.edgeDist(u, d) < 1.5 * TILE && this.closeIn(u, d, dt)) return;
       this.pathToEntity(u, d);
       if (!u.path.length) {
         u.stuck = (u.stuck || 0) + 1;
@@ -1379,7 +1481,7 @@ class Game {
     }
     u.working = false;
     if (!u.path.length) {
-      if (this.edgeDist(u, b) < 1.5 * TILE) { this.stepToward(u, b.x, b.y, dt); return; }
+      if (this.edgeDist(u, b) < 1.5 * TILE && this.closeIn(u, b, dt)) return;
       this.pathToEntity(u, b);
       if (!u.path.length) {
         u.stuck = (u.stuck || 0) + 1;
@@ -1426,7 +1528,7 @@ class Game {
     if (b.queue.length) {
       const q = b.queue[0];
       const p = this.players[b.owner];
-      const horse = UNITS[q.type].horse;
+      const horse = UNITS[q.type].horse || UNITS[q.type].siege; // no population of their own
       if (q.progress === 0 && !horse && p.pop >= p.popCap) b.blocked = true;
       else {
         if (q.progress === 0 && !horse) p.pop++;

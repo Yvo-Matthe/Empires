@@ -25,6 +25,7 @@ class Renderer {
     this.tileNoise = new Float32Array(this.W * this.H).map(() => this.rng());
     this.markers = []; // command feedback
     this.pings = []; // minimap alerts
+    this.puffs = []; // dust where catapult stones land
     this.buildTerrain();
     this.visionSeen = -1;
     this.fog = document.createElement('canvas');
@@ -336,6 +337,7 @@ class Renderer {
 
   // ---------- frame ----------
   render(ui) {
+    this.viewer = ui.player;
     const c = this.ctx, g = this.game, cam = this.cam;
     this.refreshDepleted();
     c.setTransform(1, 0, 0, 1, 0, 0);
@@ -386,11 +388,33 @@ class Renderer {
     for (const p of g.projectiles) {
       const t = p.target;
       if (!inView(p, 64)) continue;
+      if (p.stone) {
+        // A stone in flight, with its shadow on the ground below.
+        c.fillStyle = 'rgba(0,0,0,0.25)';
+        c.beginPath(); c.ellipse(p.x, p.y, 4, 2, 0, 0, Math.PI * 2); c.fill();
+        c.fillStyle = '#6f6a62';
+        c.beginPath(); c.arc(p.x, p.y - (p.h || 0), 4, 0, Math.PI * 2); c.fill();
+        c.fillStyle = '#9a948a';
+        c.beginPath(); c.arc(p.x - 1, p.y - (p.h || 0) - 1, 1.6, 0, Math.PI * 2); c.fill();
+        continue;
+      }
       const a = Math.atan2(t.y - p.y, t.x - p.x);
       c.beginPath();
       c.moveTo(p.x - Math.cos(a) * 7, p.y - Math.sin(a) * 7);
       c.lineTo(p.x + Math.cos(a) * 4, p.y + Math.sin(a) * 4);
       c.stroke();
+    }
+
+    // Dust clouds where stones landed.
+    const nowP = performance.now();
+    this.puffs = this.puffs.filter((pf) => nowP - pf.t < 700);
+    for (const pf of this.puffs) {
+      const k = (nowP - pf.t) / 700;
+      c.fillStyle = `rgba(150,130,100,${0.55 * (1 - k)})`;
+      for (let i = 0; i < 5; i++) {
+        const a = (i / 5) * Math.PI * 2 + pf.x;
+        c.beginPath(); c.arc(pf.x + Math.cos(a) * 14 * k, pf.y - 4 + Math.sin(a) * 7 * k, 5 + 9 * k, 0, Math.PI * 2); c.fill();
+      }
     }
 
     // Health bars
@@ -663,9 +687,23 @@ class Renderer {
       c.strokeStyle = 'rgba(0,0,0,0.2)'; c.lineWidth = 1;
       for (let k = 1; k < 4; k++) { c.beginPath(); c.moveTo(rx, ry + (rh * k) / 4); c.lineTo(rx + rw, ry + (rh * k) / 4); c.stroke(); }
     };
-    const door = (dx, dy, dw, dh) => {
-      c.fillStyle = '#3a2614';
-      c.beginPath(); c.moveTo(dx, dy + dh); c.lineTo(dx, dy + dw / 2); c.arc(dx + dw / 2, dy + dw / 2, dw / 2, Math.PI, 0); c.lineTo(dx + dw, dy + dh); c.closePath(); c.fill();
+    // Doors are sized to the people who use them: a person on foot stands about 26 px tall,
+    // a rider about 34 px, so a door is at least that high. Drawn from its bottom centre.
+    const door = (cx, bottom, dw, dh) => {
+      const dx = cx - dw / 2, dy = bottom - dh;
+      const arch = (ox, oy, ow, oh) => {
+        c.beginPath(); c.moveTo(ox, oy + oh); c.lineTo(ox, oy + ow / 2); c.arc(ox + ow / 2, oy + ow / 2, ow / 2, Math.PI, 0); c.lineTo(ox + ow, oy + oh); c.closePath(); c.fill();
+      };
+      c.fillStyle = 'rgba(0,0,0,0.25)'; arch(dx - 2, dy - 2, dw + 4, dh + 2); // frame
+      c.fillStyle = '#3a2614'; arch(dx, dy, dw, dh);
+      c.strokeStyle = 'rgba(0,0,0,0.3)'; c.lineWidth = 1; // planks
+      for (let k = dw / 3; k < dw - 1; k += dw / 3) { c.beginPath(); c.moveTo(dx + k, dy + 3); c.lineTo(dx + k, bottom); c.stroke(); }
+      c.fillStyle = '#c9a24a'; c.fillRect(dx + dw - 4, dy + dh * 0.55, 2, 2); // handle
+    };
+    const window_ = (wx, wy, ww, wh) => {
+      c.fillStyle = '#3a2c1c'; c.fillRect(wx, wy, ww, wh);
+      c.fillStyle = 'rgba(255,220,140,0.35)'; c.fillRect(wx + 1, wy + 1, ww - 2, wh - 2);
+      c.strokeStyle = '#6b4a2b'; c.lineWidth = 1; c.strokeRect(wx, wy, ww, wh);
     };
     const banner = (bx, by, len = 18) => {
       c.strokeStyle = '#2b2b2b'; c.lineWidth = 2;
@@ -693,18 +731,20 @@ class Renderer {
       }
       case 'house':
         shadow();
-        walls(x + 6, y + 22, w - 12, h - 26, '#d9c8a0');
-        c.fillStyle = woodD; c.fillRect(x + 6, y + 22, 3, h - 26); c.fillRect(x + w - 9, y + 22, 3, h - 26);
-        roof(x + 4, y + 4, w - 8, 20, '#8b4a2b');
-        door(x + w / 2 - 5, y + h - 16, 10, 12);
-        c.fillStyle = col; c.fillRect(x + w / 2 - 6, y + 4, 12, 3);
+        walls(x + 6, y + 14, w - 12, h - 18, '#d9c8a0');
+        c.fillStyle = woodD; c.fillRect(x + 6, y + 14, 3, h - 18); c.fillRect(x + w - 9, y + 14, 3, h - 18);
+        c.fillRect(x + 6, y + 30, w - 12, 2);
+        roof(x + 4, y - 10, w - 8, 26, '#8b4a2b');
+        window_(x + 12, y + 20, 8, 7); window_(x + w - 20, y + 20, 8, 7);
+        door(x + w / 2, y + h - 4, 14, 26);
+        c.fillStyle = col; c.fillRect(x + w / 2 - 6, y - 10, 12, 3);
         break;
       case 'mill': {
         shadow();
-        walls(x + 10, y + 18, w - 20, h - 22, '#d9c8a0');
-        roof(x + 8, y + 8, w - 16, 12, '#8b4a2b');
-        door(x + w / 2 - 4, y + h - 14, 8, 10);
-        const cx = x + w / 2, cy = y + 14, a = t * 1.2;
+        walls(x + 10, y + 10, w - 20, h - 14, '#d9c8a0');
+        roof(x + 8, y - 4, w - 16, 16, '#8b4a2b');
+        door(x + w / 2, y + h - 4, 14, 26);
+        const cx = x + w / 2, cy = y + 6, a = t * 1.2;
         c.strokeStyle = '#5a3e22'; c.lineWidth = 3;
         for (let k = 0; k < 4; k++) {
           const aa = a + (k * Math.PI) / 2;
@@ -779,15 +819,18 @@ class Renderer {
       }
       case 'barracks':
       case 'archeryrange':
+      case 'siegeworkshop':
       case 'stable': {
         shadow();
-        const wallC = b.type === 'stable' ? wood : '#cbbd9c';
+        const wallC = b.type === 'stable' || b.type === 'siegeworkshop' ? wood : '#cbbd9c';
         walls(x + 6, y + 30, w - 12, h - 34, wallC);
         c.fillStyle = woodD;
         for (let k = x + 6; k < x + w - 6; k += 16) c.fillRect(k, y + 30, 3, h - 34);
         roof(x + 4, y + 8, w - 8, 24, b.type === 'stable' ? '#7a5a33' : '#6d3b2a');
         c.fillStyle = col; c.fillRect(x + 10, y + 30, w - 20, 4);
-        door(x + w / 2 - 8, y + h - 22, 16, 18);
+        // Stable doors are tall enough for a rider; the others for a soldier on foot.
+        if (b.type === 'stable') door(x + w / 2, y + h - 4, 24, 36);
+        else door(x + w / 2, y + h - 4, 20, 30);
         if (b.type === 'barracks') {
           c.strokeStyle = '#ccc'; c.lineWidth = 2;
           c.beginPath(); c.moveTo(x + 14, y + h - 6); c.lineTo(x + 20, y + h - 24); c.moveTo(x + 22, y + h - 6); c.lineTo(x + 16, y + h - 24); c.stroke();
@@ -797,6 +840,14 @@ class Renderer {
             c.fillStyle = '#c0392b'; c.beginPath(); c.arc(cx, cy, 4.5, 0, Math.PI * 2); c.fill();
             c.fillStyle = '#f5f0e0'; c.beginPath(); c.arc(cx, cy, 2, 0, Math.PI * 2); c.fill();
           }
+        } else if (b.type === 'siegeworkshop') {
+          // Spare wheels and a half-built throwing arm in the yard.
+          for (const wx of [x + 16, x + w - 16]) {
+            c.fillStyle = '#3f2a17'; c.beginPath(); c.arc(wx, y + h - 11, 7, 0, Math.PI * 2); c.fill();
+            c.fillStyle = wood; c.beginPath(); c.arc(wx, y + h - 11, 2.5, 0, Math.PI * 2); c.fill();
+          }
+          c.strokeStyle = woodD; c.lineWidth = 3;
+          c.beginPath(); c.moveTo(x + w / 2 - 20, y + h - 4); c.lineTo(x + w / 2 + 20, y + h - 30); c.stroke();
         } else {
           c.fillStyle = '#e1c25a';
           c.fillRect(x + 8, y + h - 14, 14, 9); c.fillRect(x + w - 22, y + h - 14, 14, 9);
@@ -814,6 +865,7 @@ class Renderer {
         for (let k = 0; k < 6; k++) c.fillRect(tx + (k % 2) * 10 + 4, y - 8 + k * 12, 10, 3);
         crenel(tx - 3, y - 14, tw + 6, stone);
         c.fillStyle = '#222'; c.fillRect(x + w / 2 - 2, y + 4, 4, 9);
+        door(x + w / 2, y + h - 6, 14, 26);
         c.fillStyle = col;
         c.beginPath(); c.moveTo(tx - 3, y - 18); c.lineTo(x + w / 2, y - 38); c.lineTo(tx + tw + 3, y - 18); c.closePath(); c.fill();
         banner(x + w / 2, y - 36, 12);
@@ -832,7 +884,7 @@ class Renderer {
         c.fillStyle = 'rgba(0,0,0,0.18)';
         c.beginPath(); c.moveTo(x + w / 2, y - 20); c.lineTo(x + w / 2 + 24, y + 8); c.lineTo(x + w / 2, y + 8); c.closePath(); c.fill();
         c.fillStyle = '#2a1e12'; c.fillRect(x + w / 2 - 4, y + 20, 8, 10);
-        door(x + w / 2 - 10, y + h - 26, 20, 22);
+        door(x + w / 2, y + h - 6, 28, 38);
         c.fillStyle = trim; c.fillRect(x + w / 2 - 14, y + 40, 28, 3);
         banner(x + w / 2, y - 18, 14);
         banner(x + 12, y + 40); banner(x + w - 12, y + 40);
@@ -854,9 +906,12 @@ class Renderer {
           c.fillStyle = col;
           c.beginPath(); c.moveTo(cx - 2, cy); c.lineTo(cx + 10, cy - 16); c.lineTo(cx + 22, cy); c.closePath(); c.fill();
         }
-        c.fillStyle = '#3a2614'; c.beginPath(); c.moveTo(x + w / 2 - 12, y + h - 4); c.lineTo(x + w / 2 - 12, y + h - 18); c.arc(x + w / 2, y + h - 18, 12, Math.PI, 0); c.lineTo(x + w / 2 + 12, y + h - 4); c.fill();
+        // Gatehouse with a portcullis, high enough for mounted knights.
+        c.fillStyle = 'rgba(0,0,0,0.25)'; c.beginPath(); c.moveTo(x + w / 2 - 18, y + h - 4); c.lineTo(x + w / 2 - 18, y + h - 28); c.arc(x + w / 2, y + h - 28, 18, Math.PI, 0); c.lineTo(x + w / 2 + 18, y + h - 4); c.fill();
+        c.fillStyle = '#3a2614'; c.beginPath(); c.moveTo(x + w / 2 - 16, y + h - 4); c.lineTo(x + w / 2 - 16, y + h - 28); c.arc(x + w / 2, y + h - 28, 16, Math.PI, 0); c.lineTo(x + w / 2 + 16, y + h - 4); c.fill();
         c.strokeStyle = '#777'; c.lineWidth = 1;
-        for (let k = -9; k <= 9; k += 4) { c.beginPath(); c.moveTo(x + w / 2 + k, y + h - 26); c.lineTo(x + w / 2 + k, y + h - 4); c.stroke(); }
+        for (let k = -12; k <= 12; k += 4) { const top = y + h - 28 - Math.sqrt(Math.max(0, 256 - k * k)) + 2; c.beginPath(); c.moveTo(x + w / 2 + k, top); c.lineTo(x + w / 2 + k, y + h - 4); c.stroke(); }
+        for (let k = y + h - 36; k < y + h - 4; k += 8) { c.beginPath(); c.moveTo(x + w / 2 - 15, k); c.lineTo(x + w / 2 + 15, k); c.stroke(); }
         // Hanging banners in empire colors
         for (const bx of [x + w / 2 - 22, x + w / 2 + 14]) {
           c.fillStyle = col; c.fillRect(bx, y + 6, 8, 22);
@@ -872,6 +927,7 @@ class Renderer {
   drawUnit(c, u) {
     const p = this.game.players[u.owner];
     const col = p.color, trim = p.trim;
+    if (u.def.siege) { this.drawCatapult(c, u, col, trim); return; }
     const cav = u.def.tags.includes('cavalry') || u.def.horse;
     const bob = u.moving ? Math.sin(u.anim * 14) * 1.5 : 0;
     const swing = u.attackAnim > 0 ? Math.sin((u.attackAnim / 0.25) * Math.PI) : (u.working ? Math.abs(Math.sin(u.anim * 6)) : 0);
@@ -977,7 +1033,7 @@ class Renderer {
       c.fillStyle = u.type === 'paladin' ? '#e6c25a' : '#8e969e';
       c.beginPath(); c.arc(0, -15, 4.2, Math.PI, 0); c.fill();
       c.fillRect(-4.2, -15, 8.4, 2);
-      if (u.type === 'knight' || u.type === 'paladin') {
+      if (u.type === 'knight' || u.type === 'footknight' || u.type === 'paladin') {
         c.fillStyle = u.type === 'paladin' ? '#fff' : col;
         c.fillRect(-0.8, -22, 1.6, 4);
       }
@@ -1018,12 +1074,13 @@ class Renderer {
         c.fillStyle = shade(col, -0.2); c.beginPath(); c.arc(-5, -6, 4, 0, Math.PI * 2); c.fill();
         break;
       case 'manatarms':
+      case 'footknight':
       case 'paladin':
       case 'leader':
         c.rotate(-0.8 + swing * 1.8);
         c.strokeStyle = '#ddd'; c.lineWidth = 2;
         c.beginPath(); c.moveTo(0, 0); c.lineTo(0, -13); c.stroke();
-        c.strokeStyle = u.type === 'manatarms' ? '#6b4a2b' : '#e6c25a';
+        c.strokeStyle = u.type === 'manatarms' ? '#6b4a2b' : u.type === 'footknight' ? '#9aa1a8' : '#e6c25a';
         c.beginPath(); c.moveTo(-3, -1); c.lineTo(3, -1); c.stroke();
         c.restore();
         c.fillStyle = col;
@@ -1053,6 +1110,53 @@ class Renderer {
         break;
       default:
         c.restore();
+    }
+    c.restore();
+  }
+
+  // A wooden catapult on four wheels. The arm swings up when it throws; a red flag shows
+  // when it has no full crew and cannot move or shoot.
+  drawCatapult(c, u, col, trim) {
+    c.save();
+    c.translate(Math.round(u.x), Math.round(u.y));
+    c.fillStyle = 'rgba(0,0,0,0.3)';
+    c.beginPath(); c.ellipse(0, 7, 16, 5, 0, 0, Math.PI * 2); c.fill();
+    c.scale(u.facing, 1);
+    const wood = '#8a6238', woodD = '#5e4024';
+    // Frame
+    c.fillStyle = wood; c.fillRect(-14, -3, 28, 5);
+    c.fillStyle = woodD; c.fillRect(-14, 1, 28, 2);
+    c.fillStyle = col; c.fillRect(-12, -2, 6, 3);
+    c.fillStyle = trim; c.fillRect(-11, -1.5, 4, 1);
+    // Wheels
+    const spin = u.moving ? u.anim * 6 : 0;
+    for (const wx of [-10, 9]) {
+      c.fillStyle = '#3f2a17'; c.beginPath(); c.arc(wx, 4, 4.5, 0, Math.PI * 2); c.fill();
+      c.strokeStyle = '#a07a4a'; c.lineWidth = 1;
+      c.beginPath(); c.moveTo(wx + Math.cos(spin) * 4, 4 + Math.sin(spin) * 4); c.lineTo(wx - Math.cos(spin) * 4, 4 - Math.sin(spin) * 4); c.stroke();
+    }
+    // Uprights and crossbar
+    c.fillStyle = woodD;
+    c.fillRect(-1, -14, 3, 12); c.fillRect(-4, -15, 9, 3);
+    // Throwing arm: cocked back at rest, flung forward right after a throw.
+    const ang = u.attackAnim > 0 ? -0.6 : -2.5;
+    c.save();
+    c.translate(0, -2);
+    c.rotate(ang);
+    c.strokeStyle = wood; c.lineWidth = 3;
+    c.beginPath(); c.moveTo(-4, 0); c.lineTo(18, 0); c.stroke();
+    // Bucket, loaded with a stone when ready.
+    c.fillStyle = woodD; c.beginPath(); c.arc(18, 0, 3.5, 0, Math.PI * 2); c.fill();
+    if (u.attackAnim <= 0) { c.fillStyle = '#7a756c'; c.beginPath(); c.arc(18, -1, 2.4, 0, Math.PI * 2); c.fill(); }
+    c.restore();
+    // Counterweight rope
+    c.strokeStyle = '#c9b48a'; c.lineWidth = 1;
+    c.beginPath(); c.moveTo(-9, -1); c.lineTo(-3, -6); c.stroke();
+    if (!u.manned && u.owner === this.viewer) {
+      c.scale(u.facing, 1);
+      c.fillStyle = '#e74c3c';
+      c.font = 'bold 10px sans-serif'; c.textAlign = 'center';
+      c.fillText(`👷 ${u.crew ? u.crew.length : 0}/${u.def.crew}`, 0, -32);
     }
     c.restore();
   }

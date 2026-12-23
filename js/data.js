@@ -84,6 +84,12 @@ const UNITS = {
     sight: 7, cost: { food: 60, gold: 60, iron: 30 }, time: 20, tags: ['infantry'], bonus: { ranged: 4 }, mounted: 'mediumhorse',
     desc: 'Comes riding a medium horse. Runs down archers, fears spearmen. Can dismount and fight on foot.',
   },
+  // A knight who fights on foot: trained at the Stable, no horse, heavier armour than a Man-at-Arms.
+  footknight: {
+    name: 'Foot Knight', icon: '🗡️', hp: 100, atk: 11, armor: 3, range: 0.4, cooldown: 1.8, speed: 50,
+    sight: 6, cost: { food: 60, gold: 50, iron: 35 }, time: 18, tags: ['infantry'], bonus: { infantry: 2, civilian: 3 },
+    desc: 'A knight in full plate who fights on foot. Tougher than a Man-at-Arms. Can mount a horse from the Paddock.',
+  },
   // Horses are units of their own, bred at the Paddock. Any villager or soldier can mount one
   // (right-click the horse) and dismount again. A rider adds the horse's hp and armour and
   // moves at its speed. Mounted villagers cannot gather or build, but they haul resources.
@@ -102,6 +108,16 @@ const UNITS = {
     cost: { food: 90, gold: 30, iron: 15 }, time: 30, tags: ['horse'], horse: true, haul: 70,
     desc: 'Slowest, in heavy barding. A mounted villager hauls 70.',
   },
+  // Siege engines are built at the Siege Workshop. A catapult only moves and shoots while two
+  // soldiers crew it (see SIEGE_CREW): right-click it with them. Its stones land where the
+  // target stood when they were thrown and hurt everything close by. It cannot hit units
+  // standing right next to it (minRange, in tiles), and takes no population (its crew does).
+  catapult: {
+    name: 'Catapult', icon: '☄️', hp: 160, atk: 22, armor: 2, range: 10, minRange: 3, cooldown: 5, speed: 30,
+    sight: 6, cost: { wood: 180, gold: 90 }, time: 30, tags: ['siege'], bonus: { building: 80, siege: 20 },
+    siege: true, crew: 2, splash: 1, projectile: true,
+    desc: 'Hurls stones over walls. Needs a crew of two men-at-arms or archers to move and shoot. Wrecks buildings and packed troops, but cannot hit enemies right next to it.',
+  },
   // Unique units, trained at the Castle by their empire only.
   paladin: {
     name: 'Royal Paladin', icon: '🛡️', hp: 100, atk: 13, armor: 3, range: 0.4, cooldown: 1.7, speed: 52,
@@ -115,10 +131,8 @@ const UNITS = {
   },
 };
 
-// A leader sheltering in a Town Center or Castle (BUILDINGS.x.shelter) cannot be reached, heals
-// SHELTER_HEAL times faster, and the building shoots SHELTER_ARROWS more arrows.
-const SHELTER_HEAL = 4;
-const SHELTER_ARROWS = 2;
+// Who can crew a siege engine.
+const SIEGE_CREW = ['manatarms', 'archer', 'longbowman'];
 
 const BUILDINGS = {
   towncenter: {
@@ -144,10 +158,14 @@ const BUILDINGS = {
   archeryrange: { name: 'Archery Range', icon: '🏹', size: 3, hp: 1200, armor: 2, cost: { wood: 175, gold: 25 },
     time: 35, sight: 5, trains: ['archer'], requires: 'barracks', desc: 'Trains archers.' },
   stable: { name: 'Stable', icon: '🐎', size: 3, hp: 1200, armor: 2, cost: { wood: 175, stone: 50 }, time: 35,
-    sight: 5, trains: ['knight'], requires: 'barracks', desc: 'Trains knights, who come riding a medium horse.' },
+    sight: 5, trains: ['knight', 'footknight'], requires: 'barracks',
+    desc: 'Trains knights, who come riding a medium horse, and foot knights, who fight on foot.' },
   paddock: { name: 'Paddock', icon: '🐴', size: 3, hp: 700, armor: 1, cost: { wood: 120 }, time: 25, sight: 4,
     trains: ['lighthorse', 'mediumhorse', 'heavyhorse'], requires: 'mill',
     desc: 'Breeds light, medium and heavy horses. Right-click a horse with a villager or soldier to mount it.' },
+  siegeworkshop: { name: 'Siege Workshop', icon: '🛠️', size: 3, hp: 1200, armor: 2, cost: { wood: 200, iron: 50 }, time: 40,
+    sight: 5, trains: ['catapult'], requires: 'barracks',
+    desc: 'Builds catapults. Each needs two men-at-arms or archers to crew it.' },
   tower: { name: 'Watch Tower', icon: '🗼', size: 2, hp: 900, armor: 3, cost: { wood: 25, stone: 125 }, time: 40,
     sight: 9, attack: { atk: 6, range: 7, cooldown: 2, arrows: 1 }, desc: 'Defensive tower that shoots arrows.' },
   castle: {
@@ -161,7 +179,7 @@ const BUILDINGS = {
 // the page and V is Stop).
 const BUILD_MENU = {
   economy: ['house', 'farm', 'mill', 'lumbercamp', 'miningcamp', 'market', 'paddock', 'towncenter'],
-  military: ['barracks', 'archeryrange', 'stable', 'tower', 'castle'],
+  military: ['barracks', 'archeryrange', 'stable', 'siegeworkshop', 'tower', 'castle'],
 };
 
 const EMPIRES = {
@@ -174,7 +192,7 @@ const EMPIRES = {
     description: 'A proud highland kingdom of knightly orders and golden wheat fields.',
     leader: 'King Edric',
     bonuses: [
-      'Chivalric Orders: Knights and Royal Paladins have +20% HP',
+      'Chivalric Orders: Knights, Foot Knights and Royal Paladins have +20% HP',
       'Royal Granaries: farmers gather 15% faster',
       'Crown Masons: Castles are built 25% faster',
     ],
@@ -183,7 +201,7 @@ const EMPIRES = {
       'Heavy Plate: Spearmen and Men-at-Arms move 10% slower',
     ],
     mods: {
-      unitHp: { knight: 1.2, paladin: 1.2 },
+      unitHp: { knight: 1.2, footknight: 1.2, paladin: 1.2 },
       gather: { farm: 1.15 },
       buildTime: { castle: 0.75 },
       unitCost: { archer: 1.25 },

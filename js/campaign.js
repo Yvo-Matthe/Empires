@@ -38,9 +38,9 @@ const CHARACTER_NAMES = ['Sir Aldric', 'Lady Maren', 'Sir Godfrey', 'Lady Elsbet
   'Lady Adela', 'Sir Hugo', 'Lady Sibylla', 'Sir Reynard', 'Lady Cecily', 'Sir Walter', 'Lady Joan', 'Sir Geoffrey', 'Lady Agnes'];
 
 // Gold price to recruit one unit on the world map.
-const RECRUIT_COST = { spearman: 35, manatarms: 60, archer: 55, knight: 95, paladin: 125, longbowman: 75 };
+const RECRUIT_COST = { spearman: 35, manatarms: 60, archer: 55, knight: 95, footknight: 80, paladin: 125, longbowman: 75 };
 // Rough fighting value of each unit, used by auto-resolve and the AI.
-const UNIT_POWER = { spearman: 1, manatarms: 1.6, archer: 1.3, knight: 2.4, paladin: 3.3, longbowman: 1.7, leader: 4 };
+const UNIT_POWER = { spearman: 1, manatarms: 1.6, archer: 1.3, knight: 2.4, footknight: 2, paladin: 3.3, longbowman: 1.7, leader: 4 };
 
 // Map coordinates are in a 1000 x 640 space. Owner: 0 = west country, 1 = east country, 2 = free lords.
 // Income is paid every month.
@@ -164,7 +164,7 @@ class World {
   recruitLimit(prov) { return (PROVINCES[prov].capital ? 8 : 4) + (this.s.provinces[prov].governor ? GOVERNOR_RECRUITS : 0); }
   recruitable(owner) {
     const unique = this.empireOf(owner).unique;
-    return ['spearman', 'manatarms', 'archer', 'knight', unique].map((t) => ({ type: t, cost: this.recruitCost(owner, t) }));
+    return ['spearman', 'manatarms', 'archer', 'footknight', 'knight', unique].map((t) => ({ type: t, cost: this.recruitCost(owner, t) }));
   }
   // Empire weaknesses carry over: a unit that costs more in battle costs more here too.
   recruitCost(owner, type) {

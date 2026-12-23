@@ -222,6 +222,21 @@ test('knights ride out mounted, can dismount, and snapshots carry the mount', ()
   assert.ok(g.unitDef(0, 'knight', null).tags.includes('infantry'));
 });
 
+test('the stable also trains a foot knight with no horse, tougher than a man-at-arms', () => {
+  const { g, tc } = paddockGame();
+  const stable = g.addBuilding(0, 'stable', tc.tx - 6, tc.ty, true);
+  g.addBuilding(0, 'house', tc.tx, tc.ty + 6, true);
+  assert.ok(g.trainable(stable).includes('footknight'));
+  assert.ok(!g.cmdTrain(stable, 'footknight').error);
+  run(g, 19);
+  const k = g.entities.find((e) => e.type === 'footknight');
+  assert.ok(k, 'a foot knight was trained');
+  assert.strictEqual(k.mount, null);
+  assert.ok(k.def.tags.includes('infantry'));
+  const maa = g.unitDef(1, 'manatarms'), fk = g.unitDef(1, 'footknight');
+  assert.ok(fk.hp > maa.hp && fk.atk > maa.atk && fk.armor > maa.armor);
+});
+
 test('a mounted villager hunts deer from the saddle but gets off the horse to gather anything else', () => {
   const { g, paddock } = paddockGame();
   g.cmdTrain(paddock, 'lighthorse');

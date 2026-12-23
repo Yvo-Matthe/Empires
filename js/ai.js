@@ -326,7 +326,7 @@ class AIController {
       const options = g.trainable(b);
       let type = options[0];
       if (b.type === 'barracks') type = enemyCav > 3 && this.rng() < 0.6 ? 'spearman' : this.rng() < 0.65 ? 'manatarms' : 'spearman';
-      if (b.type === 'stable' && enemyArch > 4) type = 'knight';
+      if (b.type === 'stable') type = enemyArch > 4 || this.rng() < 0.6 ? 'knight' : 'footknight';
       const cost = g.unitDef(this.pid, type).cost;
       let ok = true;
       for (const k in cost) if (p.res[k] - cost[k] < reserve[k]) ok = false;

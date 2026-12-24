@@ -325,6 +325,12 @@ class Game {
     return r;
   }
   carryCap(pid) { return CARRY_CAP + this.techEffect(pid, 'carry'); }
+  // Food a newly planted (or replanted) farm holds: the best farm tech, or FARM_FOOD.
+  farmFood(pid) {
+    let v = FARM_FOOD;
+    for (const t in this.players[pid].techs) v = Math.max(v, TECHS[t].effect.farmFood || 0);
+    return v;
+  }
   // Combined effect of a player's finished techs: speed multiplies, carry adds.
   techEffect(pid, key) {
     let v = key === 'carry' ? 0 : 1;
@@ -383,6 +389,8 @@ class Game {
       this.occupied[i] = b.id;
       if (!def.walkable) this.map.block[i] = B_BUILDING;
     }
+    // Each farm has its own Auto-replant switch. AI players always replant.
+    if (def.farm) { b.food = this.farmFood(pid); b.replant = !!(this.players[pid] && this.players[pid].ai); }
     this.entities.push(b);
     this.byId.set(b.id, b);
     if (!def.walkable) this.ejectUnits(b);
@@ -1373,11 +1381,48 @@ class Game {
     if (!t || t.dead) return false;
     if (t.entity === 'node') return t.amount > 0;
     if (t.entity === 'building' && t.def.farm && t.owner === u.owner && t.complete) {
+      if (!(t.food > 0) && !t.replant) return false;
       if (t.worker === null || t.worker === u.id) return true;
       const w = this.byId.get(t.worker);
       return !w || w.dead || !w.order || w.order.target !== t;
     }
     return false;
+  }
+
+  // A farm has given all its food. With Auto-replant on it is replanted for replantCost
+  // (or waits until there is enough wood); otherwise the farm is gone.
+  farmEmpty(b) {
+    if (b.dead || b.food > 0) return;
+    if (b.replant) {
+      const cost = this.replantCost(b.owner), p = this.players[b.owner];
+      if (canAfford(p.res, cost)) {
+        pay(p.res, cost);
+        b.food = this.farmFood(b.owner);
+        b.waiting = false;
+        this.events.push({ type: 'farm', owner: b.owner, what: 'replanted', x: b.x, y: b.y });
+      } else if (!b.waiting) {
+        b.waiting = true;
+        this.events.push({ type: 'farm', owner: b.owner, what: 'waiting', x: b.x, y: b.y });
+      }
+      return;
+    }
+    this.events.push({ type: 'farm', owner: b.owner, what: 'died', x: b.x, y: b.y });
+    this.kill(b, null);
+  }
+
+  replantCost(pid) {
+    const cost = {}, full = this.buildingCost(pid, 'farm');
+    for (const k in full) cost[k] = Math.round(full[k] * REPLANT_COST);
+    return cost;
+  }
+
+  // Turn Auto-replant on or off for each of these farms.
+  cmdReplant(farms, on) {
+    for (const b of farms) {
+      if (!b || b.dead || !b.def.farm) continue;
+      b.replant = !!on;
+      if (b.complete && !(b.food > 0)) this.farmEmpty(b);
+    }
   }
 
   nodeKind(t) { return t.entity === 'node' ? t.kind : 'farm'; }
@@ -1444,13 +1489,16 @@ class Game {
       if (t.entity === 'building') t.worker = u.id;
       u.facing = t.x < u.x ? -1 : 1;
       u.carry.res = res;
-      const amt = Math.min(this.gatherRate(u.owner, this.nodeKind(t)) * dt, t.entity === 'node' ? t.amount : Infinity);
+      const amt = Math.min(this.gatherRate(u.owner, this.nodeKind(t)) * dt, t.entity === 'node' ? t.amount : t.food);
       u.carry.amount += amt;
-      u.working = true;
+      u.working = amt > 0; // a used-up farm waiting for wood to replant has nothing to give yet
       if (t.entity === 'node') {
         t.amount -= amt;
         this.dirtyNodes.add(t);
         if (t.amount <= 0.0001) this.depleteNode(t);
+      } else {
+        t.food -= amt;
+        if (t.food <= 0.0001) { t.food = 0; this.farmEmpty(t); }
       }
       return;
     }
@@ -1590,6 +1638,7 @@ class Game {
   // ---------- buildings ----------
   updateBuilding(b, dt) {
     if (!b.complete) return;
+    if (b.def.farm && b.waiting) this.farmEmpty(b);
     if (b.research) {
       const r = b.research;
       r.progress += dt / TECHS[r.tech].time;

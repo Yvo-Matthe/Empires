@@ -13,9 +13,13 @@ const RES_ICON = { food: '🍖', wood: '🪵', stone: '🪨', gold: '🪙', iron
 const START_RES = { food: 200, wood: 200, stone: 150, gold: 100, iron: 50 };
 
 // Gather rates in resource per second, keyed by node kind. Hunting and fishing are the
-// fastest food but run out; farms are slow but never do.
+// fastest food; farms are slower and run out after FARM_FOOD food (more with farm techs).
 const GATHER_RATE = { berries: 0.6, deer: 0.85, fish: 0.6, farm: 0.45, tree: 0.5, stone: 0.4, gold: 0.45, iron: 0.38 };
 const NODE_AMOUNT = { berries: 125, deer: 140, fish: 200, tree: 100, stone: 350, gold: 400, iron: 350 };
+// Food in a freshly planted farm. Farm techs raise it (effect.farmFood); the highest one counts.
+const FARM_FOOD = 100;
+// Replanting a used-up farm reuses the field, so it costs this share of a new farm.
+const REPLANT_COST = 0.5;
 const NODE_RES = { berries: 'food', deer: 'food', fish: 'food', farm: 'food', tree: 'wood', stone: 'stone', gold: 'gold', iron: 'iron' };
 const NODE_NAME = { tree: 'Tree', berries: 'Berry Bush', deer: 'Deer', fish: 'Fish Shoal', stone: 'Stone Deposit',
   gold: 'Gold Mine', iron: 'Iron Vein' };
@@ -28,9 +32,11 @@ const TECHS = {
   handcarts: { name: 'Handcarts', icon: '🛒', at: 'towncenter', cost: { food: 100, wood: 150 }, time: 40,
     effect: { carry: 5, speed: 1.1 }, desc: 'Villagers carry 5 more and walk 10% faster.' },
   horsecollar: { name: 'Horse Collar', icon: '🐴', at: 'mill', cost: { food: 75, wood: 75 }, time: 25,
-    effect: { gather: { farm: 1.15 } }, desc: 'Farmers work 15% faster.' },
+    effect: { gather: { farm: 1.15 }, farmFood: 125 }, desc: 'Farmers work 15% faster. New farms hold 125 food.' },
   heavyplough: { name: 'Heavy Plough', icon: '🪚', at: 'mill', cost: { food: 150, wood: 125 }, time: 40, requires: 'horsecollar',
-    effect: { gather: { farm: 1.15 } }, desc: 'Farmers work another 15% faster.' },
+    effect: { gather: { farm: 1.15 }, farmFood: 175 }, desc: 'Farmers work another 15% faster. New farms hold 175 food.' },
+  croprotation: { name: 'Crop Rotation', icon: '🌱', at: 'mill', cost: { food: 250, wood: 200 }, time: 50, requires: 'heavyplough',
+    effect: { farmFood: 200 }, desc: 'New farms hold 200 food.' },
   foraging: { name: 'Hunting and Nets', icon: '🎣', at: 'mill', cost: { food: 50, wood: 100 }, time: 25,
     effect: { gather: { berries: 1.2, deer: 1.2, fish: 1.2 } }, desc: 'Berries, hunting and fishing 20% faster.' },
   fellingaxes: { name: 'Felling Axes', icon: '🪓', at: 'lumbercamp', cost: { food: 75, wood: 50 }, time: 25,
@@ -143,7 +149,7 @@ const BUILDINGS = {
   house: { name: 'House', icon: '🏠', size: 2, hp: 500, armor: 1, cost: { wood: 30 }, time: 15, pop: 5, sight: 3,
     desc: 'Supports 5 population.' },
   farm: { name: 'Farm', icon: '🌾', size: 3, hp: 300, armor: 0, cost: { wood: 60 }, time: 12, sight: 2, farm: true,
-    walkable: true, desc: 'An endless food source worked by one villager.' },
+    walkable: true, desc: 'Worked by one villager. Holds 100 food (more with farm upgrades at the Mill), then it is used up. Turn on Auto-replant to replant it for half its wood cost when it runs out.' },
   mill: { name: 'Mill', icon: '🌀', size: 2, hp: 600, armor: 1, cost: { wood: 100 }, time: 20, sight: 4,
     dropoff: ['food'], desc: 'Food drop-off point for berries, hunters, fishers and farms. Researches food upgrades.' },
   lumbercamp: { name: 'Lumber Camp', icon: '🪓', size: 2, hp: 600, armor: 1, cost: { wood: 100 }, time: 20, sight: 4,

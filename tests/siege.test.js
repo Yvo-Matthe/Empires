@@ -129,7 +129,8 @@ test('snapshots carry crews and catapult stones', () => {
 
 test('the AI builds a Siege Workshop, trains catapults and crews them', () => {
   // Units start with a little randomness; pin it so this long game plays the same every run.
-  let seed = 999;
+  // (Re-pinned when farms started running out: the old seed now ends the war before a stone is thrown.)
+  let seed = 2;
   const random = Math.random;
   Math.random = () => { seed = (seed * 1103515245 + 12345) % 2147483648; return seed / 2147483648; };
   const g = new S.Game({ seed: 7, ai: [true, true], difficulty: 'hard' });

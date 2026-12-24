@@ -724,7 +724,10 @@ class Renderer {
         c.fillStyle = '#6b4f2c'; c.fillRect(x + 2, y + 2, w - 4, h - 4);
         const grow = (Math.sin(this.game.time / 20 + b.id) + 1) / 2;
         c.fillStyle = `hsl(${100 - grow * 55}, 55%, ${35 + grow * 12}%)`;
-        for (let k = 6; k < h - 4; k += 6) c.fillRect(x + 5, y + k, w - 10, 3);
+        // Crop rows are harvested away as the farm's food runs down; a used-up farm is bare soil.
+        const left = b.complete && b.food !== undefined ? Math.min(1, b.food / this.game.farmFood(b.owner)) : 1;
+        for (let k = 6; k < h - 4; k += 6) if (k <= 6 + (h - 10) * left) c.fillRect(x + 5, y + k, w - 10, 3);
+        if (b.replant && b.owner === this.viewer) { c.font = '10px sans-serif'; c.fillText('🔁', x + w - 14, y + 13); }
         c.strokeStyle = '#9b7a4b'; c.lineWidth = 2; c.strokeRect(x + 2, y + 2, w - 4, h - 4);
         c.fillStyle = col; c.fillRect(x + 2, y + 2, 5, 5);
         break;

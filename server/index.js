@@ -132,6 +132,7 @@ class Match {
       case 'cancel': if (own(b) && b.entity === 'building') g.cmdCancel(b, num(m.i)); break;
       case 'research': if (own(b) && b.entity === 'building' && typeof m.tech === 'string') { const r = g.cmdResearch(b, m.tech); if (r.error) notice(r.error); } break;
       case 'cancelResearch': if (own(b) && b.entity === 'building') g.cmdCancelResearch(b); break;
+      case 'replant': if (Array.isArray(m.u)) g.cmdReplant(m.u.map((id) => g.byId.get(id)).filter((e) => own(e) && e.entity === 'building' && e.def.farm), !!m.on); break;
       case 'trade': {
         if (!own(b) || b.entity !== 'building' || typeof m.res !== 'string') return;
         const r = g.cmdTrade(slot, b, m.res, m.a === 'buy' ? 'buy' : 'sell');

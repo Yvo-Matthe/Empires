@@ -1762,10 +1762,14 @@ class Game {
       return;
     }
     u.working = false;
+    u.repathT -= dt;
     if (!u.path.length) {
       if (this.edgeDist(u, b) < 1.5 * TILE && this.closeIn(u, b, dt)) return;
+      // A failed search is costly, so after one wait a moment before trying again.
+      if (u.repathT > 0) return;
       this.pathToEntity(u, b);
       if (!u.path.length) {
+        u.repathT = 0.8;
         u.stuck = (u.stuck || 0) + 1;
         if (u.stuck > 5) u.order = null;
         return;

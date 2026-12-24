@@ -70,6 +70,8 @@ test('techs cost resources, speed up gathering and carry more', () => {
   p.res.food = p.res.wood = 1000;
   const tc = g.entities.find((e) => e.owner === 0 && e.type === 'towncenter');
   const mill = g.addBuilding(0, 'mill', tc.tx + 6, tc.ty, true);
+  assert.deepStrictEqual([...g.researchable(mill)].sort(), ['farming', 'foraging'], 'Horse Collar needs Farming');
+  p.techs.farming = true;
   assert.deepStrictEqual([...g.researchable(mill)].sort(), ['foraging', 'horsecollar'], 'Heavy Plough needs Horse Collar');
   const farm = g.gatherRate(0, 'farm');
   assert.ok(g.cmdResearch(mill, 'horsecollar').ok);
@@ -207,19 +209,62 @@ test('a mounted hauler takes loads from gatherers so they work more', () => {
   assert.ok(hauled > alone * 1.15, `with a hauler ${hauled} wood, without ${alone}`);
 });
 
-test('knights ride out mounted, can dismount, and snapshots carry the mount', () => {
+test('knights leave the stable on foot, tougher than a man-at-arms, and ride once given a horse', () => {
   const { g, tc } = paddockGame();
   const stable = g.addBuilding(0, 'stable', tc.tx - 6, tc.ty, true);
   g.addBuilding(0, 'house', tc.tx, tc.ty + 6, true);
-  g.cmdTrain(stable, 'knight');
-  run(g, 21);
+  assert.ok(!g.cmdTrain(stable, 'knight').error);
+  // Every soldier is trained from a man: put one inside the Stable.
+  const man = g.addUnit(0, 'peasant', stable.x, stable.y);
+  man.female = false;
+  man.inside = stable.id;
+  stable.recruits.push(man.id);
+  run(g, 19);
   const k = g.entities.find((e) => e.type === 'knight');
+  assert.ok(k, 'a knight was trained');
+  assert.strictEqual(k.mount, null, 'no horse yet');
+  assert.ok(k.def.tags.includes('infantry'));
+  const maa = g.unitDef(1, 'manatarms'), kn = g.unitDef(1, 'knight');
+  assert.ok(kn.hp > maa.hp && kn.atk > maa.atk && kn.armor > maa.armor);
+  const h = g.addUnit(0, 'mediumhorse', k.x + 20, k.y);
+  g.cmdMount([k], h);
+  run(g, 3);
   assert.strictEqual(k.mount, 'mediumhorse');
+  assert.ok(k.def.tags.includes('cavalry'));
   const snap = JSON.parse(JSON.stringify(S.makeSnapshot(g)));
   assert.strictEqual(snap.e.find((e) => e.i === k.id).mt, 'mediumhorse');
   g.cmdDismount([k]);
-  assert.ok(g.entities.some((e) => e.type === 'mediumhorse'), 'the knight can fight on foot and leave the horse');
-  assert.ok(g.unitDef(0, 'knight', null).tags.includes('infantry'));
+  assert.ok(g.entities.some((e) => e.type === 'mediumhorse'), 'the knight can get off and leave the horse');
+});
+
+test('only the leader starts in the saddle: paladins also leave on foot', () => {
+  const g = new S.Game({ seed: 3, empires: ['aldermark', 'valmont'] });
+  const p = g.addUnit(0, 'paladin', 100, 100);
+  assert.strictEqual(p.mount, null);
+  const leader = g.entities.find((e) => e.type === 'leader');
+  assert.ok(leader.def.tags.includes('cavalry'));
+});
+
+test('a castle rally point on heavy horses puts new paladins straight in the saddle', () => {
+  const { g, tc } = paddockGame();
+  g.players[0].empire = S.EMPIRES.aldermark;
+  g.defCache.clear();
+  g.addBuilding(0, 'stable', tc.tx - 6, tc.ty, true);
+  const castle = g.addBuilding(0, 'castle', tc.tx - 6, tc.ty + 6, true);
+  for (let i = 0; i < 3; i++) g.addBuilding(0, 'house', tc.tx + i * 2, tc.ty + 8, true);
+  const h1 = g.addUnit(0, 'heavyhorse', castle.x + 4 * S.TILE, castle.y);
+  g.addUnit(0, 'heavyhorse', castle.x + 4 * S.TILE, castle.y + 20);
+  g.cmdRally(castle, h1.x, h1.y, h1);
+  assert.ok(!g.cmdTrain(castle, 'paladin').error);
+  assert.ok(!g.cmdTrain(castle, 'paladin').error);
+  // Castle soldiers come from men who walk in.
+  const men = g.entities.filter((e) => e.owner === 0 && e.type === 'peasant' && !e.female).slice(0, 2);
+  g.cmdSmart(0, men, castle.x, castle.y, castle);
+  run(g, 90);
+  const pals = g.entities.filter((e) => e.type === 'paladin' && !e.dead);
+  assert.strictEqual(pals.length, 2);
+  assert.strictEqual(pals.map((u) => u.mount).join(), 'heavyhorse,heavyhorse');
+  assert.strictEqual(g.entities.filter((e) => e.type === 'heavyhorse' && !e.dead).length, 0);
 });
 
 test('a mounted villager hunts deer from the saddle but gets off the horse to gather anything else', () => {
@@ -260,4 +305,40 @@ test('right-clicking a gatherer with a mounted villager hauls for it', () => {
   assert.strictEqual(rider.order.type, 'haul');
   assert.strictEqual(rider.order.target, tree);
   assert.strictEqual(rider.mount, 'mediumhorse');
+});
+
+test('gatherers shoved aside by passing soldiers get back to work on their own', () => {
+  // Soldiers keep marching through villagers chopping at the edge of a wood. A shove can leave
+  // a villager where the straight line back to its tree runs into another tree; it used to walk
+  // on the spot there forever until the player gave the order again.
+  for (const seed of [2, 3, 7]) {
+    const g = new S.Game({ seed, ai: [false, false] });
+    const tc = g.entities.find((e) => e.owner === 0 && e.type === 'towncenter');
+    const vs = [], ss = [];
+    for (let i = 0; i < 12; i++) vs.push(g.addUnit(0, 'peasant', tc.x + 70, tc.y + 70));
+    for (let i = 0; i < 16; i++) ss.push(g.addUnit(0, 'spearman', tc.x + 70, tc.y - 70));
+    const near = (k) => g.map.nodes.filter((n) => n.kind === k).sort((a, b) => Math.hypot(a.x - tc.x, a.y - tc.y) - Math.hypot(b.x - tc.x, b.y - tc.y))[0];
+    g.cmdGather(vs.slice(0, 8), near('tree'));
+    g.cmdGather(vs.slice(8), near('gold'));
+    const still = new Map();
+    let rnd = 7;
+    for (let i = 0; i < 20 * 300; i++) {
+      if (i % 60 === 0) {
+        const v = vs[(i / 60) % vs.length];
+        rnd = (rnd * 16807) % 2147483647;
+        const ox = (rnd % 200) - 100, oy = ((rnd >> 8) % 200) - 100;
+        g.cmdMove(ss, v.x + ox, v.y + oy);
+      }
+      g.step();
+      g.events.length = 0;
+      for (const v of vs) {
+        assert.ok(v.order, `villager ${v.id} stopped working (seed ${seed})`);
+        const key = `${v.carry.amount}|${v.order.type}|${Math.round(v.x / 8)},${Math.round(v.y / 8)}`;
+        const s = still.get(v.id) || { key: '', t: 0 };
+        if (s.key === key) s.t++; else { s.key = key; s.t = 0; }
+        still.set(v.id, s);
+        assert.ok(s.t < 20 * 15, `villager ${v.id} stuck at ${Math.round(v.x)},${Math.round(v.y)} (seed ${seed})`);
+      }
+    }
+  }
 });

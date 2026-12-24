@@ -14,12 +14,17 @@ function localCommands(game, pid) {
     move: (units, x, y, am) => game.cmdMove(units, x, y, am),
     stop: (units) => game.cmdStop(units),
     dismount: (units) => game.cmdDismount(units),
+    shelter: (units, b) => game.cmdShelter(units, b),
+    leave: (b) => game.cmdLeave(b),
     haul: (units, target) => game.cmdHaul(units, target),
     place: (type, tx, ty, units) => game.cmdPlace(pid, type, tx, ty, units),
-    train: (b, type) => game.cmdTrain(b, type),
+    train: (b, type, female) => game.cmdTrain(b, type, female),
+    callMen: (b) => game.cmdCallMen(b),
+    release: (b) => game.cmdReleaseRecruits(b),
     cancel: (b, i) => game.cmdCancel(b, i),
     research: (b, tech) => game.cmdResearch(b, tech),
     cancelResearch: (b) => game.cmdCancelResearch(b),
+    replant: (farms, on) => game.cmdReplant(farms, on),
     trade: (b, res, action) => game.cmdTrade(pid, b, res, action),
     rally: (b, x, y, target) => game.cmdRally(b, x, y, target),
     del: (e) => game.cmdDelete(e),
@@ -67,13 +72,13 @@ function buildMenu() {
   $('realm-year').value = 'hour';
   $('mp-year').value = 'long'; // multiplayer worlds run for hours: one Council vote every 4 hours
   $('cmp-new').onclick = () => openCampaign(new World({
-    empire: App.empire, seed: Math.floor(Math.random() * 1e6), yearLen: yearLength($('cmp-year').value), humans: [0],
+    empire: App.empire, seed: Math.floor(Math.random() * 1e6), yearLen: yearLength($('cmp-year').value), humans: [0], difficulty: $('cmp-difficulty').value,
   }), {});
   $('cmp-continue').onclick = () => { const st = loadCampaignSave(); if (st) openCampaign(new World({ state: st, humans: [0] }), {}); };
   $('cmp-over-menu').onclick = () => { $('cmp-over').classList.add('hidden'); leaveCampaign(); };
   refreshContinue();
   $('mp-create').onclick = () => mpConnect({ t: 'create' });
-  $('mp-create-world').onclick = () => mpConnect({ t: 'createWorld', year: $('mp-year').value });
+  $('mp-create-world').onclick = () => mpConnect({ t: 'createWorld', year: $('mp-year').value, difficulty: $('mp-world-difficulty').value });
   $('mp-join').onclick = () => mpConnect({ t: 'join', code: $('mp-code').value });
   $('mp-start').onclick = () => App.net && App.net.send({ t: 'start' });
   $('mp-add-ai').onclick = () => App.net && App.net.send({ t: 'addAi' });

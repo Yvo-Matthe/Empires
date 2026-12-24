@@ -13,9 +13,13 @@ const RES_ICON = { food: '🍖', wood: '🪵', stone: '🪨', gold: '🪙', iron
 const START_RES = { food: 200, wood: 200, stone: 150, gold: 100, iron: 50 };
 
 // Gather rates in resource per second, keyed by node kind. Hunting and fishing are the
-// fastest food but run out; farms are slow but never do.
+// fastest food; farms are slower and run out after FARM_FOOD food (more with farm techs).
 const GATHER_RATE = { berries: 0.6, deer: 0.85, fish: 0.6, farm: 0.45, tree: 0.5, stone: 0.4, gold: 0.45, iron: 0.38 };
 const NODE_AMOUNT = { berries: 125, deer: 140, fish: 200, tree: 100, stone: 350, gold: 400, iron: 350 };
+// Food in a freshly planted farm. Farm techs raise it (effect.farmFood); the highest one counts.
+const FARM_FOOD = 100;
+// Replanting a used-up farm reuses the field, so it costs this share of a new farm.
+const REPLANT_COST = 0.5;
 const NODE_RES = { berries: 'food', deer: 'food', fish: 'food', farm: 'food', tree: 'wood', stone: 'stone', gold: 'gold', iron: 'iron' };
 const NODE_NAME = { tree: 'Tree', berries: 'Berry Bush', deer: 'Deer', fish: 'Fish Shoal', stone: 'Stone Deposit',
   gold: 'Gold Mine', iron: 'Iron Vein' };
@@ -27,10 +31,14 @@ const MINERALS = ['gold', 'stone', 'iron'];
 const TECHS = {
   handcarts: { name: 'Handcarts', icon: '🛒', at: 'towncenter', cost: { food: 100, wood: 150 }, time: 40,
     effect: { carry: 5, speed: 1.1 }, desc: 'Villagers carry 5 more and walk 10% faster.' },
-  horsecollar: { name: 'Horse Collar', icon: '🐴', at: 'mill', cost: { food: 75, wood: 75 }, time: 25,
-    effect: { gather: { farm: 1.15 } }, desc: 'Farmers work 15% faster.' },
+  farming: { name: 'Farming', icon: '🌾', at: 'mill', cost: { wood: 75 }, time: 20,
+    effect: {}, desc: 'Teaches your villagers to farm: unlocks building farms.' },
+  horsecollar: { name: 'Horse Collar', icon: '🐴', at: 'mill', cost: { food: 75, wood: 75 }, time: 25, requires: 'farming',
+    effect: { gather: { farm: 1.15 }, farmFood: 125 }, desc: 'Farmers work 15% faster. New farms hold 125 food.' },
   heavyplough: { name: 'Heavy Plough', icon: '🪚', at: 'mill', cost: { food: 150, wood: 125 }, time: 40, requires: 'horsecollar',
-    effect: { gather: { farm: 1.15 } }, desc: 'Farmers work another 15% faster.' },
+    effect: { gather: { farm: 1.15 }, farmFood: 175 }, desc: 'Farmers work another 15% faster. New farms hold 175 food.' },
+  croprotation: { name: 'Crop Rotation', icon: '🌱', at: 'mill', cost: { food: 250, wood: 200 }, time: 50, requires: 'heavyplough',
+    effect: { farmFood: 200 }, desc: 'New farms hold 200 food.' },
   foraging: { name: 'Hunting and Nets', icon: '🎣', at: 'mill', cost: { food: 50, wood: 100 }, time: 25,
     effect: { gather: { berries: 1.2, deer: 1.2, fish: 1.2 } }, desc: 'Berries, hunting and fishing 20% faster.' },
   fellingaxes: { name: 'Felling Axes', icon: '🪓', at: 'lumbercamp', cost: { food: 75, wood: 50 }, time: 25,
@@ -59,34 +67,35 @@ const UNITS = {
   peasant: {
     name: 'Villager', icon: '🧑‍🌾', hp: 40, atk: 3, armor: 0, range: 0.4, cooldown: 1.5, speed: 56,
     sight: 6, cost: { food: 50 }, time: 10, tags: ['civilian'], worker: true,
-    desc: 'Men and women of your realm. They gather resources and construct buildings.',
+    desc: 'Men and women of your realm. They gather resources and construct buildings. Men can enlist as soldiers.',
   },
   // Every player has exactly one leader. It cannot be trained: if it dies, that player is out.
   leader: {
     name: 'Leader', icon: '👑', hp: 320, atk: 14, armor: 3, range: 0.4, cooldown: 1.6, speed: 72,
     sight: 9, cost: {}, time: 0, tags: ['cavalry', 'leader'], bonus: { infantry: 3 }, regen: 1.5,
-    desc: 'You, in the field. Strong, and slowly heals out of combat, but if your leader falls, your reign ends.',
+    desc: 'You, in the field, on an elite heavy horse. Strong, and slowly heals out of combat, but if your leader falls, your reign ends.',
   },
   spearman: {
     name: 'Spearman', icon: '🔱', hp: 55, atk: 4, armor: 0, range: 0.5, cooldown: 1.8, speed: 54,
-    sight: 6, cost: { food: 35, wood: 25 }, time: 12, tags: ['infantry'], bonus: { cavalry: 12 },
-    desc: 'Cheap infantry. Deals heavy bonus damage to cavalry.',
+    sight: 6, cost: { wood: 25 }, time: 12, tags: ['infantry'], bonus: { cavalry: 12 },
+    desc: 'Cheap infantry. Deals heavy bonus damage to cavalry. Trained from a man who enlists at the Barracks.',
   },
   manatarms: {
     name: 'Man-at-Arms', icon: '⚔️', hp: 75, atk: 8, armor: 2, range: 0.4, cooldown: 1.8, speed: 52,
-    sight: 6, cost: { food: 60, gold: 10, iron: 20 }, time: 14, tags: ['infantry'], bonus: { civilian: 3 },
-    desc: 'Armoured swordsman. Solid all-round infantry.',
+    sight: 6, cost: { gold: 10, iron: 20 }, time: 14, tags: ['infantry'], bonus: { civilian: 3 },
+    desc: 'Armoured swordsman. Solid all-round infantry. Trained from a man who enlists at the Barracks.',
   },
   archer: {
     name: 'Archer', icon: '🏹', hp: 35, atk: 5, armor: 0, range: 5, cooldown: 2, speed: 56,
-    sight: 7, cost: { wood: 25, gold: 45 }, time: 14, tags: ['ranged'], bonus: { infantry: 2 },
-    projectile: true, desc: 'Ranged unit. Strong against infantry, weak against cavalry.',
+    sight: 7, cost: { wood: 25, gold: 35 }, time: 14, tags: ['ranged'], bonus: { infantry: 2 },
+    projectile: true, desc: 'Ranged unit. Strong against infantry, weak against cavalry. Trained from a man who enlists at the Archery Range.',
   },
-  // Knights and Paladins leave the stable already mounted (stats below are on foot).
+  // Knights leave the Stable on foot. Mounted cavalry is a knight who gets a horse from the Paddock
+  // (right-click the horse). Only the leader starts in the saddle.
   knight: {
-    name: 'Knight', icon: '🐎', hp: 70, atk: 10, armor: 2, range: 0.4, cooldown: 1.8, speed: 54,
-    sight: 7, cost: { food: 60, gold: 60, iron: 30 }, time: 20, tags: ['infantry'], bonus: { ranged: 4 }, mounted: 'mediumhorse',
-    desc: 'Comes riding a medium horse. Runs down archers, fears spearmen. Can dismount and fight on foot.',
+    name: 'Knight', icon: '🗡️', hp: 95, atk: 11, armor: 3, range: 0.4, cooldown: 1.8, speed: 50,
+    sight: 7, cost: { gold: 50, iron: 35 }, time: 18, tags: ['infantry'], bonus: { ranged: 4, infantry: 2 },
+    desc: 'A knight in full plate who leaves the Stable on foot, tougher than a Man-at-Arms. Give him a horse from the Paddock and he becomes cavalry that runs down archers.',
   },
   // Horses are units of their own, bred at the Paddock. Any villager or soldier can mount one
   // (right-click the horse) and dismount again. A rider adds the horse's hp and armour and
@@ -106,30 +115,54 @@ const UNITS = {
     cost: { food: 90, gold: 30, iron: 15 }, time: 30, tags: ['horse'], horse: true, haul: 70,
     desc: 'Slowest, in heavy barding. A mounted villager hauls 70.',
   },
+  // Siege engines are built at the Siege Workshop. A catapult only moves and shoots while two
+  // soldiers crew it (see SIEGE_CREW): right-click it with them. Its stones land where the
+  // target stood when they were thrown and hurt everything close by. It cannot hit units
+  // standing right next to it (minRange, in tiles), and takes no population (its crew does).
+  catapult: {
+    name: 'Catapult', icon: '☄️', hp: 160, atk: 22, armor: 2, range: 10, minRange: 3, cooldown: 5, speed: 30,
+    sight: 6, cost: { wood: 180, gold: 90 }, time: 30, tags: ['siege'], bonus: { building: 80, siege: 20 },
+    siege: true, crew: 2, splash: 1, projectile: true,
+    desc: 'Hurls stones over walls. Needs a crew of two men-at-arms or archers to move and shoot. Wrecks buildings and packed troops, but cannot hit enemies right next to it.',
+  },
   // Unique units, trained at the Castle by their empire only.
   paladin: {
     name: 'Royal Paladin', icon: '🛡️', hp: 100, atk: 13, armor: 3, range: 0.4, cooldown: 1.7, speed: 52,
-    sight: 7, cost: { food: 80, gold: 80, iron: 30 }, time: 24, tags: ['infantry'], bonus: { ranged: 5, infantry: 2 },
-    mounted: 'heavyhorse', unique: true, desc: 'Aldermark unique unit. Elite holy knight in gilded plate on a heavy horse.',
+    sight: 7, cost: { food: 20, gold: 80, iron: 30 }, time: 24, tags: ['infantry'], bonus: { ranged: 5, infantry: 2 },
+    unique: true, desc: 'Aldermark unique unit. Elite holy knight in gilded plate. Leaves the Castle on foot: give him a heavy horse from the Paddock.',
   },
   longbowman: {
     name: 'Longbowman', icon: '🎯', hp: 40, atk: 6, armor: 1, range: 7, cooldown: 2, speed: 54,
-    sight: 8, cost: { wood: 35, gold: 40 }, time: 16, tags: ['ranged'], bonus: { infantry: 3 },
+    sight: 8, cost: { wood: 35, gold: 30 }, time: 16, tags: ['ranged'], bonus: { infantry: 3 },
     projectile: true, unique: true, desc: 'Valmont unique unit. Outranges every other archer.',
   },
 };
+
+// You choose a man or a woman at the Town Center. Both work the same, but a man costs more
+// (MAN_COST, instead of the villager cost above) because he can enlist: every soldier comes from
+// a man. Send him to a building marked enlist (Barracks, Archery Range, Stable, Castle; right-click
+// it) and he trains into one of the soldiers it lists, so a soldier's own cost is just his gear.
+const MAN_COST = { food: 60 };
+const VILLAGER_ICON = { man: '👨‍🌾', woman: '👩‍🌾' };
+
+// Who can crew a siege engine.
+const SIEGE_CREW = ['manatarms', 'archer', 'longbowman'];
+// A leader sheltering in a Town Center or Castle (BUILDINGS.x.shelter) cannot be reached, heals
+// SHELTER_HEAL times faster, and the building shoots SHELTER_ARROWS more arrows.
+const SHELTER_HEAL = 4;
+const SHELTER_ARROWS = 2;
 
 const BUILDINGS = {
   towncenter: {
     name: 'Town Center', icon: '🏛️', size: 4, hp: 2400, armor: 3, cost: { wood: 275, stone: 100 }, time: 80,
     pop: 10, sight: 8, trains: ['peasant'], dropoff: ['food', 'wood', 'stone', 'gold', 'iron'],
-    attack: { atk: 5, range: 6, cooldown: 2, arrows: 1 },
-    desc: 'Heart of your empire. Trains villagers and accepts every resource.',
+    attack: { atk: 5, range: 6, cooldown: 2, arrows: 1 }, shelter: true,
+    desc: 'Heart of your empire. Trains villagers and accepts every resource. Your leader can take shelter inside.',
   },
   house: { name: 'House', icon: '🏠', size: 2, hp: 500, armor: 1, cost: { wood: 30 }, time: 15, pop: 5, sight: 3,
     desc: 'Supports 5 population.' },
-  farm: { name: 'Farm', icon: '🌾', size: 3, hp: 300, armor: 0, cost: { wood: 60 }, time: 12, sight: 2, farm: true,
-    walkable: true, desc: 'An endless food source worked by one villager.' },
+  farm: { name: 'Farm', icon: '🌾', size: 3, hp: 300, armor: 0, cost: { wood: 60 }, time: 12, sight: 2, farm: true, requires: 'mill', requiresTech: 'farming',
+    walkable: true, desc: 'Needs a Mill and the Farming research. Worked by one villager. Holds 100 food (more with farm upgrades at the Mill), then it is used up. Turn on Auto-replant to replant it for half its wood cost when it runs out.' },
   mill: { name: 'Mill', icon: '🌀', size: 2, hp: 600, armor: 1, cost: { wood: 100 }, time: 20, sight: 4,
     dropoff: ['food'], desc: 'Food drop-off point for berries, hunters, fishers and farms. Researches food upgrades.' },
   lumbercamp: { name: 'Lumber Camp', icon: '🪓', size: 2, hp: 600, armor: 1, cost: { wood: 100 }, time: 20, sight: 4,
@@ -139,20 +172,26 @@ const BUILDINGS = {
   market: { name: 'Market', icon: '⚖️', size: 3, hp: 1400, armor: 2, cost: { wood: 175 }, time: 40, sight: 5, market: true,
     requires: 'mill', desc: 'Buy and sell food, wood, stone and iron for gold. Prices move with every trade.' },
   barracks: { name: 'Barracks', icon: '⚔️', size: 3, hp: 1200, armor: 2, cost: { wood: 175 }, time: 35, sight: 5,
-    trains: ['spearman', 'manatarms'], desc: 'Trains spearmen and men-at-arms.' },
+    trains: ['spearman', 'manatarms'], enlist: true,
+    desc: 'Turns men into spearmen and men-at-arms. Queue a soldier (you pay only his gear), then right-click the Barracks with a male villager: he goes in and comes out a soldier.' },
   archeryrange: { name: 'Archery Range', icon: '🏹', size: 3, hp: 1200, armor: 2, cost: { wood: 175, gold: 25 },
-    time: 35, sight: 5, trains: ['archer'], requires: 'barracks', desc: 'Trains archers.' },
+    time: 35, sight: 5, trains: ['archer'], requires: 'barracks', enlist: true,
+    desc: 'Turns men into archers. Queue an archer (you pay only his bow), then right-click it with a male villager or press Call men.' },
   stable: { name: 'Stable', icon: '🐎', size: 3, hp: 1200, armor: 2, cost: { wood: 175, stone: 50 }, time: 35,
-    sight: 5, trains: ['knight'], requires: 'barracks', desc: 'Trains knights, who come riding a medium horse.' },
+    sight: 5, trains: ['knight'], requires: 'barracks', enlist: true,
+    desc: 'Turns men into knights. Queue a knight (you pay only his plate), then send in a male villager. Knights come out on foot: mount them on horses from the Paddock to make cavalry.' },
   paddock: { name: 'Paddock', icon: '🐴', size: 3, hp: 700, armor: 1, cost: { wood: 120 }, time: 25, sight: 4,
     trains: ['lighthorse', 'mediumhorse', 'heavyhorse'], requires: 'mill',
     desc: 'Breeds light, medium and heavy horses. Right-click a horse with a villager or soldier to mount it.' },
+  siegeworkshop: { name: 'Siege Workshop', icon: '🛠️', size: 3, hp: 1200, armor: 2, cost: { wood: 200, iron: 50 }, time: 40,
+    sight: 5, trains: ['catapult'], requires: 'barracks',
+    desc: 'Builds catapults. Each needs two men-at-arms or archers to crew it.' },
   tower: { name: 'Watch Tower', icon: '🗼', size: 2, hp: 900, armor: 3, cost: { wood: 25, stone: 125 }, time: 40,
     sight: 9, attack: { atk: 6, range: 7, cooldown: 2, arrows: 1 }, desc: 'Defensive tower that shoots arrows.' },
   castle: {
     name: 'Castle', icon: '🏰', size: 4, hp: 4200, armor: 5, cost: { stone: 600, gold: 100 }, time: 120, pop: 10,
-    sight: 10, trains: ['@unique'], requires: 'stable', attack: { atk: 7, range: 8, cooldown: 1.6, arrows: 3 },
-    desc: 'Mighty fortress. Trains your empire\'s unique unit.',
+    sight: 10, trains: ['@unique'], requires: 'stable', attack: { atk: 7, range: 8, cooldown: 1.6, arrows: 3 }, shelter: true, enlist: true,
+    desc: 'Mighty fortress. Turns men into your empire\'s unique unit: queue one, then send in a male villager. Your leader can take shelter inside.',
   },
 };
 
@@ -160,7 +199,7 @@ const BUILDINGS = {
 // the page and V is Stop).
 const BUILD_MENU = {
   economy: ['house', 'farm', 'mill', 'lumbercamp', 'miningcamp', 'market', 'paddock', 'towncenter'],
-  military: ['barracks', 'archeryrange', 'stable', 'tower', 'castle'],
+  military: ['barracks', 'archeryrange', 'stable', 'siegeworkshop', 'tower', 'castle'],
 };
 
 const EMPIRES = {
@@ -203,14 +242,14 @@ const EMPIRES = {
       'Yeomanry: archers have +1 range',
     ],
     weaknesses: [
-      'Few Horses: Knights cost 25% more',
+      'Few Horses: horses cost 25% more',
       'Stony Soil: farmers gather 10% slower',
     ],
     mods: {
       gather: { tree: 1.15, farm: 0.9 },
       buildCost: { tower: { stone: 0.8 }, castle: { stone: 0.8 } },
       unitRange: { archer: 1 },
-      unitCost: { knight: 1.25 },
+      unitCost: { lighthorse: 1.25, mediumhorse: 1.25, heavyhorse: 1.25 },
     },
   },
 };
@@ -231,8 +270,31 @@ EMPIRES.rebels = {
 };
 const PLAYABLE_EMPIRES = Object.keys(EMPIRES).filter((k) => !EMPIRES[k].hidden);
 
+// How the computer plays. Easy hardly ever attacks: a small raid now and then, and only on enemies it has
+// found (seen, or been hit by). Medium scouts, attacks enemies once it finds them and takes the odd free
+// town. Hard knows where everyone is, builds a bigger army, attacks early and often, and takes towns.
+//   gather: gathering speed, workers: villager target, armyCap: most soldiers it keeps,
+//   firstAttack / attackEvery: seconds, waveStart / waveGrow / waveMax: soldiers per attack wave,
+//   scout: sends a soldier to explore, omniscient: always knows where enemies are,
+//   towns: attacks Free Lords towns (Realm), reserve: resources kept back from army training.
 const DIFFICULTY = {
-  easy: { name: 'Easy', gather: 0.8, firstAttack: 600, waveStart: 5, workers: 18 },
-  normal: { name: 'Normal', gather: 1.0, firstAttack: 420, waveStart: 7, workers: 24 },
-  hard: { name: 'Hard', gather: 1.25, firstAttack: 300, waveStart: 9, workers: 30 },
+  easy: {
+    name: 'Easy', gather: 0.8, workers: 16, armyCap: 10, firstAttack: 1200, attackEvery: 540,
+    waveStart: 3, waveGrow: 1, waveMax: 5, scout: false, omniscient: false, towns: false, reserve: 2,
+  },
+  normal: {
+    name: 'Medium', gather: 1.0, workers: 24, armyCap: 40, firstAttack: 480, attackEvery: 180,
+    waveStart: 7, waveGrow: 3, waveMax: 20, scout: true, omniscient: false, towns: true, reserve: 1,
+  },
+  hard: {
+    name: 'Hard', gather: 1.25, workers: 34, armyCap: 90, firstAttack: 270, attackEvery: 80,
+    waveStart: 10, waveGrow: 4, waveMax: 40, scout: true, omniscient: true, towns: true, reserve: 0.5,
+  },
+};
+// The computer rulers of the World Campaign: how big an edge an army wants before it attacks
+// (power ratio), whether it goes after the other country at all, and how much gold it spends on troops.
+const CAMPAIGN_DIFFICULTY = {
+  easy: { name: 'Easy', edge: 2.5, attackCountry: false, reserve: 400 },
+  normal: { name: 'Medium', edge: 1.3, attackCountry: true, reserve: 120 },
+  hard: { name: 'Hard', edge: 1.1, attackCountry: true, reserve: 40 },
 };

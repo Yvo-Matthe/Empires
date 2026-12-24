@@ -17,10 +17,10 @@ test('maps are connected and symmetric for several seeds', () => {
 
 test('empires apply their bonuses', () => {
   const g = new S.Game({ seed: 3, empires: ['aldermark', 'valmont'] });
-  // Knights ride a medium horse, which adds its hp.
-  const knightHp = S.UNITS.knight.hp + S.UNITS.mediumhorse.hp;
-  assert.strictEqual(g.unitDef(0, 'knight').hp, Math.round(knightHp * 1.2));
-  assert.strictEqual(g.unitDef(1, 'knight').hp, knightHp);
+  assert.strictEqual(g.unitDef(0, 'knight').hp, Math.round(S.UNITS.knight.hp * 1.2));
+  assert.strictEqual(g.unitDef(1, 'knight').hp, S.UNITS.knight.hp);
+  // A knight on a medium horse adds the horse's hp.
+  assert.strictEqual(g.unitDef(1, 'knight', 'mediumhorse').hp, S.UNITS.knight.hp + S.UNITS.mediumhorse.hp);
   assert.strictEqual(g.unitDef(1, 'archer').range, S.UNITS.archer.range + 1);
   assert.strictEqual(g.buildingCost(1, 'castle').stone, 480);
   assert.strictEqual(JSON.stringify(g.trainable({ def: S.BUILDINGS.castle, owner: 0 })), JSON.stringify(['paladin']));
@@ -128,7 +128,8 @@ test('units move at the global pace', () => {
 test('empire weaknesses apply', () => {
   const g = new S.Game({ seed: 3, empires: ['aldermark', 'valmont'] });
   assert.strictEqual(g.unitDef(0, 'archer').cost.gold, Math.round(S.UNITS.archer.cost.gold * 1.25));
-  assert.strictEqual(g.unitDef(1, 'knight').cost.gold, Math.round(S.UNITS.knight.cost.gold * 1.25));
-  assert.ok(g.unitDef(0, 'manatarms').speed < g.unitDef(1, 'manatarms').speed);
+  assert.strictEqual(g.unitDef(1, 'mediumhorse').cost.gold, Math.round(S.UNITS.mediumhorse.cost.gold * 1.25));
+  assert.strictEqual(g.unitDef(1, 'knight').cost.gold, S.UNITS.knight.cost.gold);
+  assert.ok(g.unitDef(0, 'manatarms').speed < S.UNITS.manatarms.speed);
   assert.ok(g.gatherRate(1, 'farm') < g.gatherRate(0, 'farm'));
 });

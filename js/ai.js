@@ -11,6 +11,13 @@ class AIController {
     this.nextAttack = this.diff.firstAttack;
     this.alarm = null;
     this.wave = new Set();
+    // Enemy players this AI has found (seen, or been attacked by), and free towns it has seen.
+    // Hard knows where everyone is from the start.
+    this.found = new Set();
+    this.foundTowns = new Set();
+    this.scoutId = 0;
+    this.scoutGoals = null;
+    this.nextScout = 60;
     this.rng = mulberry32(game.seed * 31 + pid);
   }
 
@@ -24,6 +31,7 @@ class AIController {
   onAttacked(target, attacker) {
     const home = this.home();
     if (!home) return;
+    if (attacker && attacker.owner !== undefined && !this.g.players[attacker.owner].neutral) this.found.add(attacker.owner);
     // Only raise the alarm for fights near our base.
     if (dist(target.x, target.y, home.x, home.y) < 22 * TILE) this.alarm = { time: this.g.time, attacker };
   }
@@ -38,14 +46,20 @@ class AIController {
     if (p.defeated) return;
     const mine = g.entities.filter((e) => e.owner === pid && !e.dead);
     const units = mine.filter((e) => e.entity === 'unit');
-    const peasants = units.filter((u) => u.def.worker);
-    const army = units.filter((u) => !u.def.worker && !u.def.horse && u.type !== 'leader');
+    // Men inside a Barracks or on their way to enlist are no longer part of the workforce.
+    const peasants = units.filter((u) => u.def.worker && !u.inside && !(u.order && u.order.type === 'enlist'));
+    // Soldiers crewing a catapult follow it, so they get no orders of their own.
+    let army = units.filter((u) => !u.def.worker && !u.def.horse && u.type !== 'leader' && !(u.order && u.order.type === 'crew'));
     const leader = units.find((u) => u.type === 'leader');
     const blds = mine.filter((e) => e.entity === 'building');
     if (g.battle) { this.battleThink(army, leader); return; }
     const home = this.home();
     if (!home) return;
-    this.ctx = { p, peasants, army, blds, home };
+    const scout = this.scoutId && g.byId.get(this.scoutId);
+    if (scout && !scout.dead) army = army.filter((u) => u !== scout);
+    this.ctx = { p, peasants, army, blds, home, mine };
+    this.discover();
+    this.scout(scout);
 
     this.guardLeader(leader, home);
     this.trainPeasants();
@@ -54,8 +68,10 @@ class AIController {
     this.assignIdle();
     this.research();
     this.haulers();
+    this.warhorses();
     this.trade();
     this.trainArmy();
+    this.crewSiege();
     this.useArmy();
   }
 
@@ -82,24 +98,68 @@ class AIController {
     }
   }
 
-  // The AI keeps its leader safe behind its Town Center.
+  // The AI keeps its leader safe behind its Town Center, and shelters inside its Town Center or
+  // Castle when enemies come close or the leader is badly hurt. Once all is quiet again, out they come.
   guardLeader(leader, home) {
-    if (!leader || leader.order) return;
+    if (!leader) return;
+    const g = this.g;
+    const danger = this.leaderInDanger(leader);
+    if (danger) this.lastDanger = g.time;
+    if (leader.inside) {
+      const quiet = g.time - (this.lastDanger ?? -99) > 20;
+      if (quiet && leader.hp >= leader.maxHp * 0.9) g.cmdLeave(g.byId.get(leader.inside));
+      return;
+    }
+    if (danger || leader.hp < leader.maxHp * 0.4) {
+      if (leader.order && leader.order.type === 'shelter') return;
+      const refuge = g.nearestShelter(leader);
+      if (refuge && dist(refuge.x, refuge.y, leader.x, leader.y) < 30 * TILE) { g.cmdShelter([leader], refuge); return; }
+    }
+    if (leader.order) return;
     const enemy = this.enemyStart();
     const a = Math.atan2(enemy.y * TILE - home.y, enemy.x * TILE - home.x) + Math.PI;
     const x = home.x + Math.cos(a) * 4 * TILE, y = home.y + Math.sin(a) * 4 * TILE;
     if (dist(leader.x, leader.y, x, y) > 3 * TILE) this.g.cmdMove([leader], x, y);
   }
 
+  // Several armed enemies close to the leader (or to wherever the leader shelters).
+  leaderInDanger(leader) {
+    const g = this.g, r = 10 * TILE;
+    let n = 0;
+    g.forEntitiesNear(leader.x, leader.y, r, (e) => {
+      if (e.entity === 'unit' && !e.dead && !e.def.worker && !e.def.horse && g.isEnemy(this.pid, e.owner) &&
+          dist(e.x, e.y, leader.x, leader.y) < r) n++;
+    });
+    return n >= 3;
+  }
+
   count(type, completeOnly = false) {
     return this.ctx.blds.filter((b) => b.type === type && (!completeOnly || b.complete)).length;
+  }
+
+  // Lumberjacks it takes to pay for replanting farms that are being worked.
+  replantWorkers(farms) {
+    const g = this.g;
+    const woodPerFood = (g.replantCost(this.pid).wood || 0) / g.farmFood(this.pid);
+    return farms * woodPerFood * g.gatherRate(this.pid, 'farm') / g.gatherRate(this.pid, 'tree');
   }
 
   trainPeasants() {
     const { peasants, blds } = this.ctx;
     const queued = blds.reduce((s, b) => s + b.queue.filter((q) => q.type === 'peasant').length, 0);
-    if (peasants.length + queued >= this.diff.workers) return;
-    for (const tc of blds) if (tc.type === 'towncenter' && tc.complete && tc.queue.length < 2) this.g.cmdTrain(tc, 'peasant');
+    // Extra villagers cut the wood that keeps the farms replanted.
+    const extra = Math.ceil(this.replantWorkers(blds.filter((b) => b.type === 'farm' && b.complete).length));
+    if (peasants.length + queued >= this.diff.workers + extra) return;
+    // As many men as women at first; once there is a Barracks, two men for every woman,
+    // because men enlist there.
+    const ratio = blds.some((b) => b.def.enlist && b.complete) ? 2 : 1;
+    let men = peasants.filter((u) => !u.female).length + blds.reduce((s, b) => s + b.queue.filter((q) => q.female === false).length, 0);
+    let women = peasants.length - peasants.filter((u) => !u.female).length + blds.reduce((s, b) => s + b.queue.filter((q) => q.female === true).length, 0);
+    for (const tc of blds) {
+      if (tc.type !== 'towncenter' || !tc.complete || tc.queue.length >= 2) continue;
+      const female = women * ratio < men;
+      if (this.g.cmdTrain(tc, 'peasant', female).ok) { if (female) women++; else men++; }
+    }
   }
 
   // Every foundation should have someone working on it.
@@ -127,13 +187,15 @@ class AIController {
   planBuildings() {
     const g = this.g, { p, peasants, blds, home } = this.ctx;
     const building = blds.filter((b) => !b.complete).length;
+    this.saveFor = null;
     if (building >= 2) return;
     const n = peasants.length, t = g.time;
     const want = [];
     const houseBuilding = blds.some((b) => b.type === 'house' && !b.complete);
     if (p.popCap - p.pop <= 4 && p.popCap < MAX_POP && !houseBuilding) want.push('house');
     if (n >= 5 && !this.count('lumbercamp')) want.push('lumbercamp');
-    if (n >= 7 && !this.count('mill') && this.nearest('food', home, 14)) want.push('mill');
+    // The Mill also unlocks farms, so build one even with no wild food nearby.
+    if (n >= 7 && !this.count('mill') && (n >= 8 || this.nearest('food', home, 14))) want.push('mill');
     if (n >= 8 && !this.count('miningcamp')) want.push('miningcamp');
     if (n >= 10 && !this.count('barracks')) want.push('barracks');
     if (this.needFarm()) want.push('farm');
@@ -142,16 +204,28 @@ class AIController {
     if (n >= 12 && this.count('miningcamp') < 2) want.push('miningcamp');
     if (t > 540 && this.count('miningcamp') < 3) want.push('miningcamp');
     if (t > 660 && !this.count('market')) want.push('market');
-    if (t > 600 && !this.count('paddock')) want.push('paddock');
+    if ((t > 600 || this.count('stable')) && !this.count('paddock')) want.push('paddock');
     if (t > 600 && this.count('tower') < 2) want.push('tower');
+    // The workshop goes before the castle: saving up for a castle would hold it back for ages.
+    if (t > 660 && !this.count('siegeworkshop')) want.push('siegeworkshop');
     if (t > 780 && !this.count('castle')) want.push('castle');
     if (t > 720 && this.count('barracks') < 2 && p.res.wood > 350) want.push('barracks');
     if (t > 900 && this.count('lumbercamp') < 2) want.push('lumbercamp');
+    // Hard opponents build a second and third set of production buildings to field bigger armies.
+    if (this.diff.armyCap >= 80) {
+      if (t > 420 && this.count('barracks') < 2) want.push('barracks');
+      if (t > 600 && this.count('archeryrange') < 2) want.push('archeryrange');
+      if (t > 900 && this.count('barracks') < 3 && p.res.wood > 250) want.push('barracks');
+      if (t > 1000 && this.count('stable') < 2) want.push('stable');
+    }
 
     for (const type of want) {
       if (!g.buildingUnlocked(this.pid, type)) continue;
       if (!canAfford(p.res, g.buildingCost(this.pid, type))) {
         if (type === 'house' || type === 'farm') return; // save up for essentials
+        // Hold back army training until the first building we can't afford is paid for,
+        // or a big army would eat every last bit of wood.
+        if (!this.saveFor) this.saveFor = g.buildingCost(this.pid, type);
         continue;
       }
       const spot = this.findSpot(type);
@@ -191,8 +265,7 @@ class AIController {
     const near = { lumbercamp: 'wood', mill: 'food', miningcamp: ['gold', 'iron', 'stone'][this.count('miningcamp') % 3] }[type];
     if (near) {
       const n = this.nearest(near, home, 24);
-      if (!n) return null;
-      anchor = n; minR = 1; maxR = 5;
+      if (n) { anchor = n; minR = 1; maxR = 5; } else if (type !== 'mill') return null;
     } else if (type === 'farm') {
       anchor = this.ctx.blds.find((b) => b.type === 'mill' && b.complete) || home;
       minR = 2; maxR = 16;
@@ -247,6 +320,9 @@ class AIController {
       if (o.type === 'gather' && o.target) have[o.target.entity === 'node' ? o.target.res : 'food']++;
       else if (o.type === 'return' && u.carry.res) have[u.carry.res]++;
     }
+    // Used-up farms are replanted for wood: add enough lumberjacks to pay for that.
+    const farmers = peasants.filter((u) => u.order && u.order.type === 'gather' && u.order.target && u.order.target.entity === 'building').length;
+    if (farmers && peasants.length) ratio.wood += this.replantWorkers(farmers) / peasants.length;
     // Move a villager off a resource that piles up onto one that runs short.
     if (!idle.length && t > 120) {
       const rich = RESOURCES.filter((r) => this.ctx.p.res[r] > 500 && have[r] > 2).sort((a, b) => this.ctx.p.res[b] - this.ctx.p.res[a])[0];
@@ -273,12 +349,17 @@ class AIController {
   // Research economic techs once the basics are covered.
   research() {
     const g = this.g, { p, blds, peasants } = this.ctx;
+    // Farming unlocks farms: research it as soon as there is a Mill, ahead of everything else.
+    const mill = blds.find((b) => b.type === 'mill' && b.complete && !b.research);
+    if (mill && g.researchable(mill).includes('farming')) { g.cmdResearch(mill, 'farming'); return; }
     if (peasants.length < 10) return;
     for (const b of blds) {
       if (!b.complete || b.research) continue;
       for (const tech of g.researchable(b)) {
         const cost = TECHS[tech].cost;
-        if (RESOURCES.every((r) => p.res[r] - (cost[r] || 0) >= (r === 'food' || r === 'wood' ? 120 : 0))) { g.cmdResearch(b, tech); return; }
+        // Bigger farms mean fewer replants, so those come first and need no spare food or wood.
+        const spare = TECHS[tech].effect.farmFood ? 0 : 120;
+        if (RESOURCES.every((r) => p.res[r] - (cost[r] || 0) >= (r === 'food' || r === 'wood' ? spare : 0))) { g.cmdResearch(b, tech); return; }
       }
     }
   }
@@ -288,7 +369,7 @@ class AIController {
     const g = this.g, { p, blds, peasants } = this.ctx;
     const paddock = blds.find((b) => b.type === 'paddock' && b.complete);
     if (!paddock) return;
-    const horses = g.entities.filter((e) => e.owner === this.pid && !e.dead && e.def.horse);
+    const horses = g.entities.filter((e) => e.owner === this.pid && !e.dead && e.type === 'lighthorse');
     const riding = peasants.filter((u) => u.mount);
     const queued = paddock.queue.length;
     if (horses.length + riding.length + queued < 2 && p.res.food > 150) g.cmdTrain(paddock, 'lighthorse');
@@ -300,13 +381,38 @@ class AIController {
     }
   }
 
+  // Knights and paladins leave their buildings on foot: breed warhorses and put them in the saddle.
+  warhorses() {
+    const g = this.g, { p, army, blds } = this.ctx;
+    const paddock = blds.find((b) => b.type === 'paddock' && b.complete);
+    if (!paddock) return;
+    // Only knights that are not fighting walk off to fetch a horse.
+    const knights = army.filter((u) => (u.type === 'knight' || u.type === 'paladin') && !u.mount &&
+      (!u.order || u.order.type === 'move' || u.order.type === 'attackMove' || u.order.type === 'mount'));
+    const horses = g.entities.filter((e) => e.owner === this.pid && !e.dead && (e.type === 'mediumhorse' || e.type === 'heavyhorse'));
+    const free = horses.filter((h) => !army.some((u) => u.order && u.order.type === 'mount' && u.order.target === h));
+    const queued = paddock.queue.filter((q) => q.type !== 'lighthorse').length;
+    if (knights.length > free.length + queued && paddock.queue.length < 2) {
+      const type = knights.some((u) => u.type === 'paladin') ? 'heavyhorse' : 'mediumhorse';
+      const cost = g.unitDef(this.pid, type).cost;
+      if (RESOURCES.every((r) => p.res[r] >= (cost[r] || 0))) g.cmdTrain(paddock, type);
+    }
+    for (const h of free) {
+      const riders = knights.filter((u) => !(u.order && u.order.type === 'mount'));
+      // Heavy horses go to paladins first.
+      const pick = riders.filter((u) => h.type !== 'heavyhorse' || u.type === 'paladin');
+      if (pick.length || riders.length) g.cmdMount(pick.length ? pick : riders, h);
+    }
+  }
+
   // Sell what piles up, buy what is badly short.
   trade() {
     const g = this.g, { p, blds } = this.ctx;
     const market = blds.find((b) => b.def.market && b.complete);
     if (!market) return;
     for (const r of Object.keys(MARKET.base)) {
-      if (p.res[r] > 1000) { g.cmdTrade(this.pid, market, r, 'sell'); return; }
+      // Sell piles, and sooner when gold runs dry (mines near home run out in long games).
+      if (p.res[r] > (p.res.gold < 150 ? 500 : 1000)) { g.cmdTrade(this.pid, market, r, 'sell'); return; }
     }
     for (const r of Object.keys(MARKET.base)) {
       if (p.res[r] < 60 && p.res.gold > 400 + g.market[r]) { g.cmdTrade(this.pid, market, r, 'buy'); return; }
@@ -316,26 +422,70 @@ class AIController {
   trainArmy() {
     const g = this.g, { p, blds, army } = this.ctx;
     // Keep a reserve for houses and new peasants.
-    const reserve = { food: 60, wood: 40, stone: 0, gold: 0, iron: 0 };
+    const k = this.diff.reserve;
+    const reserve = { food: 60 * k, wood: 40 * k, stone: 0, gold: 0, iron: 0 };
+    if (this.saveFor && army.length >= 5) for (const r in this.saveFor) reserve[r] += this.saveFor[r];
     const foes = g.entities.filter((e) => e.entity === 'unit' && g.isEnemy(this.pid, e.owner));
     const enemyCav = foes.filter((e) => e.def.tags.includes('cavalry')).length;
     const enemyArch = foes.filter((e) => e.def.tags.includes('ranged')).length;
-    if (army.length >= 60) return;
+    const queued = blds.reduce((s, b) => s + (b.type === 'towncenter' ? 0 : b.queue.length), 0);
+    if (army.length + queued >= this.diff.armyCap) return;
     for (const b of blds) {
       if (!b.complete || !b.def.trains || b.type === 'towncenter' || b.type === 'paddock' || b.queue.length >= 2) continue;
+      if (b.type === 'siegeworkshop') {
+        // A catapult for every eight soldiers or so, at most three.
+        const cats = army.filter((u) => u.def.siege).length + blds.reduce((s, x) => s + x.queue.filter((q) => UNITS[q.type].siege).length, 0);
+        if (cats >= Math.min(3, Math.floor(army.length / 8))) continue;
+      }
       const options = g.trainable(b);
       let type = options[0];
       if (b.type === 'barracks') type = enemyCav > 3 && this.rng() < 0.6 ? 'spearman' : this.rng() < 0.65 ? 'manatarms' : 'spearman';
-      if (b.type === 'stable' && enemyArch > 4) type = 'knight';
+      if (!options.includes(type)) continue;
       const cost = g.unitDef(this.pid, type).cost;
       let ok = true;
       for (const k in cost) if (p.res[k] - cost[k] < reserve[k]) ok = false;
       if (ok) g.cmdTrain(b, type);
     }
+    this.enlistMen();
+  }
+
+  // Barracks soldiers are trained from men: send men to every Barracks with soldiers waiting.
+  // Idle men go first, then those on the resource the AI has most of; builders stay at work.
+  // The AI keeps most of its workforce: it only enlists men above 80% of its villager target.
+  enlistMen() {
+    const g = this.g, { p, blds, peasants } = this.ctx;
+    let spare = peasants.length - Math.max(8, Math.round(this.diff.workers * 0.8));
+    for (const b of blds) {
+      if (spare <= 0) return;
+      if (!b.complete || !b.def.enlist) continue;
+      const n = Math.min(spare, g.menWanted(b));
+      if (n <= 0) continue;
+      const res = (u) => (u.order && u.order.target ? (u.order.target.entity === 'node' ? u.order.target.res : 'food') : null);
+      const score = (u) => (!u.order ? -1e9 : u.order.type === 'build' ? 1e9 : -(p.res[res(u)] || 0)) + dist(u.x, u.y, b.x, b.y) / TILE;
+      const men = peasants.filter((u) => g.canEnlist(u, b)).sort((x, y) => score(x) - score(y)).slice(0, n);
+      g.cmdEnlist(men, b);
+      for (const u of men) peasants.splice(peasants.indexOf(u), 1);
+      spare -= men.length;
+    }
+  }
+
+  // Every catapult needs two men-at-arms or archers: take the nearest ones not out fighting.
+  crewSiege() {
+    const g = this.g, { army } = this.ctx;
+    for (const cat of army) {
+      if (!cat.def.siege) continue;
+      g.pruneCrew(cat);
+      if (cat.crew.length >= cat.def.crew) continue;
+      const cands = army.filter((u) => g.canCrew(u) && !this.wave.has(u.id) && (!u.order || u.order.type === 'move') &&
+        dist(u.x, u.y, cat.x, cat.y) < 30 * TILE);
+      g.cmdCrew(cands, cat);
+    }
   }
 
   useArmy() {
-    const g = this.g, { army, home } = this.ctx;
+    const g = this.g, { home } = this.ctx;
+    // A catapult without its crew cannot go anywhere yet.
+    const army = this.ctx.army.filter((u) => (!u.def.siege || u.manned) && !(u.order && u.order.type === 'crew'));
     for (const id of this.wave) if (!g.byId.has(id)) this.wave.delete(id);
 
     // Defend the base.
@@ -354,8 +504,8 @@ class AIController {
       if (target) {
         g.cmdMove(free, target.x, target.y, true);
         free.forEach((u) => this.wave.add(u.id));
-        this.waveSize = Math.min(30, this.waveSize + 3);
-        this.nextAttack = g.time + 100;
+        this.waveSize = Math.min(this.diff.waveMax, this.waveSize + this.diff.waveGrow);
+        this.nextAttack = g.time + this.diff.attackEvery;
       }
     }
 
@@ -364,6 +514,7 @@ class AIController {
     if (idleWave.length) {
       const target = this.attackTarget(idleWave[0]);
       if (target) g.cmdMove(idleWave, target.x, target.y, true);
+      else for (const u of idleWave) this.wave.delete(u.id); // nothing left in reach: go home
     }
 
     // Everyone else gathers at a rally point in front of the base.
@@ -382,15 +533,85 @@ class AIController {
     return foes.sort((a, b) => dist(a.x, a.y, me.x, me.y) - dist(b.x, b.y, me.x, me.y))[0];
   }
 
+  // Whom this AI may attack: on Hard everyone; on Easy and Medium only enemies it has found.
+  // Free Lords towns (Realm) are taken on Medium and Hard; Medium only goes for towns it has seen.
+  canTarget(e) {
+    const g = this.g;
+    if (e.dead || e.entity !== 'building' || e.owner === undefined || !g.isEnemy(this.pid, e.owner)) return false;
+    if (g.players[e.owner].neutral) return this.diff.towns && e.site !== undefined && (this.diff.omniscient || this.foundTowns.has(e.id));
+    return this.diff.omniscient || this.found.has(e.owner);
+  }
+
   attackTarget(from) {
     const g = this.g;
     const origin = from || this.ctx.home;
     let best = null, bestD = Infinity;
     for (const e of g.entities) {
-      if (!this.g.isEnemy(this.pid, e.owner) || e.dead || e.entity !== 'building') continue;
+      if (!this.canTarget(e)) continue;
       const d = dist(e.x, e.y, origin.x, origin.y) + (e.type === 'tower' || e.type === 'castle' ? 15 * TILE : 0);
       if (d < bestD) { bestD = d; best = e; }
     }
     return best;
   }
+
+  // Note every enemy within sight of our units and buildings.
+  discover() {
+    if (this.diff.omniscient) return;
+    const g = this.g;
+    if (Math.floor(g.time) % 2) return; // every other second is plenty
+    for (const m of this.ctx.mine) {
+      const r = (m.def.sight || 7) * TILE;
+      g.forEntitiesNear(m.x, m.y, r, (e) => {
+        if (e.dead || e.owner === undefined || e.owner === this.pid || !g.isEnemy(this.pid, e.owner)) return;
+        if (dist(e.x, e.y, m.x, m.y) > r + (e.size || 0) * TILE / 2) return;
+        if (!g.players[e.owner].neutral) this.found.add(e.owner);
+        else if (e.site !== undefined) this.foundTowns.add(e.id);
+      });
+    }
+  }
+
+  // Medium and Hard send one soldier out to explore: first toward the other start positions
+  // (nearest first), then the free towns, then random open ground. A scout that gets stuck moves on
+  // to its next goal; a lost scout is replaced after a while.
+  scout(current) {
+    if (!this.diff.scout) return;
+    const g = this.g, { army, home } = this.ctx;
+    if (!current || current.dead) {
+      this.scoutId = 0;
+      const pool = army.filter((u) => !this.wave.has(u.id));
+      if (g.time < this.nextScout || !pool.length) return;
+      const fast = pool.sort((a, b) => b.def.speed - a.def.speed)[0];
+      this.scoutId = fast.id;
+      this.ctx.army = army.filter((u) => u !== fast);
+      this.nextScout = g.time + 150;
+      current = fast;
+      this.scoutGoals = null;
+      this.scoutSeen = null;
+    }
+    // Stuck (blocked path or unreachable spot) for 20 s: give up on this goal.
+    const was = this.scoutSeen;
+    if (current.order && was && dist(was.x, was.y, current.x, current.y) < TILE) {
+      if (g.time - was.t > 20) current.order = null;
+    } else this.scoutSeen = { x: current.x, y: current.y, t: g.time };
+    if (current.order) return;
+    if (!this.scoutGoals || !this.scoutGoals.length) {
+      const byDist = (a, b) => dist(b.x, b.y, home.x, home.y) - dist(a.x, a.y, home.x, home.y);
+      const goals = [];
+      for (let i = 0; i < 6; i++) {
+        const tx = Math.floor((0.08 + this.rng() * 0.84) * g.map.w), ty = Math.floor((0.08 + this.rng() * 0.84) * g.map.h);
+        if (Pathfinder.passable(g.map, tx, ty)) goals.push({ x: (tx + 0.5) * TILE, y: (ty + 0.5) * TILE });
+      }
+      if (!this.scoutGoals) {
+        // The stack pops from the end: start positions first, then towns, then the random spots.
+        const towns = (g.map.sites || []).filter((s) => s.capital < 0).map((s) => ({ x: (s.x + 0.5) * TILE, y: (s.y + 0.5) * TILE + 4 * TILE }));
+        const starts = g.map.starts.filter((s, i) => i !== this.pid).map((s) => ({ x: (s.x + 0.5) * TILE, y: (s.y + 0.5) * TILE }));
+        goals.push(...towns.sort(byDist), ...starts.sort(byDist));
+      }
+      this.scoutGoals = goals;
+    }
+    const goal = this.scoutGoals.pop();
+    if (goal) g.cmdMove([current], goal.x, goal.y);
+  }
+
+
 }

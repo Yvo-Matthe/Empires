@@ -32,6 +32,14 @@ opens the app without packaging it.
 
 **Single player** needs nothing installed: open `index.html` in Chrome, Edge or Firefox.
 
+**Computer opponents** come in three levels, picked when you start a game or world:
+
+- **Easy** hardly ever attacks: a small raid now and then, and only on an enemy it has found (seen, or been
+  attacked by). It does not take Free Lords towns; in the World Campaign it leaves your country alone until you attack it.
+- **Medium** sends a scout out, attacks enemies (players or other AIs) once it finds them, and takes the odd free town.
+- **Hard** knows where everyone is, builds more barracks and a much bigger army, attacks early and often, and
+  takes towns aggressively. In the World Campaign it attacks with only a small edge and spends more on troops.
+
 **Multiplayer** (and single player) through the game server:
 
 ```sh
@@ -159,6 +167,12 @@ if it has a unique unit).
 - **Army:** Barracks (Spearman, Man-at-Arms), Archery Range (Archer), Stable (Knight, on a medium horse) and the
   Castle (your empire's unique unit). Spearmen counter cavalry, cavalry counters archers,
   archers counter infantry. Watch Towers, Town Centers and Castles shoot arrows.
+- **Catapults:** a Siege Workshop (needs a Barracks) builds catapults. A catapult only moves and
+  shoots while **two crew** stand by it: right-click it with men-at-arms or archers (on foot). Move
+  or attack with the catapult and its crew follows; **Release crew** (`C`) frees them, and ordering a
+  crew member elsewhere frees their seat. Stones fly 10 tiles in an arc and land where the target
+  stood, hurting every enemy close by; they wreck buildings but cannot hit enemies within 3 tiles.
+  The engine takes no population of its own. The computer builds, crews and uses catapults too.
 - **Victory:** kill the enemy leader (or destroy everything they have). When a leader dies, that
   player's realm crumbles. In team games the last team standing wins.
 

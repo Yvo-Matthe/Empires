@@ -119,6 +119,8 @@ class Match {
       case 'move': if (units.length) g.cmdMove(units, num(m.x), num(m.y), !!m.am); break;
       case 'stop': g.cmdStop(units); break;
       case 'dismount': g.cmdDismount(units); break;
+      case 'shelter': if (own(b) && b.entity === 'building') g.cmdShelter(units, b); break;
+      case 'leave': if (own(b) && b.entity === 'building') g.cmdLeave(b); break;
       case 'haul': if (target && !target.dead && (target.entity === 'node' || target.owner === slot)) g.cmdHaul(units, target); break;
       case 'place': {
         if (!S.BUILDINGS[m.type]) return;
@@ -126,10 +128,13 @@ class Match {
         if (r.error) notice(r.error);
         break;
       }
-      case 'train': if (own(b) && b.entity === 'building') { const r = g.cmdTrain(b, m.type); if (r.error) notice(r.error); } break;
+      case 'train': if (own(b) && b.entity === 'building') { const r = g.cmdTrain(b, m.type, typeof m.female === 'boolean' ? m.female : undefined); if (r.error) notice(r.error); } break;
+      case 'callMen': if (own(b) && b.entity === 'building') { const r = g.cmdCallMen(b); if (r.error) notice(r.error); } break;
+      case 'release': if (own(b) && b.entity === 'building') g.cmdReleaseRecruits(b); break;
       case 'cancel': if (own(b) && b.entity === 'building') g.cmdCancel(b, num(m.i)); break;
       case 'research': if (own(b) && b.entity === 'building' && typeof m.tech === 'string') { const r = g.cmdResearch(b, m.tech); if (r.error) notice(r.error); } break;
       case 'cancelResearch': if (own(b) && b.entity === 'building') g.cmdCancelResearch(b); break;
+      case 'replant': if (Array.isArray(m.u)) g.cmdReplant(m.u.map((id) => g.byId.get(id)).filter((e) => own(e) && e.entity === 'building' && e.def.farm), !!m.on); break;
       case 'trade': {
         if (!own(b) || b.entity !== 'building' || typeof m.res !== 'string') return;
         const r = g.cmdTrade(slot, b, m.res, m.a === 'buy' ? 'buy' : 'sell');
@@ -282,7 +287,7 @@ function roomMessage(ws, room, m) {
       break;
     }
     case 'difficulty':
-      if (isHost && !room.match && S.DIFFICULTY[m.difficulty]) {
+      if (isHost && !room.match && Object.hasOwn(S.DIFFICULTY, m.difficulty)) {
         room.difficulty = m.difficulty;
         for (const p of room.players) if (p.ai) p.name = aiName(room);
         roomState(room);
@@ -504,7 +509,7 @@ wss.on('connection', (ws, req) => {
       case 'createWorld': {
         leaveAll(ws);
         const empire = cleanEmpire(m.empire);
-        const w = new S.World({ empire, seed: Math.floor(Math.random() * 1e6), yearLen: S.yearLength(m.year), humans: [] });
+        const w = new S.World({ empire, seed: Math.floor(Math.random() * 1e6), yearLen: S.yearLength(m.year), humans: [], difficulty: String(m.difficulty || 'normal') });
         joinWorld(ws, makeWorldRoom(newCode(), w, hashPassword(cleanPassword(m.password))), cleanName(m.name), empire);
         return;
       }

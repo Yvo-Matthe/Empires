@@ -245,6 +245,25 @@ test('only the leader starts in the saddle: paladins also leave on foot', () => 
   assert.ok(leader.def.tags.includes('cavalry'));
 });
 
+test('a castle rally point on heavy horses puts new paladins straight in the saddle', () => {
+  const { g, tc } = paddockGame();
+  g.players[0].empire = S.EMPIRES.aldermark;
+  g.defCache.clear();
+  g.addBuilding(0, 'stable', tc.tx - 6, tc.ty, true);
+  const castle = g.addBuilding(0, 'castle', tc.tx - 6, tc.ty + 6, true);
+  for (let i = 0; i < 3; i++) g.addBuilding(0, 'house', tc.tx + i * 2, tc.ty + 8, true);
+  const h1 = g.addUnit(0, 'heavyhorse', castle.x + 4 * S.TILE, castle.y);
+  g.addUnit(0, 'heavyhorse', castle.x + 4 * S.TILE, castle.y + 20);
+  g.cmdRally(castle, h1.x, h1.y, h1);
+  assert.ok(!g.cmdTrain(castle, 'paladin').error);
+  assert.ok(!g.cmdTrain(castle, 'paladin').error);
+  run(g, 60);
+  const pals = g.entities.filter((e) => e.type === 'paladin' && !e.dead);
+  assert.strictEqual(pals.length, 2);
+  assert.strictEqual(pals.map((u) => u.mount).join(), 'heavyhorse,heavyhorse');
+  assert.strictEqual(g.entities.filter((e) => e.type === 'heavyhorse' && !e.dead).length, 0);
+});
+
 test('a mounted villager hunts deer from the saddle but gets off the horse to gather anything else', () => {
   const { g, paddock } = paddockGame();
   g.cmdTrain(paddock, 'lighthorse');

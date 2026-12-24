@@ -706,7 +706,7 @@ class UI {
           html += `<div class="queue">${e.queue.map((q, i) => `<button class="q" data-i="${i}" title="Click to cancel">${q.female !== undefined ? VILLAGER_ICON[q.female ? 'woman' : 'man'] : UNITS[q.type].icon}${i === 0 ? `<i style="width:${Math.floor(q.progress * 100)}%"></i>` : ''}</button>`).join('')}</div>`;
           if (e.blocked === 'men') html += `<div class="warn">Waiting for a man: right-click this building with a male villager, or press Call men.</div>`;
           else if (e.blocked) html += `<div class="warn">Need more houses!</div>`;
-        } else if (e.def.trains) html += `<div class="status">Right-click to set a rally point.</div>`;
+        } else if (e.def.trains) html += `<div class="status">Right-click to set a rally point.${e.type === 'stable' || e.type === 'castle' || e.type === 'barracks' ? ' Right-click one of your horses and new soldiers ride it straight away.' : ''}</div>`;
         if (e.research) {
           const t = TECHS[e.research.tech];
           html += `<div class="queue"><button class="rq" title="Click to cancel">${t.icon}<i style="width:${Math.floor(e.research.progress * 100)}%"></i></button> Researching ${t.name}</div>`;

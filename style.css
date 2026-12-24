@@ -181,3 +181,9 @@ h2 { color: var(--gold); font-weight: normal; letter-spacing: 2px; }
 #cmp-side .envoy { margin: 6px 0 2px; }
 #cmp-chat input { width: 100%; box-sizing: border-box; margin-bottom: 6px; }
 label.inline { display: inline; }
+
+/* Starting forces in the main menu */
+.forces { margin-top: 10px; }
+.forces-grid { display: flex; flex-wrap: wrap; gap: 8px 16px; justify-content: center; width: 100%; }
+.forces-grid input { width: 4.5em; }
+.forces-grid .hint { width: 100%; text-align: center; }

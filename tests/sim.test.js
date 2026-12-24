@@ -119,6 +119,12 @@ test('when a leader dies, that player is out', () => {
   assert.strictEqual(g.entities.filter((e) => e.owner === 1 && !e.dead).length, 0, 'the fallen realm crumbles');
 });
 
+test('units move at the global pace', () => {
+  const g = new S.Game({ seed: 3, empires: ['valmont', 'valmont'] });
+  assert.strictEqual(g.unitDef(0, 'spearman').speed, S.UNITS.spearman.speed * S.UNIT_SPEED);
+  assert.ok(S.UNIT_SPEED < 1);
+});
+
 test('empire weaknesses apply', () => {
   const g = new S.Game({ seed: 3, empires: ['aldermark', 'valmont'] });
   assert.strictEqual(g.unitDef(0, 'archer').cost.gold, Math.round(S.UNITS.archer.cost.gold * 1.25));

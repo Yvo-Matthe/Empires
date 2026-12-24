@@ -194,7 +194,8 @@ class AIController {
     const houseBuilding = blds.some((b) => b.type === 'house' && !b.complete);
     if (p.popCap - p.pop <= 4 && p.popCap < MAX_POP && !houseBuilding) want.push('house');
     if (n >= 5 && !this.count('lumbercamp')) want.push('lumbercamp');
-    if (n >= 7 && !this.count('mill') && this.nearest('food', home, 14)) want.push('mill');
+    // The Mill also unlocks farms, so build one even with no wild food nearby.
+    if (n >= 7 && !this.count('mill') && (n >= 8 || this.nearest('food', home, 14))) want.push('mill');
     if (n >= 8 && !this.count('miningcamp')) want.push('miningcamp');
     if (n >= 10 && !this.count('barracks')) want.push('barracks');
     if (this.needFarm()) want.push('farm');
@@ -264,8 +265,7 @@ class AIController {
     const near = { lumbercamp: 'wood', mill: 'food', miningcamp: ['gold', 'iron', 'stone'][this.count('miningcamp') % 3] }[type];
     if (near) {
       const n = this.nearest(near, home, 24);
-      if (!n) return null;
-      anchor = n; minR = 1; maxR = 5;
+      if (n) { anchor = n; minR = 1; maxR = 5; } else if (type !== 'mill') return null;
     } else if (type === 'farm') {
       anchor = this.ctx.blds.find((b) => b.type === 'mill' && b.complete) || home;
       minR = 2; maxR = 16;
@@ -349,6 +349,9 @@ class AIController {
   // Research economic techs once the basics are covered.
   research() {
     const g = this.g, { p, blds, peasants } = this.ctx;
+    // Farming unlocks farms: research it as soon as there is a Mill, ahead of everything else.
+    const mill = blds.find((b) => b.type === 'mill' && b.complete && !b.research);
+    if (mill && g.researchable(mill).includes('farming')) { g.cmdResearch(mill, 'farming'); return; }
     if (peasants.length < 10) return;
     for (const b of blds) {
       if (!b.complete || b.research) continue;

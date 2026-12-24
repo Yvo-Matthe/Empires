@@ -229,8 +229,9 @@ class Game {
   capture(b, attacker) {
     const prev = b.owner;
     const to = attacker && attacker.owner !== undefined && attacker.owner !== prev ? attacker.owner : this.neutral;
-    for (const q of b.queue) if (q.progress === 0) refund(this.players[prev].res, this.unitDef(prev, q.type).cost);
+    for (const q of b.queue) if (q.progress === 0) refund(this.players[prev].res, this.queueCost(prev, q));
     b.queue = [];
+    this.ejectRecruits(b);
     b.research = null;
     b.rally = null;
     b.owner = to;
@@ -350,6 +351,15 @@ class Game {
     if (!b.def.trains) return [];
     return b.def.trains.map((t) => (t === '@unique' ? this.players[b.owner].empire.unique : t));
   }
+  // A man costs more than a woman: he can enlist at the Barracks.
+  manCost(pid) {
+    const cm = (this.players[pid].empire.mods.unitCost || {}).peasant || 1;
+    return Object.fromEntries(Object.entries(MAN_COST).map(([k, v]) => [k, Math.round(v * cm)]));
+  }
+  // What one queued unit cost its owner (refunds use this too).
+  queueCost(pid, q) {
+    return UNITS[q.type].worker && q.female === false ? this.manCost(pid) : this.unitDef(pid, q.type).cost;
+  }
   hasBuilding(pid, type) {
     return this.entities.some((e) => e.entity === 'building' && e.owner === pid && e.type === type && e.complete && !e.dead);
   }
@@ -382,7 +392,7 @@ class Game {
       x: (tx + def.size / 2) * TILE, y: (ty + def.size / 2) * TILE,
       x0: tx * TILE, y0: ty * TILE, x1: (tx + def.size) * TILE, y1: (ty + def.size) * TILE,
       maxHp: def.hp, hp: complete ? def.hp : Math.max(1, def.hp * 0.1), complete, progress: complete ? 1 : 0,
-      queue: [], research: null, rally: null, cooldown: 0, worker: null, lastHit: -99, blocked: false, guest: 0,
+      queue: [], research: null, rally: null, cooldown: 0, worker: null, lastHit: -99, blocked: false, guest: 0, recruits: [],
     };
     for (let y = ty; y < ty + def.size; y++) for (let x = tx; x < tx + def.size; x++) {
       const i = y * this.map.w + x;
@@ -574,24 +584,107 @@ class Game {
   doShelter(u, o, dt) {
     const b = o.target;
     if (!this.canShelter(u, b)) { u.order = null; return; }
-    if (this.edgeDist(u, b) <= INTERACT) {
-      u.inside = b.id;
-      b.guest = u.id;
-      u.x = b.x; u.y = b.y;
-      u.path = [];
-      u.order = null;
-      this.releaseFarm(u);
-      this.events.push({ type: 'sheltered', id: u.id, building: b.id, owner: u.owner });
-      return;
-    }
+    if (!this.walkInto(u, b, dt)) return;
+    u.inside = b.id;
+    b.guest = u.id;
+    u.x = b.x; u.y = b.y;
+    u.path = [];
+    u.order = null;
+    this.releaseFarm(u);
+    this.events.push({ type: 'sheltered', id: u.id, building: b.id, owner: u.owner });
+  }
+
+  // Walk up to building b; true once at its door. Gives up (order cleared) when there is no way.
+  walkInto(u, b, dt) {
+    if (this.edgeDist(u, b) <= INTERACT) return true;
     u.repathT -= dt;
-    if (this.edgeDist(u, b) < 1.5 * TILE) { this.stepToward(u, b.x, b.y, dt); return; }
+    if (this.edgeDist(u, b) < 1.5 * TILE) { this.stepToward(u, b.x, b.y, dt); return false; }
     if (!u.path.length && u.repathT <= 0) {
       u.repathT = 0.8;
       this.pathToEntity(u, b);
-      if (!u.path.length && ++u.stuck > 6) { u.order = null; return; }
+      if (!u.path.length && ++u.stuck > 6) { u.order = null; return false; }
     }
     this.follow(u, dt);
+    return false;
+  }
+
+  // ---------- enlisting ----------
+  // Barracks soldiers are men who enlist: a male villager walks into the Barracks and waits
+  // inside as a recruit until a queued soldier is trained from him. He then stops being a
+  // villager, so the soldier takes his place in the population.
+  canEnlist(u, b) {
+    return !!u && !!b && u.entity === 'unit' && !u.dead && !!u.def.worker && !u.female && !u.mount && !u.inside &&
+      b.entity === 'building' && !b.dead && b.owner === u.owner && b.complete && !!b.def.enlist;
+  }
+
+  cmdEnlist(units, b) {
+    const men = units.filter((u) => this.canEnlist(u, b));
+    for (const u of men) this.setOrder(u, { type: 'enlist', target: b });
+    return men;
+  }
+
+  doEnlist(u, o, dt) {
+    const b = o.target;
+    if (!this.canEnlist(u, b)) { u.order = null; return; }
+    if (!this.walkInto(u, b, dt)) return;
+    u.inside = b.id;
+    b.recruits.push(u.id);
+    u.x = b.x; u.y = b.y;
+    u.path = [];
+    u.order = null;
+    u.carry = { res: null, amount: 0 };
+    this.releaseFarm(u);
+    this.events.push({ type: 'enlisted', id: u.id, building: b.id, owner: u.owner });
+  }
+
+  // Soldiers queued at b that still wait for a man, less the men inside or on their way.
+  menWanted(b) {
+    if (!b.def.enlist) return 0;
+    const waiting = b.queue.filter((q) => !q.man).length;
+    const coming = this.entities.filter((u) => u.entity === 'unit' && !u.dead && u.order && u.order.type === 'enlist' && u.order.target === b).length;
+    return waiting - b.recruits.length - coming;
+  }
+
+  // Send the nearest men (idle ones first) to fill the soldiers waiting at b.
+  cmdCallMen(b) {
+    const n = this.menWanted(b);
+    if (n <= 0) return { error: b.queue.length ? 'Enough men are already there or on their way' : 'Queue a soldier first' };
+    const men = this.entities.filter((u) => this.canEnlist(u, b) && !(u.order && u.order.type === 'enlist'))
+      .sort((x, y) => (x.order ? 1 : 0) - (y.order ? 1 : 0) || dist(x.x, x.y, b.x, b.y) - dist(y.x, y.y, b.x, b.y));
+    if (!men.length) return { error: 'You have no men on foot to send' };
+    this.cmdEnlist(men.slice(0, n), b);
+    return { ok: true, sent: Math.min(n, men.length) };
+  }
+
+  // The men waiting in b come back out as villagers.
+  cmdReleaseRecruits(b) { if (b && b.recruits && b.recruits.length) this.ejectRecruits(b); }
+
+  ejectRecruits(b) {
+    const ids = b.recruits || [];
+    b.recruits = [];
+    for (const id of ids) {
+      const u = this.byId.get(id);
+      if (u && !u.dead && u.inside === b.id) { u.inside = 0; this.putOutside(b, u); }
+    }
+  }
+
+  // Place a unit on open ground next to building b, with no orders.
+  putOutside(b, u) {
+    const t = this.freeTileNear(b, b.x, b.y1 + TILE);
+    if (t) { u.x = (t[0] + 0.5) * TILE; u.y = (t[1] + 0.5) * TILE; } else { u.x = b.x; u.y = b.y1 + u.radius; }
+    this.setOrder(u, null);
+  }
+
+  // Take the first man waiting in b for the soldier at the front of its queue.
+  takeRecruit(b) {
+    while (b.recruits.length) {
+      const u = this.byId.get(b.recruits.shift());
+      if (!u || u.dead || u.inside !== b.id) continue;
+      u.dead = true; // he becomes the soldier; not a loss
+      u.hp = 0;
+      return true;
+    }
+    return false;
   }
 
   // Put the leader sheltering in b back on open ground next to it.
@@ -600,9 +693,7 @@ class Game {
     b.guest = 0;
     if (!u || u.inside !== b.id) return;
     u.inside = 0;
-    const t = this.freeTileNear(b, b.x, b.y1 + TILE);
-    if (t) { u.x = (t[0] + 0.5) * TILE; u.y = (t[1] + 0.5) * TILE; } else { u.x = b.x; u.y = b.y1 + u.radius; }
-    this.setOrder(u, null);
+    this.putOutside(b, u);
     this.events.push({ type: 'unsheltered', id: u.id, building: b.id, owner: u.owner, forced, x: u.x, y: u.y });
   }
 
@@ -787,6 +878,12 @@ class Game {
       if (rest.length) this.cmdMove(rest, x, y);
       return 'crew';
     }
+    // Right-click your own Barracks with men to enlist them; women go on as usual.
+    if (target && target.entity === 'building' && target.owner === pid && target.def.enlist && target.complete) {
+      const men = this.cmdEnlist(units, target);
+      units = units.filter((u) => !men.includes(u));
+      if (!units.length) return 'enlist';
+    }
     const workers = units.filter((u) => u.def.worker), others = units.filter((u) => !u.def.worker);
     // Right-click one of your gatherers with a mounted villager to haul for them.
     if (target && target.entity === 'unit' && target.owner === pid && target.def.worker && !target.mount &&
@@ -824,22 +921,27 @@ class Game {
     return 'move';
   }
 
-  cmdTrain(b, type) {
+  // Villagers are trained as a man (female false) or a woman (true, also when left out).
+  cmdTrain(b, type, female) {
     const p = this.players[b.owner];
     if (!b.complete || !this.trainable(b).includes(type)) return { error: 'Cannot train that here' };
     if (b.queue.length >= 5) return { error: 'Queue is full' };
-    const def = this.unitDef(b.owner, type);
-    if (!canAfford(p.res, def.cost)) return { error: 'Not enough resources' };
-    pay(p.res, def.cost);
-    b.queue.push({ type, progress: 0 });
+    const q = { type, progress: 0 };
+    if (UNITS[type].worker) q.female = female === undefined || female === null ? true : !!female;
+    const cost = this.queueCost(b.owner, q);
+    if (!canAfford(p.res, cost)) return { error: 'Not enough resources' };
+    pay(p.res, cost);
+    b.queue.push(q);
     return { ok: true };
   }
 
   cmdCancel(b, index) {
     const q = b.queue[index];
     if (!q) return;
-    refund(this.players[b.owner].res, this.unitDef(b.owner, q.type).cost);
+    refund(this.players[b.owner].res, this.queueCost(b.owner, q));
     b.queue.splice(index, 1);
+    // A man already training as a soldier comes back out as a villager.
+    if (q.man) { const m = this.addUnit(b.owner, 'peasant', b.x, b.y); m.female = false; this.putOutside(b, m); }
   }
 
   cmdResearch(b, tech) {
@@ -1110,9 +1212,14 @@ class Game {
     }
     if (u.inside) {
       const b = this.byId.get(u.inside);
-      if (!b || b.dead || b.owner !== u.owner || b.guest !== u.id) {
+      const recruit = b && b.recruits && b.recruits.includes(u.id);
+      if (!b || b.dead || b.owner !== u.owner || (b.guest !== u.id && !recruit)) {
         if (b && b.guest === u.id) this.ejectGuest(b);
-        else { u.inside = 0; this.setOrder(u, null); }
+        else {
+          if (b && recruit) b.recruits = b.recruits.filter((id) => id !== u.id);
+          u.inside = 0;
+          if (b) this.putOutside(b, u); else this.setOrder(u, null);
+        }
         return;
       }
       u.x = b.x; u.y = b.y;
@@ -1144,6 +1251,7 @@ class Game {
       case 'haul': this.doHaul(u, o, dt); break;
       case 'crew': this.doCrew(u, o, dt); break;
       case 'shelter': this.doShelter(u, o, dt); break;
+      case 'enlist': this.doEnlist(u, o, dt); break;
     }
   }
 
@@ -1316,7 +1424,8 @@ class Game {
         this.occupied[i] = 0;
         if (this.map.block[i] === B_BUILDING) this.map.block[i] = B_FREE;
       }
-      for (const q of e.queue) if (q.progress === 0 && !killer) refund(p.res, this.unitDef(e.owner, q.type).cost);
+      for (const q of e.queue) if (q.progress === 0 && !killer) refund(p.res, this.queueCost(e.owner, q));
+      this.ejectRecruits(e);
       e.queue = [];
       if (e.research && !killer) refund(p.res, TECHS[e.research.tech].cost);
       e.research = null;
@@ -1651,14 +1760,20 @@ class Game {
       const q = b.queue[0];
       const p = this.players[b.owner];
       const horse = UNITS[q.type].horse || UNITS[q.type].siege; // no population of their own
-      if (q.progress === 0 && !horse && p.pop >= p.popCap) b.blocked = true;
-      else {
-        if (q.progress === 0 && !horse) p.pop++;
+      let go = true;
+      if (q.progress === 0 && b.def.enlist) {
+        // A barracks soldier is trained from a man waiting inside; he already counts as population.
+        go = this.takeRecruit(b);
+        if (go) q.man = true;
+        b.blocked = go ? false : 'men';
+      } else if (q.progress === 0 && !horse && p.pop >= p.popCap) { go = false; b.blocked = true; }
+      if (go) {
+        if (q.progress === 0 && !horse && !q.man) p.pop++;
         b.blocked = false;
         q.progress += dt / this.unitDef(b.owner, q.type).time;
         if (q.progress >= 1) {
           b.queue.shift();
-          this.spawnFrom(b, q.type);
+          this.spawnFrom(b, q.type, q);
         }
       }
     }
@@ -1694,11 +1809,12 @@ class Game {
     this.events.push({ type: 'researched', owner: pid, tech });
   }
 
-  spawnFrom(b, type) {
+  spawnFrom(b, type, q = null) {
     const p = this.players[b.owner];
     const rx = b.rally ? b.rally.x : b.x - TILE, ry = b.rally ? b.rally.y : b.y1 + TILE;
     const t = this.freeTileNear(b, rx, ry) || [b.tx - 1, b.ty + b.size];
     const u = this.addUnit(b.owner, type, (t[0] + 0.5) * TILE, (t[1] + 0.5) * TILE);
+    if (u.def.worker && q && q.female !== undefined) u.female = q.female;
     p.stats.trained++;
     if (b.rally) {
       const rt = b.rally.target;

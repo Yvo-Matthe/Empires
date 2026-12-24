@@ -28,8 +28,8 @@ function makeSnapshot(game) {
     }
     return {
       i: en.id, k: 1, t: en.type, o: en.owner, tx: en.tx, ty: en.ty, h: Math.ceil(en.hp), lh,
-      c: en.complete ? 1 : 0, p: r2(en.progress), q: en.queue.map((q) => [q.type, r2(q.progress)]),
-      ry: en.rally ? [Math.round(en.rally.x), Math.round(en.rally.y)] : 0, b: en.blocked ? 1 : 0, wk: en.worker ? 1 : 0,
+      c: en.complete ? 1 : 0, p: r2(en.progress), q: en.queue.map((q) => [q.type, r2(q.progress), q.female === undefined ? 0 : q.female ? 2 : 1]),
+      ry: en.rally ? [Math.round(en.rally.x), Math.round(en.rally.y)] : 0, b: en.blocked === 'men' ? 2 : en.blocked ? 1 : 0, rc: en.recruits ? en.recruits.length : 0, wk: en.worker ? 1 : 0,
       rs: en.research ? [en.research.tech, r2(en.research.progress)] : 0,
       sg: en.siege ? r2(en.siege) : 0, gs: en.guest || 0,
       fd: en.def.farm ? [Math.ceil(en.food), en.replant ? 1 : 0, en.waiting ? 1 : 0] : 0,
@@ -97,9 +97,10 @@ function applySnapshot(game, s) {
     } else {
       en.complete = !!d.c;
       en.progress = d.p;
-      en.queue = d.q.map(([type, progress]) => ({ type, progress }));
+      en.queue = d.q.map(([type, progress, f]) => (f ? { type, progress, female: f === 2 } : { type, progress }));
       en.rally = d.ry ? { x: d.ry[0], y: d.ry[1] } : null;
-      en.blocked = !!d.b;
+      en.blocked = d.b === 2 ? 'men' : !!d.b;
+      en.recruits = Array(d.rc || 0).fill(0); // only the count is shown
       en.worker = d.wk ? 1 : null;
       en.research = d.rs ? { tech: d.rs[0], progress: d.rs[1] } : null;
       en.siege = d.sg || 0;
@@ -176,7 +177,7 @@ function netCommands(net, game, pid) {
   return {
     smart(units, x, y, target) {
       send('smart', { u: ids(units), x, y, tg: target ? target.id : null });
-      return target ? (target.entity === 'node' ? 'gather' : game.isEnemy(pid, target.owner) ? 'attack' : target.def && target.def.horse ? 'mount' : target.def && target.def.siege ? 'crew' : target.entity === 'unit' ? 'haul' : 'build') : 'move';
+      return target ? (target.entity === 'node' ? 'gather' : game.isEnemy(pid, target.owner) ? 'attack' : target.def && target.def.horse ? 'mount' : target.def && target.def.siege ? 'crew' : target.def && target.def.enlist ? 'enlist' : target.entity === 'unit' ? 'haul' : 'build') : 'move';
     },
     move(units, x, y, attackMove) { send('move', { u: ids(units), x, y, am: !!attackMove }); },
     stop(units) { send('stop', { u: ids(units) }); },
@@ -193,15 +194,23 @@ function netCommands(net, game, pid) {
       send('place', { type, tx, ty, u: ids(units) });
       return { ok: true };
     },
-    train(b, type) {
-      const p = game.players[pid], cost = game.unitDef(pid, type).cost;
+    train(b, type, female) {
+      const p = game.players[pid], q = { type, progress: 0 };
+      if (UNITS[type].worker && female !== undefined) q.female = !!female;
+      const cost = game.queueCost(pid, q);
       if (!canAfford(p.res, cost)) return { error: 'Not enough resources' };
       if (b.queue.length >= 5) return { error: 'Queue is full' };
       pay(p.res, cost);
-      b.queue.push({ type, progress: 0 });
-      send('train', { b: b.id, type });
+      b.queue.push(q);
+      send('train', { b: b.id, type, female: q.female === undefined ? null : q.female });
       return { ok: true };
     },
+    callMen(b) {
+      if (game.menWanted(b) <= 0) return { error: b.queue.length ? 'Enough men are already there or on their way' : 'Queue a soldier first' };
+      send('callMen', { b: b.id });
+      return { ok: true };
+    },
+    release(b) { send('release', { b: b.id }); },
     cancel(b, i) { send('cancel', { b: b.id, i }); },
     research(b, tech) {
       const p = game.players[pid], cost = TECHS[tech].cost;

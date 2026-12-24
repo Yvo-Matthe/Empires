@@ -291,3 +291,31 @@ const CAMPAIGN_DIFFICULTY = {
   normal: { name: 'Medium', edge: 1.3, attackCountry: true, reserve: 120 },
   hard: { name: 'Hard', edge: 1.1, attackCountry: true, reserve: 40 },
 };
+
+// Starting forces: who stands by the Town Center when a Realm, Skirmish or multiplayer room
+// begins, besides the leader (always there). Every player, the computer too, starts the same.
+// army counts soldiers by type; '@unique' is each empire's own unique unit. A preset with
+// forces null keeps the game's usual start (2 men, 2 women, and in a Realm a small royal guard).
+const START_SOLDIERS = ['spearman', 'manatarms', 'archer', 'knight', '@unique'];
+const START_MAX_EACH = 60; // most men, women or soldiers of one type
+const START_MAX_TOTAL = 150; // most men + women + soldiers together (population limit is 200)
+const START_PRESETS = {
+  nothing: { name: 'Almost nothing', hint: 'Only your king, one man and one woman.', forces: { men: 1, women: 1, army: {} } },
+  standard: { name: 'Standard', hint: '2 men and 2 women. In a Realm also 4 spearmen and 2 archers.', forces: null },
+  village: { name: 'Big village', hint: '6 men and 6 women, no soldiers.', forces: { men: 6, women: 6, army: {} } },
+  warband: { name: 'Small army', hint: '4 men, 4 women, 6 spearmen, 4 men-at-arms and 4 archers.',
+    forces: { men: 4, women: 4, army: { spearman: 6, manatarms: 4, archer: 4 } } },
+  bigarmy: { name: 'Big army', hint: '8 men, 8 women, 12 spearmen, 10 men-at-arms, 10 archers, 6 knights and 4 unique units.',
+    forces: { men: 8, women: 8, army: { spearman: 12, manatarms: 10, archer: 10, knight: 6, '@unique': 4 } } },
+};
+
+// Turns any input (from the menu or the network) into valid starting forces, or null for the usual start.
+function cleanStartForces(f) {
+  if (!f || typeof f !== 'object') return null;
+  let left = START_MAX_TOTAL;
+  const take = (v) => { const n = Math.min(left, START_MAX_EACH, Math.max(0, Math.floor(Number(v)) || 0)); left -= n; return n; };
+  const out = { men: take(f.men), women: take(f.women), army: {} };
+  const army = f.army && typeof f.army === 'object' ? f.army : {};
+  for (const t of START_SOLDIERS) { const n = take(army[t]); if (n) out.army[t] = n; }
+  return out;
+}

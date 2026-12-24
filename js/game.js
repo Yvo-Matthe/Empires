@@ -6,7 +6,7 @@ const GRID_CELL = 8; // tiles per side of an entity bucket
 const CREW_REACH = 3 * TILE; // how close a crew member must stand for a siege engine to work
 
 class Game {
-  constructor({ seed = 1, empires = ['aldermark', 'valmont'], difficulty = 'normal', ai = [false, true], teams, viewer, battle, realm } = {}) {
+  constructor({ seed = 1, empires = ['aldermark', 'valmont'], difficulty = 'normal', ai = [false, true], teams, viewer, battle, realm, start } = {}) {
     if (empires.length < 2 || empires.length > MAX_PLAYERS) throw new Error(`A game needs 2-${MAX_PLAYERS} players`);
     // Players on the same team are allies; by default everyone fights alone.
     teams = teams || empires.map((_, i) => i + 1);
@@ -17,6 +17,8 @@ class Game {
     this.map = this.realm ? generateRealm(seed, { size: this.realm.size, players: empires.length }) : generateMap(seed);
     // Battle mode (from the world map): armies only, no economy. battle = { armies: [{ units: {type: n}, leader }] }
     this.battle = battle || null;
+    // Starting forces chosen in the menu (see START_PRESETS); null is the usual start.
+    this.start = battle ? null : cleanStartForces(start);
     this.time = 0;
     this.nextId = 1;
     this.entities = [];
@@ -64,14 +66,17 @@ class Game {
       if (p.neutral) continue;
       const s = this.map.starts[p.id];
       const tc = this.addBuilding(p.id, 'towncenter', s.x - 2, s.y - 2, true);
-      // Two men and two women to work the land, and the leader: the player in the game.
-      for (let i = 0; i < 4; i++) {
-        const a = (i / 4) * Math.PI * 2 + (p.id ? Math.PI : 0);
-        this.addUnit(p.id, 'peasant', tc.x + Math.cos(a) * 3 * TILE, tc.y + Math.sin(a) * 3 * TILE);
-      }
       const toCenter = Math.atan2(this.map.h * TILE / 2 - tc.y, this.map.w * TILE / 2 - tc.x);
+      if (this.start) this.addStartForces(p, tc, toCenter);
+      else {
+        // Two men and two women to work the land, and the leader: the player in the game.
+        for (let i = 0; i < 4; i++) {
+          const a = (i / 4) * Math.PI * 2 + (p.id ? Math.PI : 0);
+          this.addUnit(p.id, 'peasant', tc.x + Math.cos(a) * 3 * TILE, tc.y + Math.sin(a) * 3 * TILE);
+        }
+      }
       p.leaderId = this.addUnit(p.id, 'leader', tc.x + Math.cos(toCenter) * 4 * TILE, tc.y + Math.sin(toCenter) * 4 * TILE).id;
-      if (this.realm) this.addGroup(p.id, ROYAL_GUARD_REALM, tc.x + Math.cos(toCenter) * 6 * TILE, tc.y + Math.sin(toCenter) * 6 * TILE);
+      if (this.realm && !this.start) this.addGroup(p.id, ROYAL_GUARD_REALM, tc.x + Math.cos(toCenter) * 6 * TILE, tc.y + Math.sin(toCenter) * 6 * TILE);
     }
     if (this.realm) this.setupRealm();
     this.ais = this.players.map((p) => (p.ai ? new AIController(this, p.id) : null));
@@ -137,12 +142,54 @@ class Game {
   addGroup(pid, units, x, y) {
     const types = Object.entries(units).flatMap(([t, n]) => Array(n).fill(t));
     const cols = Math.max(3, Math.ceil(Math.sqrt(types.length)));
-    types.forEach((t, i) => {
-      const px = x + (i % cols - (cols - 1) / 2) * 22, py = y + Math.floor(i / cols) * 22;
-      const tx = Math.floor(px / TILE), ty = Math.floor(py / TILE);
-      if (Pathfinder.passable(this.map, tx, ty)) this.addUnit(pid, t, px, py);
-      else { const b = { tx, ty, size: 1 }; const f = this.freeTileNear(b, px, py); if (f) this.addUnit(pid, t, (f[0] + 0.5) * TILE, (f[1] + 0.5) * TILE); }
-    });
+    return types.map((t, i) => this.addUnitNear(pid, t, x + (i % cols - (cols - 1) / 2) * 22, y + Math.floor(i / cols) * 22));
+  }
+  // A unit at a point, or on the nearest free tile when the point is water, rock or a building.
+  addUnitNear(pid, type, px, py) {
+    const tx = Math.floor(px / TILE), ty = Math.floor(py / TILE);
+    if (Pathfinder.passable(this.map, tx, ty)) return this.addUnit(pid, type, px, py);
+    const f = this.freeTileNear({ tx, ty, size: 1 }, px, py);
+    return f ? this.addUnit(pid, type, (f[0] + 0.5) * TILE, (f[1] + 0.5) * TILE) : null;
+  }
+
+  // The starting forces chosen in the menu: men and women in rings around the Town Center,
+  // soldiers in a block between it and the middle of the map.
+  addStartForces(p, tc, toCenter) {
+    const { men, women, army } = this.start;
+    // A big start comes with houses enough for everyone (and room for 5 more), so the
+    // Town Center can still train villagers.
+    const people = men + women + Object.values(army).reduce((a, n) => a + n, 0) + 1;
+    let houses = Math.ceil((people + 5 - (tc.def.pop || 0)) / BUILDINGS.house.pop);
+    for (let r = 4; r < 14 && houses > 0; r++) {
+      for (let dy = -r; dy <= r && houses > 0; dy += 3) for (let dx = -r; dx <= r && houses > 0; dx += 3) {
+        if (Math.max(Math.abs(dx), Math.abs(dy)) !== r) continue;
+        // Keep the way between the Town Center and the middle of the map open for the soldiers.
+        if (Math.cos(Math.atan2(dy, dx) - toCenter) > 0.6) continue;
+        const hx = tc.tx + 1 + dx, hy = tc.ty + 1 + dy;
+        if (this.canPlace(-2, 'house', hx, hy)) { this.addBuilding(p.id, 'house', hx, hy, true); houses--; }
+      }
+    }
+    // Men and women side by side: man, woman, man, woman, then whoever is left.
+    const folk = [];
+    for (let i = 0; i < Math.max(men, women); i++) {
+      if (i < men) folk.push(false);
+      if (i < women) folk.push(true);
+    }
+    let ring = 0, inRing = 0;
+    for (const female of folk) {
+      const per = 8 + ring * 6;
+      const a = (inRing / per) * Math.PI * 2 + (p.id ? Math.PI : 0);
+      const r = (3 + ring) * TILE;
+      const u = this.addUnitNear(p.id, 'peasant', tc.x + Math.cos(a) * r, tc.y + Math.sin(a) * r);
+      if (u) u.female = female;
+      if (++inRing >= per) { ring++; inRing = 0; }
+    }
+    const units = {};
+    for (const [t, n] of Object.entries(army)) {
+      const type = t === '@unique' ? p.empire.unique : t;
+      units[type] = (units[type] || 0) + n;
+    }
+    this.addGroup(p.id, units, tc.x + Math.cos(toCenter) * 6 * TILE, tc.y + Math.sin(toCenter) * 6 * TILE);
   }
 
   // Who holds each province: the owner of its town's Town Center.

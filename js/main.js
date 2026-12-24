@@ -60,8 +60,11 @@ function buildMenu() {
       $('realm-panel').classList.toggle('hidden', t.dataset.tab !== 'realm');
       $('cmp-panel').classList.toggle('hidden', t.dataset.tab !== 'cmp');
       $('mp-panel').classList.toggle('hidden', t.dataset.tab !== 'mp');
+      App.tab = t.dataset.tab;
+      showStartForces();
     };
   });
+  initStartForces();
   $('start-sp').onclick = startSinglePlayer;
   $('realm-new').onclick = startRealm;
   $('realm-size').innerHTML = REALM_SIZES.map((r) => `<option value="${r.key}">${r.name}</option>`).join('');
@@ -77,7 +80,7 @@ function buildMenu() {
   $('cmp-continue').onclick = () => { const st = loadCampaignSave(); if (st) openCampaign(new World({ state: st, humans: [0] }), {}); };
   $('cmp-over-menu').onclick = () => { $('cmp-over').classList.add('hidden'); leaveCampaign(); };
   refreshContinue();
-  $('mp-create').onclick = () => mpConnect({ t: 'create' });
+  $('mp-create').onclick = () => mpConnect({ t: 'create', startPreset: readStartForces().preset, start: readStartForces().start });
   $('mp-create-world').onclick = () => mpConnect({ t: 'createWorld', year: $('mp-year').value, difficulty: $('mp-world-difficulty').value });
   $('mp-join').onclick = () => mpConnect({ t: 'join', code: $('mp-code').value });
   $('mp-start').onclick = () => App.net && App.net.send({ t: 'start' });
@@ -170,6 +173,7 @@ function startSinglePlayer() {
     empires: [App.empire, other],
     difficulty: $('difficulty').value,
     ai: [false, true],
+    start: readStartForces().start,
   });
   launch(game, 0, localCommands(game, 0), 'sp');
 }
@@ -186,6 +190,7 @@ function startRealm() {
       const game = new Game({
         seed: Math.floor(Math.random() * 1e9), empires: [App.empire, other], difficulty: $('realm-difficulty').value, ai: [false, true],
         realm: { size: realmSize($('realm-size').value), yearLen: yearLength($('realm-year').value) },
+        start: readStartForces().start,
       });
       launch(game, 0, localCommands(game, 0), 'sp');
     } finally {
@@ -254,7 +259,8 @@ function renderLobby() {
   const l = App.lobby;
   $('mp-form').classList.toggle('hidden', !!l || location.protocol === 'file:');
   $('mp-lobby').classList.toggle('hidden', !l);
-  if (!l) return;
+  showStartForces();
+  if (!l) { setStartForces($('start-preset').value, readStartForces().start, false); return; }
   $('mp-room-code').textContent = l.code;
   $('mp-room-lock').classList.toggle('hidden', !l.locked);
   const used = [];
@@ -288,6 +294,7 @@ function renderLobby() {
   $('mp-room-year').value = l.year || 'long';
   $('mp-map').disabled = $('mp-room-year').disabled = !App.host;
   $('mp-room-year-wrap').classList.toggle('hidden', (l.map || 'skirmish') === 'skirmish');
+  setStartForces(l.startPreset || 'standard', l.start, !App.host);
   $('mp-host-tools').classList.toggle('hidden', !App.host);
   $('mp-add-ai').disabled = l.players.length >= l.max;
   $('mp-start').classList.toggle('hidden', !App.host);
@@ -295,10 +302,77 @@ function renderLobby() {
   $('mp-wait').classList.toggle('hidden', !!App.host);
 }
 
+// ---------- starting forces ----------
+// How many men, women and soldiers of each type every player starts with (START_PRESETS).
+function startSoldierName(t) {
+  if (t !== '@unique') return `${UNITS[t].icon} ${UNITS[t].name}`;
+  return `⭐ Unique unit (${PLAYABLE_EMPIRES.map((k) => UNITS[EMPIRES[k].unique].name).join(' / ')})`;
+}
+function initStartForces() {
+  $('start-preset').innerHTML = Object.entries(START_PRESETS).map(([k, p]) => `<option value="${k}">${p.name}</option>`).join('') +
+    `<option value="custom">Custom…</option>`;
+  const field = (key, label) => `<label>${label} <input type="number" min="0" max="${START_MAX_EACH}" step="1" data-k="${key}"></label>`;
+  $('start-custom').innerHTML = field('men', `${VILLAGER_ICON.man} Men`) + field('women', `${VILLAGER_ICON.woman} Women`) +
+    START_SOLDIERS.map((t) => field(t, startSoldierName(t))).join('') +
+    `<div class="hint">Your king is always there. At most ${START_MAX_TOTAL} in all.</div>`;
+  let saved = null;
+  try { saved = JSON.parse(localStorage.getItem('empires.start') || 'null'); } catch { /* storage unavailable */ }
+  setStartForces(saved && saved.preset ? saved.preset : 'standard', saved && saved.start, false);
+  const changed = () => {
+    const f = readStartForces();
+    setStartForces(f.preset, f.start, false);
+    try { localStorage.setItem('empires.start', JSON.stringify(f)); } catch { /* storage unavailable */ }
+    if (App.net && App.lobby && App.host) App.net.send({ t: 'forces', ...f });
+  };
+  $('start-preset').onchange = () => {
+    // Custom starts from what the last preset gave.
+    if ($('start-preset').value === 'custom') fillStartInputs(App.startForces || { men: 2, women: 2, army: {} });
+    changed();
+  };
+  $('start-custom').querySelectorAll('input').forEach((inp) => { inp.onchange = changed; });
+  App.tab = 'realm';
+  showStartForces();
+}
+function fillStartInputs(f) {
+  $('start-custom').querySelectorAll('input').forEach((inp) => {
+    const k = inp.dataset.k;
+    inp.value = k === 'men' || k === 'women' ? f[k] : (f.army[k] || 0);
+  });
+}
+// The choice in the menu: { preset, start } where start is null for the usual start.
+function readStartForces() {
+  const preset = $('start-preset').value;
+  if (preset !== 'custom') return { preset, start: START_PRESETS[preset] ? START_PRESETS[preset].forces : null };
+  const raw = { army: {} };
+  $('start-custom').querySelectorAll('input').forEach((inp) => {
+    const k = inp.dataset.k;
+    if (k === 'men' || k === 'women') raw[k] = inp.value; else raw.army[k] = inp.value;
+  });
+  return { preset, start: cleanStartForces(raw) };
+}
+function setStartForces(preset, start, locked) {
+  if (preset !== 'custom' && !START_PRESETS[preset]) preset = 'standard';
+  $('start-preset').value = preset;
+  const custom = preset === 'custom';
+  const f = custom ? cleanStartForces(start) || { men: 2, women: 2, army: {} } : START_PRESETS[preset].forces;
+  if (custom) fillStartInputs(f);
+  App.startForces = f || { men: 2, women: 2, army: {} };
+  $('start-custom').classList.toggle('hidden', !custom);
+  $('start-hint').textContent = custom ? '' : START_PRESETS[preset].hint;
+  $('start-preset').disabled = locked;
+  $('start-custom').querySelectorAll('input').forEach((inp) => { inp.disabled = locked; });
+}
+// Realm and Skirmish use it; a multiplayer room shows the host's choice in its lobby.
+// The World Campaign starts with armies on the world map instead.
+function showStartForces() {
+  const tab = App.tab || 'realm';
+  $('start-forces').classList.toggle('hidden', !(tab === 'realm' || tab === 'sp' || (tab === 'mp' && App.lobby)));
+}
+
 function escapeHtml(s) { return String(s).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`); }
 
 function mpStart(m) {
-  const game = new Game({ seed: m.seed, empires: m.empires, ai: m.ai, teams: m.teams, difficulty: m.difficulty, viewer: m.you, battle: m.battle, realm: m.realm });
+  const game = new Game({ seed: m.seed, empires: m.empires, ai: m.ai, teams: m.teams, difficulty: m.difficulty, viewer: m.you, battle: m.battle, realm: m.realm, start: m.start });
   game.ais = game.players.map(() => null); // the server plays the AI players
   game.battleName = m.battleName;
   $('cmp-battle').classList.add('hidden');

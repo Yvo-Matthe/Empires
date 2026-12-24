@@ -132,8 +132,13 @@ test('a host can fill a room with AI players and teams', async (t) => {
 
 function startServer(t, port, env = {}) {
   const srv = spawn(process.execPath, [path.join(__dirname, '..', 'server', 'index.js')], { env: { ...process.env, PORT: port, ...env } });
-  t.after(() => srv.kill());
+  t.after(() => stopServer(srv));
   return new Promise((r) => srv.stdout.once('data', () => r(srv)));
+}
+// Stop a test server and wait until it has exited (it may still be saving worlds).
+function stopServer(srv) {
+  if (!srv || srv.exitCode !== null || srv.signalCode !== null) return Promise.resolve();
+  return new Promise((r) => { srv.once('exit', r); srv.kill(); });
 }
 
 test('a multiplayer world: co-op rulers, a rival, real-time battles and rejoining after a restart', async (t) => {
@@ -195,8 +200,8 @@ test('a multiplayer world: co-op rulers, a rival, real-time battles and rejoinin
   const date = (await c2.next('world')).s.time;
   for (const x of [a, b, c2]) x.ws.close();
   await new Promise((r) => setTimeout(r, 300));
-  srv.kill();
-  await startServer(t, port + 1, env);
+  await stopServer(srv);
+  const srv2 = await startServer(t, port + 1, env);
   const d = client(port + 1);
   await d.open;
   d.send({ t: 'join', code, name: 'Anna', empire: 'valmont' });
@@ -205,6 +210,8 @@ test('a multiplayer world: co-op rulers, a rival, real-time battles and rejoinin
   assert.ok(back.s.time >= date - 1);
   assert.strictEqual(back.s.provinces[5].owner, 0);
   d.ws.close();
+  // The server saves the world when a player leaves: stop it before removing its folder.
+  await stopServer(srv2);
   fs.rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
 });
 
@@ -212,9 +219,14 @@ test('passwords: locked rooms and worlds, rejoining, a server password and guess
   const fs = require('fs');
   const os = require('os');
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'empires-worlds-'));
-  t.after(() => fs.rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }));
+  const servers = [];
+  // Stop the servers first: they save worlds when players leave.
+  t.after(async () => {
+    await Promise.all(servers.map(stopServer));
+    fs.rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
+  });
   const port = PORT + 10;
-  await startServer(t, port, { WORLD_DIR: dir, EMPIRES_PASSWORD: 'castle' });
+  servers.push(await startServer(t, port, { WORLD_DIR: dir, EMPIRES_PASSWORD: 'castle' }));
   const info = await (await fetch(`http://localhost:${port}/info`)).json();
   assert.strictEqual(info.serverPassword, true);
   const sp = 'castle';
@@ -257,7 +269,7 @@ test('passwords: locked rooms and worlds, rejoining, a server password and guess
   d.ws.close();
   await new Promise((r) => setTimeout(r, 200));
 
-  await startServer(t, port + 1, { WORLD_DIR: dir });
+  servers.push(await startServer(t, port + 1, { WORLD_DIR: dir }));
   const e = client(port + 1);
   await e.open;
   e.send({ t: 'join', code: w.code, name: 'Anna', empire: 'aldermark', password: 'nope' });

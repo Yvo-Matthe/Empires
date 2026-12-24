@@ -212,6 +212,11 @@ test('knights leave the stable on foot, tougher than a man-at-arms, and ride onc
   const stable = g.addBuilding(0, 'stable', tc.tx - 6, tc.ty, true);
   g.addBuilding(0, 'house', tc.tx, tc.ty + 6, true);
   assert.ok(!g.cmdTrain(stable, 'knight').error);
+  // Every soldier is trained from a man: put one inside the Stable.
+  const man = g.addUnit(0, 'peasant', stable.x, stable.y);
+  man.female = false;
+  man.inside = stable.id;
+  stable.recruits.push(man.id);
   run(g, 19);
   const k = g.entities.find((e) => e.type === 'knight');
   assert.ok(k, 'a knight was trained');

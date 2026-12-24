@@ -70,6 +70,8 @@ test('techs cost resources, speed up gathering and carry more', () => {
   p.res.food = p.res.wood = 1000;
   const tc = g.entities.find((e) => e.owner === 0 && e.type === 'towncenter');
   const mill = g.addBuilding(0, 'mill', tc.tx + 6, tc.ty, true);
+  assert.deepStrictEqual([...g.researchable(mill)].sort(), ['farming', 'foraging'], 'Horse Collar needs Farming');
+  p.techs.farming = true;
   assert.deepStrictEqual([...g.researchable(mill)].sort(), ['foraging', 'horsecollar'], 'Heavy Plough needs Horse Collar');
   const farm = g.gatherRate(0, 'farm');
   assert.ok(g.cmdResearch(mill, 'horsecollar').ok);
@@ -212,6 +214,11 @@ test('knights leave the stable on foot, tougher than a man-at-arms, and ride onc
   const stable = g.addBuilding(0, 'stable', tc.tx - 6, tc.ty, true);
   g.addBuilding(0, 'house', tc.tx, tc.ty + 6, true);
   assert.ok(!g.cmdTrain(stable, 'knight').error);
+  // Every soldier is trained from a man: put one inside the Stable.
+  const man = g.addUnit(0, 'peasant', stable.x, stable.y);
+  man.female = false;
+  man.inside = stable.id;
+  stable.recruits.push(man.id);
   run(g, 19);
   const k = g.entities.find((e) => e.type === 'knight');
   assert.ok(k, 'a knight was trained');
@@ -236,6 +243,25 @@ test('only the leader starts in the saddle: paladins also leave on foot', () => 
   assert.strictEqual(p.mount, null);
   const leader = g.entities.find((e) => e.type === 'leader');
   assert.ok(leader.def.tags.includes('cavalry'));
+});
+
+test('a castle rally point on heavy horses puts new paladins straight in the saddle', () => {
+  const { g, tc } = paddockGame();
+  g.players[0].empire = S.EMPIRES.aldermark;
+  g.defCache.clear();
+  g.addBuilding(0, 'stable', tc.tx - 6, tc.ty, true);
+  const castle = g.addBuilding(0, 'castle', tc.tx - 6, tc.ty + 6, true);
+  for (let i = 0; i < 3; i++) g.addBuilding(0, 'house', tc.tx + i * 2, tc.ty + 8, true);
+  const h1 = g.addUnit(0, 'heavyhorse', castle.x + 4 * S.TILE, castle.y);
+  g.addUnit(0, 'heavyhorse', castle.x + 4 * S.TILE, castle.y + 20);
+  g.cmdRally(castle, h1.x, h1.y, h1);
+  assert.ok(!g.cmdTrain(castle, 'paladin').error);
+  assert.ok(!g.cmdTrain(castle, 'paladin').error);
+  run(g, 60);
+  const pals = g.entities.filter((e) => e.type === 'paladin' && !e.dead);
+  assert.strictEqual(pals.length, 2);
+  assert.strictEqual(pals.map((u) => u.mount).join(), 'heavyhorse,heavyhorse');
+  assert.strictEqual(g.entities.filter((e) => e.type === 'heavyhorse' && !e.dead).length, 0);
 });
 
 test('a mounted villager hunts deer from the saddle but gets off the horse to gather anything else', () => {

@@ -410,9 +410,13 @@ class Game {
   hasBuilding(pid, type) {
     return this.entities.some((e) => e.entity === 'building' && e.owner === pid && e.type === type && e.complete && !e.dead);
   }
-  buildingUnlocked(pid, type) {
-    const req = BUILDINGS[type].requires;
-    return !req || this.hasBuilding(pid, req);
+  buildingUnlocked(pid, type) { return !this.lockReason(pid, type); }
+  // Why a player can't build this yet ('' when they can): a building first, then a research.
+  lockReason(pid, type) {
+    const def = BUILDINGS[type];
+    if (def.requires && !this.hasBuilding(pid, def.requires)) return `Requires ${BUILDINGS[def.requires].name}` + (def.requiresTech ? ` and ${TECHS[def.requiresTech].name} research there` : '');
+    if (def.requiresTech && !this.players[pid].techs[def.requiresTech]) return `Requires ${TECHS[def.requiresTech].name} research at the ${BUILDINGS[TECHS[def.requiresTech].at].name}`;
+    return '';
   }
 
   // ---------- entity creation ----------
@@ -499,7 +503,7 @@ class Game {
   cmdPlace(pid, type, tx, ty, builders) {
     const p = this.players[pid];
     const cost = this.buildingCost(pid, type);
-    if (!this.buildingUnlocked(pid, type)) return { error: `Requires ${BUILDINGS[BUILDINGS[type].requires].name}` };
+    if (!this.buildingUnlocked(pid, type)) return { error: this.lockReason(pid, type) };
     if (!canAfford(p.res, cost)) return { error: 'Not enough resources' };
     if (!this.canPlace(pid, type, tx, ty)) return { error: 'Cannot build there' };
     if (builders.length && builders.every((u) => u.mount)) return { error: 'Dismount to build' };
@@ -1856,6 +1860,22 @@ class Game {
     this.events.push({ type: 'researched', owner: pid, tech });
   }
 
+  // A free horse of the building's owner at its rally point, if any.
+  rallyHorse(b) {
+    const rt = b.rally.target;
+    const free = (h) => !h.dead && h.def.horse && h.owner === b.owner &&
+      !this.entities.some((e) => e.entity === 'unit' && !e.dead && e.order && e.order.type === 'mount' && e.order.target === h);
+    if (rt && free(rt)) return rt;
+    if (!rt.def || !rt.def.horse) return null;
+    let best = null, bd = 4 * TILE;
+    for (const e of this.entities) {
+      if (e.entity !== 'unit' || !e.def.horse || !free(e)) continue;
+      const d = dist(e.x, e.y, b.rally.x, b.rally.y);
+      if (d < bd) { bd = d; best = e; }
+    }
+    return best;
+  }
+
   spawnFrom(b, type, q = null) {
     const p = this.players[b.owner];
     const rx = b.rally ? b.rally.x : b.x - TILE, ry = b.rally ? b.rally.y : b.y1 + TILE;
@@ -1863,7 +1883,11 @@ class Game {
     const u = this.addUnit(b.owner, type, (t[0] + 0.5) * TILE, (t[1] + 0.5) * TILE);
     if (u.def.worker && q && q.female !== undefined) u.female = q.female;
     p.stats.trained++;
-    if (b.rally) {
+    // A rally point on a horse puts the new soldier straight in the saddle: the next one takes
+    // the next free horse waiting there.
+    const horse = b.rally && b.rally.target && b.rally.target.entity === 'unit' && !u.def.worker && this.canMount(u) && this.rallyHorse(b);
+    if (horse) this.setOrder(u, { type: 'mount', target: horse });
+    else if (b.rally) {
       const rt = b.rally.target;
       if (rt && !rt.dead && u.def.worker && (rt.entity === 'node' || (rt.entity === 'building' && rt.owner === b.owner))) {
         this.cmdSmart(b.owner, [u], b.rally.x, b.rally.y, rt);

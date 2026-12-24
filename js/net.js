@@ -187,7 +187,7 @@ function netCommands(net, game, pid) {
     haul(units, target) { send('haul', { u: ids(units), tg: target.id }); },
     place(type, tx, ty, units) {
       const p = game.players[pid];
-      if (!game.buildingUnlocked(pid, type)) return { error: `Requires ${BUILDINGS[BUILDINGS[type].requires].name}` };
+      if (!game.buildingUnlocked(pid, type)) return { error: game.lockReason(pid, type) };
       if (!canAfford(p.res, game.buildingCost(pid, type))) return { error: 'Not enough resources' };
       if (!game.canPlace(pid, type, tx, ty)) return { error: 'Cannot build there' };
       pay(p.res, game.buildingCost(pid, type)); // optimistic, corrected by the next snapshot

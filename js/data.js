@@ -31,7 +31,9 @@ const MINERALS = ['gold', 'stone', 'iron'];
 const TECHS = {
   handcarts: { name: 'Handcarts', icon: '🛒', at: 'towncenter', cost: { food: 100, wood: 150 }, time: 40,
     effect: { carry: 5, speed: 1.1 }, desc: 'Villagers carry 5 more and walk 10% faster.' },
-  horsecollar: { name: 'Horse Collar', icon: '🐴', at: 'mill', cost: { food: 75, wood: 75 }, time: 25,
+  farming: { name: 'Farming', icon: '🌾', at: 'mill', cost: { wood: 75 }, time: 20,
+    effect: {}, desc: 'Teaches your villagers to farm: unlocks building farms.' },
+  horsecollar: { name: 'Horse Collar', icon: '🐴', at: 'mill', cost: { food: 75, wood: 75 }, time: 25, requires: 'farming',
     effect: { gather: { farm: 1.15 }, farmFood: 125 }, desc: 'Farmers work 15% faster. New farms hold 125 food.' },
   heavyplough: { name: 'Heavy Plough', icon: '🪚', at: 'mill', cost: { food: 150, wood: 125 }, time: 40, requires: 'horsecollar',
     effect: { gather: { farm: 1.15 }, farmFood: 175 }, desc: 'Farmers work another 15% faster. New farms hold 175 food.' },
@@ -61,7 +63,7 @@ const UNITS = {
   peasant: {
     name: 'Villager', icon: '🧑‍🌾', hp: 40, atk: 3, armor: 0, range: 0.4, cooldown: 1.5, speed: 56,
     sight: 6, cost: { food: 50 }, time: 10, tags: ['civilian'], worker: true,
-    desc: 'Men and women of your realm. They gather resources and construct buildings. Men can enlist at the Barracks.',
+    desc: 'Men and women of your realm. They gather resources and construct buildings. Men can enlist as soldiers.',
   },
   // Every player has exactly one leader. It cannot be trained: if it dies, that player is out.
   leader: {
@@ -81,14 +83,14 @@ const UNITS = {
   },
   archer: {
     name: 'Archer', icon: '🏹', hp: 35, atk: 5, armor: 0, range: 5, cooldown: 2, speed: 56,
-    sight: 7, cost: { wood: 25, gold: 45 }, time: 14, tags: ['ranged'], bonus: { infantry: 2 },
-    projectile: true, desc: 'Ranged unit. Strong against infantry, weak against cavalry.',
+    sight: 7, cost: { wood: 25, gold: 35 }, time: 14, tags: ['ranged'], bonus: { infantry: 2 },
+    projectile: true, desc: 'Ranged unit. Strong against infantry, weak against cavalry. Trained from a man who enlists at the Archery Range.',
   },
   // Knights leave the Stable on foot. Mounted cavalry is a knight who gets a horse from the Paddock
   // (right-click the horse). Only the leader starts in the saddle.
   knight: {
     name: 'Knight', icon: '🗡️', hp: 95, atk: 11, armor: 3, range: 0.4, cooldown: 1.8, speed: 50,
-    sight: 7, cost: { food: 60, gold: 50, iron: 35 }, time: 18, tags: ['infantry'], bonus: { ranged: 4, infantry: 2 },
+    sight: 7, cost: { gold: 50, iron: 35 }, time: 18, tags: ['infantry'], bonus: { ranged: 4, infantry: 2 },
     desc: 'A knight in full plate who leaves the Stable on foot, tougher than a Man-at-Arms. Give him a horse from the Paddock and he becomes cavalry that runs down archers.',
   },
   // Horses are units of their own, bred at the Paddock. Any villager or soldier can mount one
@@ -122,20 +124,20 @@ const UNITS = {
   // Unique units, trained at the Castle by their empire only.
   paladin: {
     name: 'Royal Paladin', icon: '🛡️', hp: 100, atk: 13, armor: 3, range: 0.4, cooldown: 1.7, speed: 52,
-    sight: 7, cost: { food: 80, gold: 80, iron: 30 }, time: 24, tags: ['infantry'], bonus: { ranged: 5, infantry: 2 },
+    sight: 7, cost: { food: 20, gold: 80, iron: 30 }, time: 24, tags: ['infantry'], bonus: { ranged: 5, infantry: 2 },
     unique: true, desc: 'Aldermark unique unit. Elite holy knight in gilded plate. Leaves the Castle on foot: give him a heavy horse from the Paddock.',
   },
   longbowman: {
     name: 'Longbowman', icon: '🎯', hp: 40, atk: 6, armor: 1, range: 7, cooldown: 2, speed: 54,
-    sight: 8, cost: { wood: 35, gold: 40 }, time: 16, tags: ['ranged'], bonus: { infantry: 3 },
+    sight: 8, cost: { wood: 35, gold: 30 }, time: 16, tags: ['ranged'], bonus: { infantry: 3 },
     projectile: true, unique: true, desc: 'Valmont unique unit. Outranges every other archer.',
   },
 };
 
 // You choose a man or a woman at the Town Center. Both work the same, but a man costs more
-// (MAN_COST, instead of the villager cost above) because he can enlist at the Barracks: send
-// him there (right-click it) and he trains into one of the soldiers it lists. Barracks soldiers
-// only come from men, so their own cost is just their gear.
+// (MAN_COST, instead of the villager cost above) because he can enlist: every soldier comes from
+// a man. Send him to a building marked enlist (Barracks, Archery Range, Stable, Castle; right-click
+// it) and he trains into one of the soldiers it lists, so a soldier's own cost is just his gear.
 const MAN_COST = { food: 60 };
 const VILLAGER_ICON = { man: '👨‍🌾', woman: '👩‍🌾' };
 
@@ -155,8 +157,8 @@ const BUILDINGS = {
   },
   house: { name: 'House', icon: '🏠', size: 2, hp: 500, armor: 1, cost: { wood: 30 }, time: 15, pop: 5, sight: 3,
     desc: 'Supports 5 population.' },
-  farm: { name: 'Farm', icon: '🌾', size: 3, hp: 300, armor: 0, cost: { wood: 60 }, time: 12, sight: 2, farm: true,
-    walkable: true, desc: 'Worked by one villager. Holds 100 food (more with farm upgrades at the Mill), then it is used up. Turn on Auto-replant to replant it for half its wood cost when it runs out.' },
+  farm: { name: 'Farm', icon: '🌾', size: 3, hp: 300, armor: 0, cost: { wood: 60 }, time: 12, sight: 2, farm: true, requires: 'mill', requiresTech: 'farming',
+    walkable: true, desc: 'Needs a Mill and the Farming research. Worked by one villager. Holds 100 food (more with farm upgrades at the Mill), then it is used up. Turn on Auto-replant to replant it for half its wood cost when it runs out.' },
   mill: { name: 'Mill', icon: '🌀', size: 2, hp: 600, armor: 1, cost: { wood: 100 }, time: 20, sight: 4,
     dropoff: ['food'], desc: 'Food drop-off point for berries, hunters, fishers and farms. Researches food upgrades.' },
   lumbercamp: { name: 'Lumber Camp', icon: '🪓', size: 2, hp: 600, armor: 1, cost: { wood: 100 }, time: 20, sight: 4,
@@ -169,10 +171,11 @@ const BUILDINGS = {
     trains: ['spearman', 'manatarms'], enlist: true,
     desc: 'Turns men into spearmen and men-at-arms. Queue a soldier (you pay only his gear), then right-click the Barracks with a male villager: he goes in and comes out a soldier.' },
   archeryrange: { name: 'Archery Range', icon: '🏹', size: 3, hp: 1200, armor: 2, cost: { wood: 175, gold: 25 },
-    time: 35, sight: 5, trains: ['archer'], requires: 'barracks', desc: 'Trains archers.' },
+    time: 35, sight: 5, trains: ['archer'], requires: 'barracks', enlist: true,
+    desc: 'Turns men into archers. Queue an archer (you pay only his bow), then right-click it with a male villager or press Call men.' },
   stable: { name: 'Stable', icon: '🐎', size: 3, hp: 1200, armor: 2, cost: { wood: 175, stone: 50 }, time: 35,
-    sight: 5, trains: ['knight'], requires: 'barracks',
-    desc: 'Trains knights. They come out on foot: mount them on horses from the Paddock to make cavalry.' },
+    sight: 5, trains: ['knight'], requires: 'barracks', enlist: true,
+    desc: 'Turns men into knights. Queue a knight (you pay only his plate), then send in a male villager. Knights come out on foot: mount them on horses from the Paddock to make cavalry.' },
   paddock: { name: 'Paddock', icon: '🐴', size: 3, hp: 700, armor: 1, cost: { wood: 120 }, time: 25, sight: 4,
     trains: ['lighthorse', 'mediumhorse', 'heavyhorse'], requires: 'mill',
     desc: 'Breeds light, medium and heavy horses. Right-click a horse with a villager or soldier to mount it.' },
@@ -183,8 +186,8 @@ const BUILDINGS = {
     sight: 9, attack: { atk: 6, range: 7, cooldown: 2, arrows: 1 }, desc: 'Defensive tower that shoots arrows.' },
   castle: {
     name: 'Castle', icon: '🏰', size: 4, hp: 4200, armor: 5, cost: { stone: 600, gold: 100 }, time: 120, pop: 10,
-    sight: 10, trains: ['@unique'], requires: 'stable', attack: { atk: 7, range: 8, cooldown: 1.6, arrows: 3 }, shelter: true,
-    desc: 'Mighty fortress. Trains your empire\'s unique unit. Your leader can take shelter inside.',
+    sight: 10, trains: ['@unique'], requires: 'stable', attack: { atk: 7, range: 8, cooldown: 1.6, arrows: 3 }, shelter: true, enlist: true,
+    desc: 'Mighty fortress. Turns men into your empire\'s unique unit: queue one, then send in a male villager. Your leader can take shelter inside.',
   },
 };
 

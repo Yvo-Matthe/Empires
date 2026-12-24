@@ -54,6 +54,10 @@ class UI {
       this.message(`🗳️ The World Council of ${ev.year} has met: you have ${mine} of ${ev.total} votes, ${ev.need} are needed.`, ev.winTeam === null ? '' : 'good');
     } else if (ev.type === 'impact') {
       this.r.puffs.push({ x: ev.x, y: ev.y, t: performance.now() });
+    } else if (ev.type === 'farm' && ev.owner === this.player && ev.what !== 'replanted') {
+      this.message(ev.what === 'died' ? '🌾 A farm has run out of food and is gone. Turn on Auto-replant on a farm to keep it going.'
+        : `🌾 A farm is used up and waits for ${this.game.replantCost(this.player).wood} wood to replant.`, 'warn');
+      this.r.pings.push({ x: ev.x, y: ev.y, t: performance.now() });
     } else if (ev.type === 'sheltered' && ev.owner === this.player) {
       this.message(`👑 ${this.me.empire.leader} has taken shelter. Select the building and press C to come out.`);
     } else if (ev.type === 'unsheltered' && ev.owner === this.player && ev.forced) {
@@ -508,6 +512,16 @@ class UI {
     }
     const b = mine[0];
     if (b.entity !== 'building' || !b.complete) return out;
+    if (b.def.farm) {
+      // Every farm keeps its own switch; with several farms selected, all of them follow the first.
+      const farms = mine.filter((x) => x.entity === 'building' && x.def.farm), on = !b.replant;
+      const cost = g.replantCost(this.player);
+      out[0] = {
+        icon: b.replant ? '🔁' : '⏹️', name: b.replant ? 'Auto-replant: ON (click to turn off)' : 'Auto-replant: OFF (click to turn on)', cost,
+        desc: `When ${farms.length > 1 ? 'these farms run' : 'this farm runs'} out of food, replant automatically for ${cost.wood} wood. Off: the farm is gone when its food runs out. Each farm has its own switch.`,
+        action: () => this.cmd.replant(farms, on),
+      };
+    }
     for (const type of g.trainable(b)) {
       const def = g.unitDef(this.player, type);
       out.push({
@@ -668,7 +682,11 @@ class UI {
           : `<div class="status">Right-click it with your leader to take shelter.</div>`;
         if (e.def.pop) html += `<div class="status">Supports ${e.def.pop} population.</div>`;
         if (e.def.dropoff) html += `<div class="status">Accepts ${e.def.dropoff.map((r) => RES_ICON[r]).join(' ')}</div>`;
-        if (e.def.farm) html += `<div class="status">${e.worker ? 'Being farmed' : 'Needs a farmer'}</div>`;
+        if (e.def.farm) {
+          html += `<div class="status">🌾 Food left: ${Math.ceil(e.food || 0)} · ${e.worker ? 'Being farmed' : 'Needs a farmer'}</div>`;
+          html += e.waiting ? `<div class="warn">Used up: waiting for ${g.replantCost(this.player).wood} wood to replant.</div>`
+            : `<div class="status">🔁 Auto-replant is ${e.replant ? 'ON: it replants itself when the food runs out' : 'OFF: the farm is gone when the food runs out'}.</div>`;
+        }
       }
       if (e.site !== undefined) {
         html += `<div class="status">${g.map.sites[e.site].capital === e.owner && e.owner === this.player ? 'Your capital. ' : ''}Holds the province of ${g.map.sites[e.site].name}. Hold the town square with ${SIEGE_MIN} soldiers and no defenders for ${SIEGE_TIME} seconds, or bring the Town Center down, to take it.</div>`;

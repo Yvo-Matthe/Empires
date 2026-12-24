@@ -136,10 +136,19 @@ class AIController {
     return this.ctx.blds.filter((b) => b.type === type && (!completeOnly || b.complete)).length;
   }
 
+  // Lumberjacks it takes to pay for replanting farms that are being worked.
+  replantWorkers(farms) {
+    const g = this.g;
+    const woodPerFood = (g.replantCost(this.pid).wood || 0) / g.farmFood(this.pid);
+    return farms * woodPerFood * g.gatherRate(this.pid, 'farm') / g.gatherRate(this.pid, 'tree');
+  }
+
   trainPeasants() {
     const { peasants, blds } = this.ctx;
     const queued = blds.reduce((s, b) => s + b.queue.filter((q) => q.type === 'peasant').length, 0);
-    if (peasants.length + queued >= this.diff.workers) return;
+    // Extra villagers cut the wood that keeps the farms replanted.
+    const extra = Math.ceil(this.replantWorkers(blds.filter((b) => b.type === 'farm' && b.complete).length));
+    if (peasants.length + queued >= this.diff.workers + extra) return;
     for (const tc of blds) if (tc.type === 'towncenter' && tc.complete && tc.queue.length < 2) this.g.cmdTrain(tc, 'peasant');
   }
 
@@ -186,8 +195,9 @@ class AIController {
     if (t > 660 && !this.count('market')) want.push('market');
     if ((t > 600 || this.count('stable')) && !this.count('paddock')) want.push('paddock');
     if (t > 600 && this.count('tower') < 2) want.push('tower');
+    // The workshop goes before the castle: saving up for a castle would hold it back for ages.
+    if (t > 660 && !this.count('siegeworkshop')) want.push('siegeworkshop');
     if (t > 780 && !this.count('castle')) want.push('castle');
-    if (t > 720 && !this.count('siegeworkshop')) want.push('siegeworkshop');
     if (t > 720 && this.count('barracks') < 2 && p.res.wood > 350) want.push('barracks');
     if (t > 900 && this.count('lumbercamp') < 2) want.push('lumbercamp');
     // Hard opponents build a second and third set of production buildings to field bigger armies.
@@ -300,6 +310,9 @@ class AIController {
       if (o.type === 'gather' && o.target) have[o.target.entity === 'node' ? o.target.res : 'food']++;
       else if (o.type === 'return' && u.carry.res) have[u.carry.res]++;
     }
+    // Used-up farms are replanted for wood: add enough lumberjacks to pay for that.
+    const farmers = peasants.filter((u) => u.order && u.order.type === 'gather' && u.order.target && u.order.target.entity === 'building').length;
+    if (farmers && peasants.length) ratio.wood += this.replantWorkers(farmers) / peasants.length;
     // Move a villager off a resource that piles up onto one that runs short.
     if (!idle.length && t > 120) {
       const rich = RESOURCES.filter((r) => this.ctx.p.res[r] > 500 && have[r] > 2).sort((a, b) => this.ctx.p.res[b] - this.ctx.p.res[a])[0];
@@ -331,7 +344,9 @@ class AIController {
       if (!b.complete || b.research) continue;
       for (const tech of g.researchable(b)) {
         const cost = TECHS[tech].cost;
-        if (RESOURCES.every((r) => p.res[r] - (cost[r] || 0) >= (r === 'food' || r === 'wood' ? 120 : 0))) { g.cmdResearch(b, tech); return; }
+        // Bigger farms mean fewer replants, so those come first and need no spare food or wood.
+        const spare = TECHS[tech].effect.farmFood ? 0 : 120;
+        if (RESOURCES.every((r) => p.res[r] - (cost[r] || 0) >= (r === 'food' || r === 'wood' ? spare : 0))) { g.cmdResearch(b, tech); return; }
       }
     }
   }
@@ -383,7 +398,8 @@ class AIController {
     const market = blds.find((b) => b.def.market && b.complete);
     if (!market) return;
     for (const r of Object.keys(MARKET.base)) {
-      if (p.res[r] > 1000) { g.cmdTrade(this.pid, market, r, 'sell'); return; }
+      // Sell piles, and sooner when gold runs dry (mines near home run out in long games).
+      if (p.res[r] > (p.res.gold < 150 ? 500 : 1000)) { g.cmdTrade(this.pid, market, r, 'sell'); return; }
     }
     for (const r of Object.keys(MARKET.base)) {
       if (p.res[r] < 60 && p.res.gold > 400 + g.market[r]) { g.cmdTrade(this.pid, market, r, 'buy'); return; }

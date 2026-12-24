@@ -32,6 +32,7 @@ function makeSnapshot(game) {
       ry: en.rally ? [Math.round(en.rally.x), Math.round(en.rally.y)] : 0, b: en.blocked ? 1 : 0, wk: en.worker ? 1 : 0,
       rs: en.research ? [en.research.tech, r2(en.research.progress)] : 0,
       sg: en.siege ? r2(en.siege) : 0, gs: en.guest || 0,
+      fd: en.def.farm ? [Math.ceil(en.food), en.replant ? 1 : 0, en.waiting ? 1 : 0] : 0,
     };
   });
   const e = [], alive = new Set();
@@ -54,7 +55,7 @@ function makeSnapshot(game) {
       tk: Object.keys(p.techs),
     })),
     mk: Object.fromEntries(Object.entries(game.market).map(([k, v]) => [k, r2(v)])),
-    ev: game.events.filter((ev) => ev.type === 'alert' || ev.type === 'built' || ev.type === 'defeated' || ev.type === 'researched' || ev.type === 'captured' || ev.type === 'council' || ev.type === 'siege' || ev.type === 'impact' || ev.type === 'sheltered' || ev.type === 'unsheltered')
+    ev: game.events.filter((ev) => ev.type === 'alert' || ev.type === 'built' || ev.type === 'defeated' || ev.type === 'researched' || ev.type === 'captured' || ev.type === 'council' || ev.type === 'siege' || ev.type === 'impact' || ev.type === 'sheltered' || ev.type === 'unsheltered' || ev.type === 'farm')
       .map((ev) => ({ ...ev, x: ev.x && Math.round(ev.x), y: ev.y && Math.round(ev.y) })),
     over: game.over,
   };
@@ -103,6 +104,7 @@ function applySnapshot(game, s) {
       en.research = d.rs ? { tech: d.rs[0], progress: d.rs[1] } : null;
       en.siege = d.sg || 0;
       en.guest = d.gs || 0;
+      if (d.fd) { en.food = d.fd[0]; en.replant = !!d.fd[1]; en.waiting = !!d.fd[2]; }
     }
   }
   if (s.full === false) for (const id of s.gone || []) { const en = game.byId.get(id); if (en) game.kill(en, null); }
@@ -211,6 +213,7 @@ function netCommands(net, game, pid) {
       return { ok: true };
     },
     cancelResearch(b) { send('cancelResearch', { b: b.id }); },
+    replant(farms, on) { for (const f of farms) f.replant = !!on; send('replant', { u: ids(farms), on: on ? 1 : 0 }); },
     trade(b, res, action) {
       const p = game.players[pid];
       if (action === 'buy' && p.res.gold < Math.round(game.market[res])) return { error: 'Not enough gold' };

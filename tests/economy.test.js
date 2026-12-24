@@ -257,7 +257,10 @@ test('a castle rally point on heavy horses puts new paladins straight in the sad
   g.cmdRally(castle, h1.x, h1.y, h1);
   assert.ok(!g.cmdTrain(castle, 'paladin').error);
   assert.ok(!g.cmdTrain(castle, 'paladin').error);
-  run(g, 60);
+  // Castle soldiers come from men who walk in.
+  const men = g.entities.filter((e) => e.owner === 0 && e.type === 'peasant' && !e.female).slice(0, 2);
+  g.cmdSmart(0, men, castle.x, castle.y, castle);
+  run(g, 90);
   const pals = g.entities.filter((e) => e.type === 'paladin' && !e.dead);
   assert.strictEqual(pals.length, 2);
   assert.strictEqual(pals.map((u) => u.mount).join(), 'heavyhorse,heavyhorse');

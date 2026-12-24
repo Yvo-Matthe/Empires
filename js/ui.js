@@ -250,7 +250,7 @@ class UI {
 
   startPlacing(type) {
     const g = this.game;
-    if (!g.buildingUnlocked(this.player, type)) { this.message(`Requires ${BUILDINGS[BUILDINGS[type].requires].name}.`, 'warn'); return; }
+    if (!g.buildingUnlocked(this.player, type)) { this.message(`${g.lockReason(this.player, type)}.`, 'warn'); return; }
     if (!canAfford(this.me.res, g.buildingCost(this.player, type))) { this.message('Not enough resources.', 'warn'); return; }
     this.placing = type;
     this.mode = null;
@@ -464,7 +464,7 @@ class UI {
           const cost = g.buildingCost(this.player, type);
           const locked = !g.buildingUnlocked(this.player, type);
           out.push({
-            icon: def.icon, name: def.name, cost, desc: def.desc + (locked ? ` Requires ${BUILDINGS[def.requires].name}.` : ''),
+            icon: def.icon, name: def.name, cost, desc: def.desc + (locked ? ` ${g.lockReason(this.player, type)}.` : ''),
             disabled: locked, poor: !canAfford(this.me.res, cost), action: () => this.startPlacing(type),
           });
         }

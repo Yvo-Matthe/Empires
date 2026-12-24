@@ -90,3 +90,30 @@ test('snapshots carry each farm\'s food and switch', () => {
   const d = snap.e.find((x) => x.i === farm.id);
   assert.strictEqual(JSON.stringify(d.fd), '[100,1,0]');
 });
+
+test('farms need a Mill and then the Farming research', () => {
+  const g = new S.Game({ seed: 5, ai: [false, false] });
+  const p = g.players[0];
+  p.res.wood = 1000;
+  const tc = g.entities.find((e) => e.owner === 0 && e.type === 'towncenter');
+  const u = g.entities.find((e) => e.owner === 0 && e.type === 'peasant');
+  const spot = () => { for (let r = 4; r < 14; r++) for (let dy = -r; dy <= r; dy++) for (let dx = -r; dx <= r; dx++) if (g.canPlace(0, 'farm', tc.tx + dx, tc.ty + dy)) return [tc.tx + dx, tc.ty + dy]; };
+  assert.ok(!g.buildingUnlocked(0, 'farm'));
+  assert.match(g.cmdPlace(0, 'farm', ...spot(), [u]).error, /Requires Mill/);
+  let mill = null;
+  for (let r = 4; r < 14 && !mill; r++) for (let dx = -r; dx <= r && !mill; dx++) if (g.canPlace(0, 'mill', tc.tx + dx, tc.ty - r)) mill = g.addBuilding(0, 'mill', tc.tx + dx, tc.ty - r, true);
+  assert.match(g.cmdPlace(0, 'farm', ...spot(), [u]).error, /Farming research/);
+  assert.ok(g.cmdResearch(mill, 'farming').ok);
+  run(g, 21);
+  assert.ok(p.techs.farming);
+  assert.ok(g.cmdPlace(0, 'farm', ...spot(), [u]).building, 'farms can be built now');
+});
+
+test('the AI builds a Mill, researches Farming and farms', () => {
+  const g = new S.Game({ seed: 3, ai: [true, true] });
+  run(g, 600);
+  for (const pid of [0, 1]) {
+    assert.ok(g.players[pid].techs.farming, `AI ${pid} researched Farming`);
+    assert.ok(g.entities.some((e) => e.owner === pid && e.type === 'farm' && e.complete), `AI ${pid} has farms`);
+  }
+});

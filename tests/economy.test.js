@@ -70,6 +70,8 @@ test('techs cost resources, speed up gathering and carry more', () => {
   p.res.food = p.res.wood = 1000;
   const tc = g.entities.find((e) => e.owner === 0 && e.type === 'towncenter');
   const mill = g.addBuilding(0, 'mill', tc.tx + 6, tc.ty, true);
+  assert.deepStrictEqual([...g.researchable(mill)].sort(), ['farming', 'foraging'], 'Horse Collar needs Farming');
+  p.techs.farming = true;
   assert.deepStrictEqual([...g.researchable(mill)].sort(), ['foraging', 'horsecollar'], 'Heavy Plough needs Horse Collar');
   const farm = g.gatherRate(0, 'farm');
   assert.ok(g.cmdResearch(mill, 'horsecollar').ok);

@@ -99,3 +99,29 @@ test('the AI raises Barracks soldiers from its own men', () => {
   const women = villagers(g, 1, true).length, men = villagers(g, 1, false).length;
   assert.ok(men + women >= 8, 'AI keeps a workforce');
 });
+
+test('every soldier building trains from men: Archery Range, Stable and Castle too', () => {
+  const g = new S.Game({ seed: 4, ai: [false, false] });
+  const p = g.players[0];
+  for (const r in p.res) p.res[r] = 2000;
+  const tc = tcOf(g, 0);
+  for (const type of ['archeryrange', 'stable', 'castle']) {
+    let b = null;
+    for (let r = 6; r < 24 && !b; r++) for (let dy = -r; dy <= r && !b; dy++) for (let dx = -r; dx <= r && !b; dx++) {
+      if (g.canPlace(0, type, tc.tx + dx, tc.ty + dy)) b = g.addBuilding(0, type, tc.tx + dx, tc.ty + dy, true);
+    }
+    assert.ok(S.BUILDINGS[type].enlist, type + ' takes men');
+    const unit = g.trainable(b)[0];
+    assert.ok(g.cmdTrain(b, unit).ok);
+    run(g, 30);
+    assert.strictEqual(b.blocked, 'men', type + ' waits for a man');
+    const man = g.addUnit(0, 'peasant', b.x, b.y1 + 2 * S.TILE);
+    man.female = false;
+    g.cmdSmart(0, [man], b.x, b.y, b);
+    run(g, 45);
+    assert.ok(man.dead, 'the man became a ' + unit);
+    assert.strictEqual(g.entities.filter((e) => e.owner === 0 && e.type === unit).length, 1);
+  }
+  // Horses and catapults are not men.
+  assert.ok(!S.BUILDINGS.paddock.enlist && !S.BUILDINGS.siegeworkshop.enlist);
+});

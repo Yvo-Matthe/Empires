@@ -232,7 +232,7 @@ class UI {
     if (units.length) {
       if (target && target.entity === 'building' && target.owner === this.player && target.def.enlist && target.complete &&
           units.some((u) => u.def.worker) && !units.some((u) => u.def.worker && !u.female)) {
-        this.message('Only men can enlist at the Barracks.', 'warn');
+        this.message('Only men can enlist as soldiers.', 'warn');
       }
       const kind = this.cmd.smart(units, x, y, target);
       const color = target && target.entity !== 'node' && g.isEnemy(this.player, target.owner) ? '#ff5a5a' : target ? '#ffe680' : '#7CFC6A';
@@ -537,7 +537,7 @@ class UI {
           out.push({
             icon: VILLAGER_ICON[female ? 'woman' : 'man'], label: female ? 'Woman' : 'Man', name: female ? 'Villager (woman)' : 'Villager (man)', cost,
             desc: female ? 'Gathers resources and constructs buildings.'
-              : 'Gathers resources and constructs buildings. Costs more than a woman because he can enlist at the Barracks and become a soldier.',
+              : 'Gathers resources and constructs buildings. Costs more than a woman because he can enlist and become a soldier: every soldier is trained from a man.',
             poor: !canAfford(this.me.res, cost), action: () => {
               const r = this.cmd.train(leastBusy(), type, female);
               if (r && r.error) this.message(r.error + '.', 'warn');
@@ -566,14 +566,14 @@ class UI {
     }
     if (b.def.enlist) {
       out[8] = {
-        icon: '📯', name: 'Call men', desc: 'Send your nearest men (idle ones first) to fill the soldiers waiting in the queue. You can also right-click the Barracks with male villagers.',
+        icon: '📯', name: 'Call men', desc: 'Send your nearest men (idle ones first) to fill the soldiers waiting in the queue. You can also right-click this building with male villagers.',
         action: () => {
           const r = this.cmd.callMen(b);
           if (r && r.error) this.message(r.error + '.', 'warn');
         },
       };
       if (b.recruits && b.recruits.length) {
-        out[10] = {
+        out[9] = {
           icon: '🚪', name: 'Send recruits out', desc: 'The men waiting inside come back out as villagers.',
           action: () => this.cmd.release(b),
         };
@@ -695,7 +695,7 @@ class UI {
         const o = e.order;
         const what = !o ? 'Idle' : o.type === 'build' ? 'Building' : o.type === 'gather' ? `Gathering ${o.target && o.target.res ? o.target.res : 'food'}` :
           o.type === 'return' ? 'Returning resources' : o.type === 'haul' ? `Hauling ${o.target && o.target.res ? o.target.res : 'food'} for the gatherers` :
-          o.type === 'mount' ? 'Going to mount a horse' : o.type === 'enlist' ? 'Going to enlist at the Barracks' : 'Moving';
+          o.type === 'mount' ? 'Going to mount a horse' : o.type === 'enlist' ? (o.target && o.target.def ? `Going to enlist at the ${o.target.def.name}` : 'Going to enlist') : 'Moving';
         html += `<div class="status">${what}${e.carry.amount > 0 ? ` · carrying ${Math.floor(e.carry.amount)} ${e.carry.res}` : ''}</div>`;
       }
       html += `<div class="desc">${e.def.desc}</div>`;
@@ -704,7 +704,7 @@ class UI {
       else if (e.owner === this.player) {
         if (e.queue.length) {
           html += `<div class="queue">${e.queue.map((q, i) => `<button class="q" data-i="${i}" title="Click to cancel">${q.female !== undefined ? VILLAGER_ICON[q.female ? 'woman' : 'man'] : UNITS[q.type].icon}${i === 0 ? `<i style="width:${Math.floor(q.progress * 100)}%"></i>` : ''}</button>`).join('')}</div>`;
-          if (e.blocked === 'men') html += `<div class="warn">Waiting for a man: right-click the Barracks with a male villager, or press Call men.</div>`;
+          if (e.blocked === 'men') html += `<div class="warn">Waiting for a man: right-click this building with a male villager, or press Call men.</div>`;
           else if (e.blocked) html += `<div class="warn">Need more houses!</div>`;
         } else if (e.def.trains) html += `<div class="status">Right-click to set a rally point.</div>`;
         if (e.research) {

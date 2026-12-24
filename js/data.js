@@ -50,7 +50,11 @@ const MARKET = {
   base: { food: 100, wood: 100, stone: 130, iron: 120 },
 };
 
-// range is in tiles, measured edge to edge. speed in px/s. bonus is extra damage vs a tag.
+// Global pace of every unit (villagers, soldiers, horses, riders, siege). Yvo asked for
+// a little slower movement; 0.85 keeps the gaps between units the same.
+const UNIT_SPEED = 0.85;
+
+// range is in tiles, measured edge to edge. speed in px/s (before UNIT_SPEED). bonus is extra damage vs a tag.
 const UNITS = {
   peasant: {
     name: 'Villager', icon: '🧑‍🌾', hp: 40, atk: 3, armor: 0, range: 0.4, cooldown: 1.5, speed: 56,

@@ -298,6 +298,7 @@ class Game {
         d.sight += 1;
         d.tags = [...d.tags.filter((t) => t !== 'infantry'), 'cavalry'];
       }
+      d.speed *= UNIT_SPEED;
       d.hp = Math.round(d.hp * ((mods.unitHp || {})[type] || 1));
       d.range += (mods.unitRange || {})[type] || 0;
       const cm = (mods.unitCost || {})[type] || 1;

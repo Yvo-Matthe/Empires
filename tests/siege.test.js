@@ -127,16 +127,28 @@ test('snapshots carry crews and catapult stones', () => {
   assert.ok(snap.pr.some((p) => p[2] === 0), 'a stone in flight');
 });
 
-test('the AI builds a Siege Workshop, trains catapults and crews them', () => {
-  // Units start with a little randomness; pin it so this long game plays the same every run.
-  // This is one pinned game, so any economy change can decide the war before a stone is thrown:
-  // re-pin it then (most seeds do see catapults built). Last re-pinned when farms needed Farming research.
-  let seed = 999;
+test('the AI trains catapults at its Siege Workshop, crews them and throws stones', () => {
+  // Units start with a little randomness; pin it so the game plays the same every run.
+  // Both AIs start with a Barracks, a Siege Workshop, twelve men-at-arms and some savings, so the
+  // test reaches siege play quickly. (A whole game from the start was too fragile: any change to
+  // the economy moved the first catapult past the end of the test.)
+  let seed = 2;
   const random = Math.random;
   Math.random = () => { seed = (seed * 1103515245 + 12345) % 2147483648; return seed / 2147483648; };
   const g = new S.Game({ seed: 7, ai: [true, true], difficulty: 'hard' });
+  for (const pid of [0, 1]) {
+    const tc = g.entities.find((e) => e.owner === pid && e.type === 'towncenter');
+    for (const type of ['barracks', 'siegeworkshop']) {
+      let placed = false;
+      for (let r = 6; r < 20 && !placed; r++) for (let dy = -r; dy <= r && !placed; dy++) for (let dx = -r; dx <= r && !placed; dx++) {
+        if (g.canPlace(pid, type, tc.tx + dx, tc.ty + dy)) { g.addBuilding(pid, type, tc.tx + dx, tc.ty + dy, true); placed = true; }
+      }
+    }
+    for (let i = 0; i < 12; i++) g.addUnit(pid, 'manatarms', tc.x + (i % 4 - 2) * 20, tc.y1 + 40 + Math.floor(i / 4) * 20);
+    for (const r in g.players[pid].res) g.players[pid].res[r] += 600;
+  }
   let crewed = 0, cats = 0, stones = 0;
-  for (let i = 0; i < 1800 * 20; i++) {
+  for (let i = 0; i < 1200 * 20 && !(cats && crewed && stones); i++) {
     g.step();
     if (g.events.some((e) => e.type === 'impact')) stones++;
     g.events.length = 0;

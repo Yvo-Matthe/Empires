@@ -128,7 +128,9 @@ class Match {
         if (r.error) notice(r.error);
         break;
       }
-      case 'train': if (own(b) && b.entity === 'building') { const r = g.cmdTrain(b, m.type); if (r.error) notice(r.error); } break;
+      case 'train': if (own(b) && b.entity === 'building') { const r = g.cmdTrain(b, m.type, typeof m.female === 'boolean' ? m.female : undefined); if (r.error) notice(r.error); } break;
+      case 'callMen': if (own(b) && b.entity === 'building') { const r = g.cmdCallMen(b); if (r.error) notice(r.error); } break;
+      case 'release': if (own(b) && b.entity === 'building') g.cmdReleaseRecruits(b); break;
       case 'cancel': if (own(b) && b.entity === 'building') g.cmdCancel(b, num(m.i)); break;
       case 'research': if (own(b) && b.entity === 'building' && typeof m.tech === 'string') { const r = g.cmdResearch(b, m.tech); if (r.error) notice(r.error); } break;
       case 'cancelResearch': if (own(b) && b.entity === 'building') g.cmdCancelResearch(b); break;

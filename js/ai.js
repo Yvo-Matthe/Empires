@@ -46,7 +46,8 @@ class AIController {
     if (p.defeated) return;
     const mine = g.entities.filter((e) => e.owner === pid && !e.dead);
     const units = mine.filter((e) => e.entity === 'unit');
-    const peasants = units.filter((u) => u.def.worker);
+    // Men inside a Barracks or on their way to enlist are no longer part of the workforce.
+    const peasants = units.filter((u) => u.def.worker && !u.inside && !(u.order && u.order.type === 'enlist'));
     // Soldiers crewing a catapult follow it, so they get no orders of their own.
     let army = units.filter((u) => !u.def.worker && !u.def.horse && u.type !== 'leader' && !(u.order && u.order.type === 'crew'));
     const leader = units.find((u) => u.type === 'leader');
@@ -149,7 +150,16 @@ class AIController {
     // Extra villagers cut the wood that keeps the farms replanted.
     const extra = Math.ceil(this.replantWorkers(blds.filter((b) => b.type === 'farm' && b.complete).length));
     if (peasants.length + queued >= this.diff.workers + extra) return;
-    for (const tc of blds) if (tc.type === 'towncenter' && tc.complete && tc.queue.length < 2) this.g.cmdTrain(tc, 'peasant');
+    // As many men as women at first; once there is a Barracks, two men for every woman,
+    // because men enlist there.
+    const ratio = blds.some((b) => b.def.enlist && b.complete) ? 2 : 1;
+    let men = peasants.filter((u) => !u.female).length + blds.reduce((s, b) => s + b.queue.filter((q) => q.female === false).length, 0);
+    let women = peasants.length - peasants.filter((u) => !u.female).length + blds.reduce((s, b) => s + b.queue.filter((q) => q.female === true).length, 0);
+    for (const tc of blds) {
+      if (tc.type !== 'towncenter' || !tc.complete || tc.queue.length >= 2) continue;
+      const female = women * ratio < men;
+      if (this.g.cmdTrain(tc, 'peasant', female).ok) { if (female) women++; else men++; }
+    }
   }
 
   // Every foundation should have someone working on it.
@@ -435,6 +445,27 @@ class AIController {
       let ok = true;
       for (const k in cost) if (p.res[k] - cost[k] < reserve[k]) ok = false;
       if (ok) g.cmdTrain(b, type);
+    }
+    this.enlistMen();
+  }
+
+  // Barracks soldiers are trained from men: send men to every Barracks with soldiers waiting.
+  // Idle men go first, then those on the resource the AI has most of; builders stay at work.
+  // The AI keeps most of its workforce: it only enlists men above 80% of its villager target.
+  enlistMen() {
+    const g = this.g, { p, blds, peasants } = this.ctx;
+    let spare = peasants.length - Math.max(8, Math.round(this.diff.workers * 0.8));
+    for (const b of blds) {
+      if (spare <= 0) return;
+      if (!b.complete || !b.def.enlist) continue;
+      const n = Math.min(spare, g.menWanted(b));
+      if (n <= 0) continue;
+      const res = (u) => (u.order && u.order.target ? (u.order.target.entity === 'node' ? u.order.target.res : 'food') : null);
+      const score = (u) => (!u.order ? -1e9 : u.order.type === 'build' ? 1e9 : -(p.res[res(u)] || 0)) + dist(u.x, u.y, b.x, b.y) / TILE;
+      const men = peasants.filter((u) => g.canEnlist(u, b)).sort((x, y) => score(x) - score(y)).slice(0, n);
+      g.cmdEnlist(men, b);
+      for (const u of men) peasants.splice(peasants.indexOf(u), 1);
+      spare -= men.length;
     }
   }
 

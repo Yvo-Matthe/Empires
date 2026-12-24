@@ -63,7 +63,7 @@ const UNITS = {
   peasant: {
     name: 'Villager', icon: '🧑‍🌾', hp: 40, atk: 3, armor: 0, range: 0.4, cooldown: 1.5, speed: 56,
     sight: 6, cost: { food: 50 }, time: 10, tags: ['civilian'], worker: true,
-    desc: 'Men and women of your realm. They gather resources and construct buildings.',
+    desc: 'Men and women of your realm. They gather resources and construct buildings. Men can enlist at the Barracks.',
   },
   // Every player has exactly one leader. It cannot be trained: if it dies, that player is out.
   leader: {
@@ -73,13 +73,13 @@ const UNITS = {
   },
   spearman: {
     name: 'Spearman', icon: '🔱', hp: 55, atk: 4, armor: 0, range: 0.5, cooldown: 1.8, speed: 54,
-    sight: 6, cost: { food: 35, wood: 25 }, time: 12, tags: ['infantry'], bonus: { cavalry: 12 },
-    desc: 'Cheap infantry. Deals heavy bonus damage to cavalry.',
+    sight: 6, cost: { wood: 25 }, time: 12, tags: ['infantry'], bonus: { cavalry: 12 },
+    desc: 'Cheap infantry. Deals heavy bonus damage to cavalry. Trained from a man who enlists at the Barracks.',
   },
   manatarms: {
     name: 'Man-at-Arms', icon: '⚔️', hp: 75, atk: 8, armor: 2, range: 0.4, cooldown: 1.8, speed: 52,
-    sight: 6, cost: { food: 60, gold: 10, iron: 20 }, time: 14, tags: ['infantry'], bonus: { civilian: 3 },
-    desc: 'Armoured swordsman. Solid all-round infantry.',
+    sight: 6, cost: { gold: 10, iron: 20 }, time: 14, tags: ['infantry'], bonus: { civilian: 3 },
+    desc: 'Armoured swordsman. Solid all-round infantry. Trained from a man who enlists at the Barracks.',
   },
   archer: {
     name: 'Archer', icon: '🏹', hp: 35, atk: 5, armor: 0, range: 5, cooldown: 2, speed: 56,
@@ -134,6 +134,13 @@ const UNITS = {
   },
 };
 
+// You choose a man or a woman at the Town Center. Both work the same, but a man costs more
+// (MAN_COST, instead of the villager cost above) because he can enlist at the Barracks: send
+// him there (right-click it) and he trains into one of the soldiers it lists. Barracks soldiers
+// only come from men, so their own cost is just their gear.
+const MAN_COST = { food: 60 };
+const VILLAGER_ICON = { man: '👨‍🌾', woman: '👩‍🌾' };
+
 // Who can crew a siege engine.
 const SIEGE_CREW = ['manatarms', 'archer', 'longbowman'];
 // A leader sheltering in a Town Center or Castle (BUILDINGS.x.shelter) cannot be reached, heals
@@ -161,7 +168,8 @@ const BUILDINGS = {
   market: { name: 'Market', icon: '⚖️', size: 3, hp: 1400, armor: 2, cost: { wood: 175 }, time: 40, sight: 5, market: true,
     requires: 'mill', desc: 'Buy and sell food, wood, stone and iron for gold. Prices move with every trade.' },
   barracks: { name: 'Barracks', icon: '⚔️', size: 3, hp: 1200, armor: 2, cost: { wood: 175 }, time: 35, sight: 5,
-    trains: ['spearman', 'manatarms'], desc: 'Trains spearmen and men-at-arms.' },
+    trains: ['spearman', 'manatarms'], enlist: true,
+    desc: 'Turns men into spearmen and men-at-arms. Queue a soldier (you pay only his gear), then right-click the Barracks with a male villager: he goes in and comes out a soldier.' },
   archeryrange: { name: 'Archery Range', icon: '🏹', size: 3, hp: 1200, armor: 2, cost: { wood: 175, gold: 25 },
     time: 35, sight: 5, trains: ['archer'], requires: 'barracks', desc: 'Trains archers.' },
   stable: { name: 'Stable', icon: '🐎', size: 3, hp: 1200, armor: 2, cost: { wood: 175, stone: 50 }, time: 35,

@@ -35,6 +35,16 @@
           </select>
         </label>
         <button id="realm-new" class="primary">Found your Realm</button>
+        <div id="realm-saves" class="saves">
+          <h3>Saved Realms</h3>
+          <table id="realm-save-list"></table>
+          <div id="realm-save-none" class="hint">No saved realms yet. During a Realm game open the Menu (button at the top, or P) and choose Save Game. The game also autosaves every 5 minutes and when you quit.</div>
+          <div class="saves-tools">
+            <button id="realm-import" title="Open a save file you downloaded earlier">📂 Load from file…</button>
+            <input id="realm-import-file" type="file" accept=".empires,.gz,.json,application/gzip,application/json" class="hidden">
+            <span id="realm-save-status" class="hint"></span>
+          </div>
+        </div>
       </div>
       <div id="cmp-panel" class="panel hidden">
         <p class="notice">Rule a country on a real-time world map. Gold comes in every month; recruit armies, march
@@ -175,6 +185,8 @@
     <div class="dialog">
       <h2 id="pause-title">Paused</h2>
       <button id="resume" class="primary">Resume</button>
+      <button id="save-game" class="hidden">💾 Save Game</button>
+      <div id="save-status" class="hint hidden"></div>
       <button id="quit">Quit to Main Menu</button>
     </div>
   </div>
@@ -197,6 +209,8 @@
   <script src="js/ai.js"></script>
   <script src="js/net.js"></script>
   <script src="js/campaign.js"></script>
+  <script src="js/save.js"></script>
+  <script src="js/savestore.js"></script>
   <script src="js/render.js"></script>
   <script src="js/ui.js"></script>
   <script src="js/campaign-ui.js"></script>

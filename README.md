@@ -107,6 +107,11 @@ example a reverse proxy) so passwords are not sent in plain text.
   enemy leader also wins, and a fallen ruler's towns go back to the Free Lords. Zoom out with the mouse
   wheel, or press `M`, to see the whole realm from above, with provinces in their holder's colour, and
   give orders from there. Realms can also be played in multiplayer battle rooms (the host picks the map).
+  **Saving:** in a single player Realm, open the Menu (`P`) and choose **Save Game**. The game also
+  autosaves every 5 minutes and when you quit. Your saves are listed under **Saved Realms** on the
+  Realm tab: load, download (a backup file, or to play on another PC) or delete them, or load a
+  downloaded save with **Load from file**. Each realm keeps one save that Save Game overwrites, and
+  there is one shared autosave.
 - **World Campaign:** rule a country on a real-time world map. The calendar runs (pause it or
   speed it up in single player); your provinces pay gold every month. Recruit troops, then
   right-click any province to march an army there along the roads. Right-click another army, even

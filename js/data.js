@@ -316,6 +316,16 @@ const START_PRESETS = {
     forces: { men: 8, women: 8, army: { spearman: 12, manatarms: 10, archer: 10, knight: 6, '@unique': 4 } } },
 };
 
+// Fog of war chosen before the game starts. 'explore' is the classic fog: black until your
+// people have seen it, then remembered (dimmed) ground. 'reveal' shows the whole map and every
+// unit all game. 'dark' remembers nothing: you only ever see what your people see right now.
+const FOG_MODES = {
+  explore: { name: 'Explore (see part of the map)', hint: 'The map is dark until your people explore it. Explored ground stays on your map.' },
+  reveal: { name: 'Everything visible', hint: 'You see the whole map and every army, all game long.' },
+  dark: { name: 'Total darkness', hint: 'You see nothing but what your people see right now. Nothing is remembered.' },
+};
+function cleanFog(f) { return Object.hasOwn(FOG_MODES, f) ? f : 'explore'; }
+
 // Turns any input (from the menu or the network) into valid starting forces, or null for the usual start.
 function cleanStartForces(f) {
   if (!f || typeof f !== 'object') return null;

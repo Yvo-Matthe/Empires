@@ -6,7 +6,7 @@ const GRID_CELL = 8; // tiles per side of an entity bucket
 const CREW_REACH = 3 * TILE; // how close a crew member must stand for a siege engine to work
 
 class Game {
-  constructor({ seed = 1, empires = ['aldermark', 'valmont'], difficulty = 'normal', ai = [false, true], teams, viewer, battle, realm, start } = {}) {
+  constructor({ seed = 1, empires = ['aldermark', 'valmont'], difficulty = 'normal', ai = [false, true], teams, viewer, battle, realm, start, fog } = {}) {
     if (empires.length < 2 || empires.length > MAX_PLAYERS) throw new Error(`A game needs 2-${MAX_PLAYERS} players`);
     // Players on the same team are allies; by default everyone fights alone.
     teams = teams || empires.map((_, i) => i + 1);
@@ -36,6 +36,8 @@ class Game {
     this.dirtyNodes = new Set(); // nodes whose amount changed (for network sync)
     // Whose eyes the fog of war uses: the first human by default, -1 for no fog.
     this.viewer = viewer !== undefined ? viewer : ai.indexOf(false);
+    // Fog of war mode chosen in the menu (FOG_MODES): explore, reveal or dark.
+    this.fog = cleanFog(fog);
     this.defCache = new Map();
     this.pathCache = new Map(); // recent long paths, shared by nearby units
     this.market = { ...MARKET.base }; // gold per lot, shared by everyone
@@ -1906,8 +1908,10 @@ class Game {
   computeVision() {
     this.visionVersion = (this.visionVersion || 0) + 1;
     const human = this.viewer;
-    if (human < 0) { this.visible.fill(1); this.explored.fill(1); return; }
+    if (human < 0 || this.fog === 'reveal') { this.visible.fill(1); this.explored.fill(1); return; }
     this.visible.fill(0);
+    // In total darkness nothing is remembered: only what is in sight right now counts as known.
+    if (this.fog === 'dark') this.explored.fill(0);
     for (const e of this.entities) {
       if (e.dead || !this.isAlly(e.owner, human)) continue;
       const r = e.def.sight + (e.entity === 'building' ? e.size / 2 : 0);

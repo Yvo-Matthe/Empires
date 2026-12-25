@@ -158,7 +158,7 @@ class Game {
     const { men, women, army } = this.start;
     // A big start comes with houses enough for everyone (and room for 5 more), so the
     // Town Center can still train villagers.
-    const people = men + women + Object.values(army).reduce((a, n) => a + n, 0) + 1;
+    const people = men + women + Object.values(army).reduce((a, n) => a + n, 0) + 2; // + the leader and their horse
     let houses = Math.ceil((people + 5 - (tc.def.pop || 0)) / BUILDINGS.house.pop);
     for (let r = 4; r < 14 && houses > 0; r++) {
       for (let dy = -r; dy <= r && houses > 0; dy += 3) for (let dx = -r; dx <= r && houses > 0; dx += 3) {
@@ -431,7 +431,7 @@ class Game {
     };
     // The workforce is men and women in turn.
     if (def.worker) { const p = this.players[pid]; u.female = (p.workers = (p.workers || 0) + 1) % 2 === 0; }
-    if (def.siege) { u.crew = []; u.manned = false; }
+    if (def.siege) { u.crew = []; u.manned = false; u.horse = 0; u.pulled = false; u.mode = 'move'; u.switching = null; }
     this.entities.push(u);
     this.byId.set(u.id, u);
     return u;
@@ -444,7 +444,7 @@ class Game {
       x: (tx + def.size / 2) * TILE, y: (ty + def.size / 2) * TILE,
       x0: tx * TILE, y0: ty * TILE, x1: (tx + def.size) * TILE, y1: (ty + def.size) * TILE,
       maxHp: def.hp, hp: complete ? def.hp : Math.max(1, def.hp * 0.1), complete, progress: complete ? 1 : 0,
-      queue: [], research: null, rally: null, cooldown: 0, worker: null, lastHit: -99, blocked: false, guest: 0, recruits: [],
+      queue: [], research: null, rally: null, cooldown: 0, worker: null, lastHit: -99, blocked: false, guest: 0, recruits: [], staff: [],
     };
     for (let y = ty; y < ty + def.size; y++) for (let x = tx; x < tx + def.size; x++) {
       const i = y * this.map.w + x;
@@ -537,10 +537,13 @@ class Game {
 
   canMount(u) { return u.entity === 'unit' && !u.dead && !u.mount && !u.def.horse && !u.def.siege && u.type !== 'leader'; }
 
-  // ---------- siege engines and their crews ----------
-  // Men-at-arms and archers on foot can crew a catapult. Riders must dismount first.
+  // ---------- siege engines, their crews and horses ----------
+  // Two men-at-arms on foot crew a catapult: without them it cannot shoot or switch modes.
+  // A riderless heavy horse pulls it: without one it cannot move. Riders must dismount first.
   canCrew(u) { return u.entity === 'unit' && !u.dead && !u.mount && SIEGE_CREW.includes(u.type); }
   isCrewOf(u, cat) { return !!u && !u.dead && u.order && u.order.type === 'crew' && u.order.target === cat; }
+  canHitch(h) { return !!h && h.entity === 'unit' && !h.dead && h.type === SIEGE_HORSE; }
+  isHitchedTo(h, cat) { return !!h && !h.dead && h.order && h.order.type === 'hitch' && h.order.target === cat; }
 
   // Send the nearest free soldiers to the empty seats of a siege engine.
   cmdCrew(units, cat) {
@@ -555,21 +558,38 @@ class Game {
     }
     return picked;
   }
-  pruneCrew(cat) { cat.crew = cat.crew.filter((id) => this.isCrewOf(this.byId.get(id), cat)); }
+  // Put the nearest heavy horse in front of a siege engine that has none.
+  cmdHitch(units, cat) {
+    if (!cat || cat.dead || !cat.def.siege) return null;
+    this.pruneCrew(cat);
+    if (cat.horse) return null;
+    const h = units.filter((u) => this.canHitch(u) && u.owner === cat.owner)
+      .sort((a, b) => dist(a.x, a.y, cat.x, cat.y) - dist(b.x, b.y, cat.x, cat.y))[0];
+    if (!h) return null;
+    this.setOrder(h, { type: 'hitch', target: cat });
+    cat.horse = h.id;
+    return h;
+  }
+  pruneCrew(cat) {
+    cat.crew = cat.crew.filter((id) => this.isCrewOf(this.byId.get(id), cat));
+    if (cat.horse && !this.isHitchedTo(this.byId.get(cat.horse), cat)) cat.horse = 0;
+  }
   leaveCrew(u) {
     const cat = u.order && u.order.target;
-    if (cat && cat.crew) cat.crew = cat.crew.filter((id) => id !== u.id);
+    if (!cat || !cat.crew) return;
+    if (u.order.type === 'hitch') { if (cat.horse === u.id) cat.horse = 0; } else cat.crew = cat.crew.filter((id) => id !== u.id);
   }
   // Ordering a siege engine together with its own crew moves the engine; the crew follows it.
   withoutCrew(units) {
-    return units.filter((u) => !(u.order && u.order.type === 'crew' && units.includes(u.order.target)));
+    return units.filter((u) => !(u.order && (u.order.type === 'crew' || u.order.type === 'hitch') && units.includes(u.order.target)));
   }
 
   // Where crew member i stands: behind the engine, one on each side. If trees or a wall
-  // are in the way, beside or in front of it instead.
+  // are in the way, beside or in front of it instead. The horse stands in front.
   crewSeat(cat, i) {
     const side = i === 0 ? -1 : 1, f = cat.facing;
-    const spots = [[-f * 20, side * 11], [0, side * 20], [f * 20, side * 11], [-f * 20, -side * 11], [0, -side * 20]];
+    const spots = i < 0 ? [[f * 24, 0], [f * 20, 14], [f * 20, -14], [0, 22], [0, -22]]
+      : [[-f * 20, side * 11], [0, side * 20], [f * 20, side * 11], [-f * 20, -side * 11], [0, -side * 20]];
     for (const [dx, dy] of spots) {
       const x = cat.x + dx, y = cat.y + dy;
       if (Pathfinder.passable(this.map, Math.floor(x / TILE), Math.floor(y / TILE))) return { x, y };
@@ -577,12 +597,13 @@ class Game {
     return { x: cat.x, y: cat.y };
   }
 
+  // A crew member or the horse keeps its place at the engine (order 'crew' or 'hitch').
   doCrew(u, o, dt) {
-    const cat = o.target;
-    if (!cat || cat.dead || cat.owner !== u.owner || !cat.crew.includes(u.id)) { this.setOrder(u, null); return; }
-    const seat = this.crewSeat(cat, cat.crew.indexOf(u.id));
+    const cat = o.target, horse = o.type === 'hitch';
+    if (!cat || cat.dead || cat.owner !== u.owner || (horse ? cat.horse !== u.id : !cat.crew.includes(u.id))) { this.setOrder(u, null); return; }
+    const seat = this.crewSeat(cat, horse ? -1 : cat.crew.indexOf(u.id));
     const d = dist(u.x, u.y, seat.x, seat.y);
-    if (d < 3) { u.facing = cat.facing; u.working = cat.moving || cat.attackAnim > 0; return; }
+    if (d < 3) { u.facing = cat.facing; u.working = cat.moving || cat.attackAnim > 0 || !!cat.switching; return; }
     if (d < 3 * TILE && !u.path.length) {
       const ox = u.x, oy = u.y;
       this.stepToward(u, seat.x, seat.y, dt);
@@ -600,13 +621,42 @@ class Game {
     if (this.follow(u, dt)) u.repathT = 0;
   }
 
-  // An engine works only while its full crew stands next to it.
+  // An engine shoots (and switches modes) only while its full crew stands next to it, and
+  // moves only while its horse is there too.
   updateCrew(cat) {
     this.pruneCrew(cat);
     let near = 0;
     for (const id of cat.crew) { const c = this.byId.get(id); if (dist(c.x, c.y, cat.x, cat.y) <= CREW_REACH) near++; }
     cat.manned = near >= cat.def.crew;
+    const h = cat.horse && this.byId.get(cat.horse);
+    cat.pulled = !!h && dist(h.x, h.y, cat.x, cat.y) <= CREW_REACH;
   }
+
+  // Start packing up (mode 'move') or setting up (mode 'attack'). Turning back halfway keeps
+  // the work done so far.
+  siegeMode(cat, mode) {
+    if (!cat || cat.dead || !cat.def.siege) return;
+    if (cat.switching) {
+      if (cat.switching.to !== mode) cat.switching = { to: mode, t: SIEGE_PACK_TIME - cat.switching.t };
+      return;
+    }
+    if (cat.mode !== mode) cat.switching = { to: mode, t: SIEGE_PACK_TIME };
+  }
+  // Mode buttons: set up where it stands, or pack up and wait for orders.
+  cmdSiegeMode(units, mode) {
+    for (const u of units) {
+      if (!u.def || !u.def.siege || u.dead) continue;
+      if (mode === 'attack' && u.order) this.setOrder(u, null);
+      this.siegeMode(u, mode);
+    }
+  }
+  // Can this siege engine roll right now? If not, it starts packing up when it was told to go.
+  siegeRolls(u) {
+    if (u.mode === 'move' && !u.switching) return u.pulled;
+    if (u.order && !u.order.auto) this.siegeMode(u, 'move');
+    return false;
+  }
+
   // ---------- shelter ----------
   // A leader can take shelter in their own Town Center or Castle: out of reach and healing fast,
   // while the building shoots more arrows. If the building falls or is taken, the leader is thrown out.
@@ -658,6 +708,69 @@ class Game {
     }
     this.follow(u, dt);
     return false;
+  }
+
+  // ---------- workers in a Paddock or Siege Workshop ----------
+  // These buildings (BUILDINGS.x.staff) only produce while that many villagers, men or women,
+  // work inside. The workers stay villagers: they count as population and can be sent out again.
+  canStaff(u, b) {
+    return !!u && !!b && u.entity === 'unit' && !u.dead && !!u.def.worker && !u.mount && !u.inside &&
+      b.entity === 'building' && !b.dead && b.owner === u.owner && b.complete && !!b.def.staff;
+  }
+  // Seats still free in b, less the villagers on their way.
+  staffWanted(b) {
+    if (!b.def.staff) return 0;
+    this.pruneStaff(b);
+    const coming = this.entities.filter((u) => u.entity === 'unit' && !u.dead && u.order && u.order.type === 'staff' && u.order.target === b).length;
+    return b.def.staff - b.staff.length - coming;
+  }
+  pruneStaff(b) { b.staff = b.staff.filter((id) => { const u = this.byId.get(id); return u && !u.dead && u.inside === b.id; }); }
+
+  // Send the nearest of these villagers to the free seats of b.
+  cmdStaff(units, b) {
+    const n = this.staffWanted(b);
+    if (n <= 0) return [];
+    const picked = units.filter((u) => this.canStaff(u, b) && !(u.order && u.order.type === 'staff'))
+      .sort((x, y) => dist(x.x, x.y, b.x, b.y) - dist(y.x, y.y, b.x, b.y)).slice(0, n);
+    for (const u of picked) this.setOrder(u, { type: 'staff', target: b });
+    return picked;
+  }
+
+  // Call workers: the nearest villagers, idle ones first, women before men (men can enlist).
+  cmdCallStaff(b) {
+    if (!b || !b.def.staff) return { error: 'This building needs no workers' };
+    if (this.staffWanted(b) <= 0) return { error: 'Enough workers are already there or on their way' };
+    const pool = this.entities.filter((u) => this.canStaff(u, b) && !(u.order && (u.order.type === 'staff' || u.order.type === 'enlist')))
+      .sort((x, y) => (x.order ? 1 : 0) - (y.order ? 1 : 0) || (x.female ? 0 : 1) - (y.female ? 0 : 1) || dist(x.x, x.y, b.x, b.y) - dist(y.x, y.y, b.x, b.y));
+    if (!pool.length) return { error: 'You have no villagers on foot to send' };
+    const sent = this.cmdStaff(pool, b);
+    return { ok: true, sent: sent.length };
+  }
+
+  doStaff(u, o, dt) {
+    const b = o.target;
+    if (!this.canStaff(u, b)) { u.order = null; return; }
+    if (!this.walkInto(u, b, dt)) return;
+    this.pruneStaff(b);
+    if (b.staff.length >= b.def.staff) { this.setOrder(u, null); return; } // somebody else was quicker
+    u.inside = b.id;
+    b.staff.push(u.id);
+    u.x = b.x; u.y = b.y;
+    u.path = [];
+    u.order = null;
+    this.releaseFarm(u);
+    this.events.push({ type: 'staffed', id: u.id, building: b.id, owner: u.owner });
+  }
+
+  // The workers in b come back out (button, or the building falls or is taken).
+  cmdReleaseStaff(b) { if (b && b.staff && b.staff.length) this.ejectStaff(b); }
+  ejectStaff(b) {
+    const ids = b.staff || [];
+    b.staff = [];
+    for (const id of ids) {
+      const u = this.byId.get(id);
+      if (u && !u.dead && u.inside === b.id) { u.inside = 0; this.putOutside(b, u); }
+    }
   }
 
   // ---------- enlisting ----------
@@ -712,6 +825,7 @@ class Game {
   cmdReleaseRecruits(b) { if (b && b.recruits && b.recruits.length) this.ejectRecruits(b); }
 
   ejectRecruits(b) {
+    this.ejectStaff(b);
     const ids = b.recruits || [];
     b.recruits = [];
     for (const id of ids) {
@@ -761,8 +875,14 @@ class Game {
     for (const u of units) {
       if (u.dead || u.entity !== 'unit') continue;
       // The same button releases a siege crew: from the engine, or one crew member.
-      if (u.def.siege) { for (const id of u.crew) { const c = this.byId.get(id); if (this.isCrewOf(c, u)) this.setOrder(c, null); } u.crew = []; continue; }
-      if (u.order && u.order.type === 'crew') { this.setOrder(u, null); continue; }
+      if (u.def.siege) {
+        for (const id of u.crew) { const c = this.byId.get(id); if (this.isCrewOf(c, u)) this.setOrder(c, null); }
+        const h = u.horse && this.byId.get(u.horse);
+        if (this.isHitchedTo(h, u)) this.setOrder(h, null);
+        u.crew = []; u.horse = 0;
+        continue;
+      }
+      if (u.order && (u.order.type === 'crew' || u.order.type === 'hitch')) { this.setOrder(u, null); continue; }
       if (!u.mount) continue;
       const ratio = u.hp / u.maxHp, mount = u.mount;
       const t = this.freeTileNear({ tx: Math.floor(u.x / TILE), ty: Math.floor(u.y / TILE), size: 1 }, u.x + TILE, u.y);
@@ -923,12 +1043,20 @@ class Game {
       if (rest.length) this.cmdMove(rest, x, y);
       return 'mount';
     }
-    // Right-click your own siege engine with soldiers to crew it.
-    if (target && target.entity === 'unit' && target.owner === pid && target.def.siege && units.some((u) => this.canCrew(u))) {
+    // Right-click your own siege engine with men-at-arms to crew it, or with a heavy horse to pull it.
+    if (target && target.entity === 'unit' && target.owner === pid && target.def.siege && units.some((u) => this.canCrew(u) || this.canHitch(u))) {
       const crew = this.cmdCrew(units, target);
+      const h = this.cmdHitch(units, target);
+      if (h) crew.push(h);
       const rest = units.filter((u) => !crew.includes(u) && u !== target);
       if (rest.length) this.cmdMove(rest, x, y);
-      return 'crew';
+      return h && crew.length === 1 ? 'hitch' : 'crew';
+    }
+    // Right-click your own Paddock or Siege Workshop with villagers to work there.
+    if (target && target.entity === 'building' && target.owner === pid && target.def.staff && target.complete) {
+      const hands = this.cmdStaff(units, target);
+      units = units.filter((u) => !hands.includes(u));
+      if (!units.length) return 'staff';
     }
     // Right-click your own Barracks with men to enlist them; women go on as usual.
     if (target && target.entity === 'building' && target.owner === pid && target.def.enlist && target.complete) {
@@ -1045,7 +1173,7 @@ class Game {
 
   setOrder(u, order, shared) {
     this.releaseFarm(u);
-    if (u.order && u.order.type === 'crew' && u.order !== order) this.leaveCrew(u);
+    if (u.order && (u.order.type === 'crew' || u.order.type === 'hitch') && u.order !== order) this.leaveCrew(u);
     u.order = order;
     u.path = [];
     u.finalPoint = null;
@@ -1121,6 +1249,7 @@ class Game {
   // Move along the current path. Returns true once the path is exhausted.
   follow(u, dt) {
     if (!u.path.length) { u.moving = false; return true; }
+    if (u.def.siege && !this.siegeRolls(u)) { u.moving = false; return false; }
     const [tx, ty] = u.path[0];
     let px = (tx + 0.5) * TILE, py = (ty + 0.5) * TILE;
     if (u.path.length === 1 && u.finalPoint) { px = u.finalPoint.x; py = u.finalPoint.y; }
@@ -1153,6 +1282,7 @@ class Game {
   stepToward(u, x, y, dt) {
     const dx = x - u.x, dy = y - u.y, d = Math.hypot(dx, dy);
     if (d < 1) return true;
+    if (u.def.siege && !this.siegeRolls(u)) return false;
     const step = Math.min(d, u.def.speed * dt);
     const free = (px, py) => Pathfinder.passable(this.map, Math.floor(px / TILE), Math.floor(py / TILE));
     const sx = Math.sign(dx) * Math.min(Math.abs(dx), step), sy = Math.sign(dy) * Math.min(Math.abs(dy), step);
@@ -1243,10 +1373,10 @@ class Game {
     for (const e of this.entities) {
       if (e.dead) continue;
       const p = this.players[e.owner];
-      // Riderless horses take no population.
-      if (e.entity === 'unit') { if (!e.def.horse && !e.def.siege) p.pop++; } else {
+      // A horse takes 1 population, ridden or not; a siege engine takes none (its crew does).
+      if (e.entity === 'unit') { if (!e.def.siege) p.pop += e.mount ? 2 : 1; } else {
         if (e.complete && e.def.pop) p.popCap += e.def.pop;
-        if (e.queue.length && e.queue[0].progress > 0 && !UNITS[e.queue[0].type].horse && !UNITS[e.queue[0].type].siege) p.pop++;
+        if (e.queue.length && e.queue[0].progress > 0 && !UNITS[e.queue[0].type].siege) p.pop++;
       }
     }
     for (const p of this.players) p.popCap = Math.min(MAX_POP, p.popCap);
@@ -1261,14 +1391,24 @@ class Game {
     if (u.def.siege) {
       this.updateCrew(u);
       if (!u.manned) return; // keeps its orders and waits for a crew
+      if (u.switching) {
+        // The crew packs it up or sets it up; meanwhile it neither moves nor shoots.
+        u.switching.t -= dt;
+        if (u.switching.t <= 0) {
+          u.mode = u.switching.to;
+          u.switching = null;
+          this.events.push({ type: 'siegeMode', id: u.id, owner: u.owner, mode: u.mode });
+        }
+        return;
+      }
     }
     if (u.inside) {
       const b = this.byId.get(u.inside);
-      const recruit = b && b.recruits && b.recruits.includes(u.id);
+      const recruit = b && ((b.recruits && b.recruits.includes(u.id)) || (b.staff && b.staff.includes(u.id)));
       if (!b || b.dead || b.owner !== u.owner || (b.guest !== u.id && !recruit)) {
         if (b && b.guest === u.id) this.ejectGuest(b);
         else {
-          if (b && recruit) b.recruits = b.recruits.filter((id) => id !== u.id);
+          if (b && recruit) { b.recruits = b.recruits.filter((id) => id !== u.id); b.staff = (b.staff || []).filter((id) => id !== u.id); }
           u.inside = 0;
           if (b) this.putOutside(b, u); else this.setOrder(u, null);
         }
@@ -1301,7 +1441,8 @@ class Game {
       case 'build': this.doBuild(u, o, dt); break;
       case 'mount': this.doMount(u, o, dt); break;
       case 'haul': this.doHaul(u, o, dt); break;
-      case 'crew': this.doCrew(u, o, dt); break;
+      case 'crew': case 'hitch': this.doCrew(u, o, dt); break;
+      case 'staff': this.doStaff(u, o, dt); break;
       case 'shelter': this.doShelter(u, o, dt); break;
       case 'enlist': this.doEnlist(u, o, dt); break;
     }
@@ -1312,6 +1453,7 @@ class Game {
     if (u.scanT > 0) return;
     u.scanT = 0.5;
     if (u.def.worker || u.def.horse) return;
+    if (u.def.siege && u.mode !== 'attack') return; // packed up: it waits for orders
     const t = this.findEnemy(u, Math.max(u.def.sight, u.def.siege ? u.def.range : 0) * TILE);
     if (t) this.setOrder(u, { type: 'attack', target: t, auto: { x: u.x, y: u.y } });
   }
@@ -1359,6 +1501,8 @@ class Game {
     if (d <= range) {
       u.path = [];
       u.facing = t.x < u.x ? -1 : 1;
+      // A siege engine sets up before it shoots.
+      if (u.def.siege && u.mode !== 'attack') { this.siegeMode(u, 'attack'); return; }
       if (u.cooldown <= 0) {
         u.cooldown = u.def.cooldown;
         u.attackAnim = u.def.siege ? 0.6 : 0.25;
@@ -1368,6 +1512,8 @@ class Game {
       }
       return;
     }
+    // A set-up engine does not pack up to chase what it spotted by itself.
+    if (u.def.siege && u.mode === 'attack' && o.auto) { u.order = null; return; }
     u.repathT -= dt;
     if (t.entity === 'unit' && d < 1.5 * TILE && this.stepToward(u, t.x, t.y, dt)) return;
     // Chasing a unit far away: keep the long path instead of searching again every moment.
@@ -1815,9 +1961,15 @@ class Game {
     if (b.queue.length) {
       const q = b.queue[0];
       const p = this.players[b.owner];
-      const horse = UNITS[q.type].horse || UNITS[q.type].siege; // no population of their own
+      const horse = UNITS[q.type].siege; // no population of its own
       let go = true;
-      if (q.progress === 0 && b.def.enlist) {
+      if (b.def.staff) {
+        // A Paddock or Siege Workshop works only with its workers inside.
+        this.pruneStaff(b);
+        if (b.staff.length < b.def.staff) go = false;
+      }
+      if (!go) b.blocked = 'staff';
+      else if (q.progress === 0 && b.def.enlist) {
         // A barracks soldier is trained from a man waiting inside; he already counts as population.
         go = this.takeRecruit(b);
         if (go) q.man = true;

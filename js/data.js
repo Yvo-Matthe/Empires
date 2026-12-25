@@ -97,7 +97,8 @@ const UNITS = {
     sight: 7, cost: { gold: 50, iron: 35 }, time: 18, tags: ['infantry'], bonus: { ranged: 4, infantry: 2 },
     desc: 'A knight in full plate who leaves the Stable on foot, tougher than a Man-at-Arms. Give him a horse from the Paddock and he becomes cavalry that runs down archers.',
   },
-  // Horses are units of their own, bred at the Paddock. Any villager or soldier can mount one
+  // Horses are units of their own, bred at the Paddock. Each horse takes 1 population, with or
+  // without a rider (a rider on a horse takes 2). Any villager or soldier can mount one
   // (right-click the horse) and dismount again. A rider adds the horse's hp and armour and
   // moves at its speed. Mounted villagers cannot gather or build, but they haul resources.
   lighthorse: {
@@ -113,17 +114,20 @@ const UNITS = {
   heavyhorse: {
     name: 'Heavy Horse', icon: '🐎', hp: 70, atk: 0, armor: 3, range: 0.4, cooldown: 99, speed: 74, sight: 5,
     cost: { food: 90, gold: 30, iron: 15 }, time: 30, tags: ['horse'], horse: true, haul: 70,
-    desc: 'Slowest, in heavy barding. A mounted villager hauls 70.',
+    desc: 'Slowest, in heavy barding. A mounted villager hauls 70. The only horse strong enough to pull a catapult.',
   },
-  // Siege engines are built at the Siege Workshop. A catapult only moves and shoots while two
-  // soldiers crew it (see SIEGE_CREW): right-click it with them. Its stones land where the
-  // target stood when they were thrown and hurt everything close by. It cannot hit units
-  // standing right next to it (minRange, in tiles), and takes no population (its crew does).
+  // Siege engines are built at the Siege Workshop. A catapult shoots only while two men-at-arms
+  // crew it (see SIEGE_CREW: right-click it with them), and it moves only while a heavy horse
+  // pulls it as well (right-click it with a riderless heavy horse). It has two modes: Move mode
+  // (packed up, can travel, cannot shoot) and Attack mode (set up, can shoot, cannot move).
+  // Switching takes SIEGE_PACK_TIME seconds and needs the crew. Its stones land where the target
+  // stood when they were thrown and hurt everything close by. It cannot hit units standing right
+  // next to it (minRange, in tiles), and takes no population (its crew and horse do).
   catapult: {
     name: 'Catapult', icon: '☄️', hp: 160, atk: 22, armor: 2, range: 10, minRange: 3, cooldown: 5, speed: 30,
     sight: 6, cost: { wood: 180, gold: 90 }, time: 30, tags: ['siege'], bonus: { building: 80, siege: 20 },
     siege: true, crew: 2, splash: 1, projectile: true,
-    desc: 'Hurls stones over walls. Needs a crew of two men-at-arms or archers to move and shoot. Wrecks buildings and packed troops, but cannot hit enemies right next to it.',
+    desc: 'Hurls stones over walls. Two men-at-arms must crew it to shoot, and a heavy horse must pull it to move. Switch between Move mode and Attack mode: setting up or packing takes a while. Wrecks buildings and packed troops, but cannot hit enemies right next to it.',
   },
   // Unique units, trained at the Castle by their empire only.
   paladin: {
@@ -145,8 +149,11 @@ const UNITS = {
 const MAN_COST = { food: 60 };
 const VILLAGER_ICON = { man: '👨‍🌾', woman: '👩‍🌾' };
 
-// Who can crew a siege engine.
-const SIEGE_CREW = ['manatarms', 'archer', 'longbowman'];
+// Who can crew a siege engine, which horse pulls it, and how many seconds it takes to switch
+// between Move mode and Attack mode.
+const SIEGE_CREW = ['manatarms'];
+const SIEGE_HORSE = 'heavyhorse';
+const SIEGE_PACK_TIME = 10;
 // A leader sheltering in a Town Center or Castle (BUILDINGS.x.shelter) cannot be reached, heals
 // SHELTER_HEAL times faster, and the building shoots SHELTER_ARROWS more arrows.
 const SHELTER_HEAL = 4;
@@ -181,11 +188,11 @@ const BUILDINGS = {
     sight: 5, trains: ['knight'], requires: 'barracks', enlist: true,
     desc: 'Turns men into knights. Queue a knight (you pay only his plate), then send in a male villager. Knights come out on foot: mount them on horses from the Paddock to make cavalry.' },
   paddock: { name: 'Paddock', icon: '🐴', size: 3, hp: 700, armor: 1, cost: { wood: 120 }, time: 25, sight: 4,
-    trains: ['lighthorse', 'mediumhorse', 'heavyhorse'], requires: 'mill',
-    desc: 'Breeds light, medium and heavy horses. Right-click a horse with a villager or soldier to mount it.' },
+    trains: ['lighthorse', 'mediumhorse', 'heavyhorse'], requires: 'mill', staff: 2,
+    desc: 'Breeds light, medium and heavy horses. Needs two villagers (men or women) working inside: right-click it with them or press Call workers. Each horse takes 1 population. Right-click a horse with a villager or soldier to mount it.' },
   siegeworkshop: { name: 'Siege Workshop', icon: '🛠️', size: 3, hp: 1200, armor: 2, cost: { wood: 200, iron: 50 }, time: 40,
-    sight: 5, trains: ['catapult'], requires: 'barracks',
-    desc: 'Builds catapults. Each needs two men-at-arms or archers to crew it.' },
+    sight: 5, trains: ['catapult'], requires: 'barracks', staff: 2,
+    desc: 'Builds catapults. Needs two villagers (men or women) working inside: right-click it with them or press Call workers. A catapult needs two men-at-arms to shoot and a heavy horse to move.' },
   tower: { name: 'Watch Tower', icon: '🗼', size: 2, hp: 900, armor: 3, cost: { wood: 25, stone: 125 }, time: 40,
     sight: 9, attack: { atk: 6, range: 7, cooldown: 2, arrows: 1 }, desc: 'Defensive tower that shoots arrows.' },
   castle: {

@@ -1,5 +1,6 @@
 'use strict';
-// Catapults: built at the Siege Workshop, crewed by two soldiers, and used by the AI.
+// Catapults: built at the Siege Workshop, crewed by two men-at-arms, pulled by a heavy horse,
+// switched between Move mode and Attack mode, and used by the AI.
 const test = require('node:test');
 const assert = require('node:assert');
 const { loadSim } = require('../server/sim');
@@ -16,8 +17,22 @@ function field() {
   const cat = g.addUnit(0, 'catapult', x, y);
   return { g, cat, x, y };
 }
+// Two men-at-arms at the engine.
+function crewUp(g, cat) {
+  const crew = [g.addUnit(0, 'manatarms', cat.x - T, cat.y), g.addUnit(0, 'manatarms', cat.x - T, cat.y + T)];
+  g.cmdCrew(crew, cat);
+  return crew;
+}
+// A heavy horse in front of it.
+function hitch(g, cat) {
+  const h = g.addUnit(0, 'heavyhorse', cat.x + T, cat.y);
+  assert.strictEqual(g.cmdHitch([h], cat), h);
+  return h;
+}
+// Set up for shooting straight away (the switch itself is tested on its own).
+function setUp(cat) { cat.mode = 'attack'; cat.switching = null; }
 
-test('a catapult is built at the Siege Workshop and takes no population', () => {
+test('a catapult is built at a staffed Siege Workshop and takes no population', () => {
   const g = new S.Game({ seed: 3, ai: [false, false] });
   const p = g.players[0];
   p.res = { food: 5000, wood: 5000, stone: 5000, gold: 5000, iron: 5000 };
@@ -26,50 +41,128 @@ test('a catapult is built at the Siege Workshop and takes no population', () => 
   g.addBuilding(0, 'barracks', tc.tx + 8, tc.ty, true);
   assert.ok(g.buildingUnlocked(0, 'siegeworkshop'));
   const ws = g.addBuilding(0, 'siegeworkshop', tc.tx - 8, tc.ty, true);
+  const vs = g.entities.filter((e) => e.owner === 0 && e.type === 'peasant').slice(0, 2);
+  assert.strictEqual(g.cmdStaff(vs, ws).length, 2);
+  run(g, 20);
+  assert.strictEqual(ws.staff.length, 2, 'two workers inside');
   g.updatePop();
   const pop = p.pop;
   assert.ok(g.cmdTrain(ws, 'catapult').ok);
   run(g, S.UNITS.catapult.time + 1);
   const cat = g.entities.find((e) => e.type === 'catapult');
   assert.ok(cat, 'catapult built');
+  assert.strictEqual(cat.mode, 'move', 'it leaves packed up for travel');
   g.updatePop();
   assert.strictEqual(p.pop, pop, 'the engine itself takes no population');
 });
 
-test('a catapult cannot move or shoot without two crew', () => {
+test('a catapult needs two men-at-arms and a heavy horse to move', () => {
   const { g, cat, x, y } = field();
   g.cmdMove([cat], x + 4 * T, y);
   run(g, 3);
-  assert.ok(Math.abs(cat.x - x) < 1, 'no crew: it stays put');
-  const one = g.addUnit(0, 'manatarms', x - 2 * T, y);
-  assert.strictEqual(g.cmdSmart(0, [one], cat.x, cat.y, cat), 'crew');
+  assert.ok(Math.abs(cat.x - x) < 1, 'nothing: it stays put');
+  const crew = crewUp(g, cat);
   run(g, 3);
-  assert.ok(!cat.manned && Math.abs(cat.x - x) < 1, 'one crew is not enough');
-  const two = g.addUnit(0, 'archer', x - 2 * T, y + T);
-  g.cmdSmart(0, [two], cat.x, cat.y, cat);
-  run(g, 3);
-  assert.ok(cat.manned, 'two crew man it');
+  assert.ok(cat.manned, 'two men-at-arms man it');
+  assert.ok(!cat.pulled && Math.abs(cat.x - x) < 1, 'but without a horse it cannot roll');
+  const h = g.addUnit(0, 'heavyhorse', x - 3 * T, y);
+  assert.strictEqual(g.cmdSmart(0, [h], cat.x, cat.y, cat), 'hitch');
+  run(g, 4);
+  assert.ok(cat.pulled, 'the horse is in front of it');
   run(g, 6);
   assert.ok(cat.x > x + 2 * T, 'and now it rolls');
-  assert.ok(Math.hypot(one.x - cat.x, one.y - cat.y) < 2.5 * T, 'the crew walks with it');
+  assert.ok(crew.every((u) => Math.hypot(u.x - cat.x, u.y - cat.y) < 2.5 * T), 'the crew walks with it');
+  assert.ok(Math.hypot(h.x - cat.x, h.y - cat.y) < 2.5 * T, 'so does the horse');
+  // The horse dies: it stops.
+  g.kill(h, null);
+  run(g, 0.2);
+  g.cmdMove([cat], cat.x + 4 * T, cat.y);
+  const at = cat.x;
+  run(g, 3);
+  assert.ok(!cat.pulled && Math.abs(cat.x - at) < 1, 'no horse, no moving');
 });
 
-test('only men-at-arms and archers on foot can crew, two at most', () => {
+test('only men-at-arms on foot crew it, two at most, and only a heavy horse pulls it', () => {
   const { g, cat, x, y } = field();
-  const spear = g.addUnit(0, 'spearman', x - T, y);
-  const v = g.addUnit(0, 'peasant', x - T, y + T);
-  const knight = g.addUnit(0, 'knight', x - T, y - T);
-  assert.strictEqual(g.cmdCrew([spear, v, knight], cat).length, 0);
-  const crew = [0, 1, 2].map((i) => g.addUnit(0, i === 1 ? 'archer' : 'manatarms', x - 2 * T, y + i * 10));
+  const others = ['spearman', 'peasant', 'knight', 'archer', 'longbowman'].map((t, i) => g.addUnit(0, t, x - T, y + i * 8));
+  assert.strictEqual(g.cmdCrew(others, cat).length, 0);
+  const crew = [0, 1, 2].map((i) => g.addUnit(0, 'manatarms', x - 2 * T, y + i * 10));
   assert.strictEqual(g.cmdCrew(crew, cat).length, 2);
   assert.strictEqual(cat.crew.length, 2);
+  const light = g.addUnit(0, 'lighthorse', x + T, y), medium = g.addUnit(0, 'mediumhorse', x + T, y + 10);
+  assert.strictEqual(g.cmdHitch([light, medium], cat), null);
+  const heavy = [g.addUnit(0, 'heavyhorse', x + T, y - 10), g.addUnit(0, 'heavyhorse', x + 3 * T, y - 10)];
+  assert.strictEqual(g.cmdHitch(heavy, cat), heavy[0], 'the nearest heavy horse');
+  assert.strictEqual(g.cmdHitch(heavy, cat), null, 'one horse is enough');
+  assert.strictEqual(cat.horse, heavy[0].id);
+});
+
+test('Move mode travels but cannot shoot; Attack mode shoots but cannot move; switching takes a while', () => {
+  const { g, cat, x, y } = field();
+  crewUp(g, cat);
+  hitch(g, cat);
+  run(g, 2);
+  assert.strictEqual(cat.mode, 'move');
+  const tower = g.addBuilding(1, 'tower', Math.floor(x / T) + 6, Math.floor(y / T) - 1, true);
+  let stones = 0;
+  const fire = g.fireStone.bind(g);
+  g.fireStone = (src, t) => { stones++; fire(src, t); };
+  const watch = (seconds) => run(g, seconds);
+  // Idle and packed up: it does not shoot at what is in range.
+  watch(4);
+  assert.strictEqual(stones, 0, 'packed up: no stones');
+  // Told to attack, it sets up first.
+  g.cmdAttack([cat], tower);
+  watch(1);
+  assert.ok(cat.switching && cat.switching.to === 'attack', 'setting up');
+  watch(S.SIEGE_PACK_TIME - 2);
+  assert.strictEqual(stones, 0, 'nothing thrown while setting up');
+  watch(6);
+  assert.strictEqual(cat.mode, 'attack');
+  assert.ok(stones > 0, 'set up, it throws');
+  // Told to move, it packs up first and only then rolls.
+  g.cmdMove([cat], x - 5 * T, y);
+  const at = cat.x;
+  run(g, S.SIEGE_PACK_TIME - 2);
+  assert.ok(cat.switching && cat.switching.to === 'move');
+  assert.ok(Math.abs(cat.x - at) < 1, 'still packing');
+  run(g, 8);
+  assert.strictEqual(cat.mode, 'move');
+  assert.ok(cat.x < at - T, 'packed, it rolls away');
+  // The mode buttons.
+  g.cmdSiegeMode([cat], 'attack');
+  assert.ok(!cat.order, 'Attack mode stops it where it is');
+  run(g, S.SIEGE_PACK_TIME / 2);
+  g.cmdSiegeMode([cat], 'move');
+  assert.ok(Math.abs(cat.switching.t - S.SIEGE_PACK_TIME / 2) < 0.2, 'turning back keeps the work done');
+  // Without the crew nothing switches.
+  const { g: g2, cat: c2 } = field();
+  g2.cmdSiegeMode([c2], 'attack');
+  run(g2, S.SIEGE_PACK_TIME + 2);
+  assert.strictEqual(c2.mode, 'move', 'no crew to set it up');
+});
+
+test('set up in Attack mode it fires at enemies in range by itself, without chasing them', () => {
+  const { g, cat, x, y } = field();
+  crewUp(g, cat);
+  run(g, 2);
+  setUp(cat);
+  const foe = g.addUnit(1, 'spearman', x + 7 * T, y);
+  foe.def = { ...foe.def, sight: 0, speed: 0 };
+  run(g, 3);
+  assert.ok(foe.hp < foe.maxHp || foe.dead, 'it shot on its own');
+  const far = g.addUnit(1, 'spearman', x + 14 * T, y);
+  far.def = { ...far.def, sight: 0, speed: 0 };
+  g.kill(foe, null);
+  run(g, 4);
+  assert.ok(Math.abs(cat.x - x) < 1, 'it stays set up');
 });
 
 test('a manned catapult wrecks buildings and splashes troops but not at its feet', () => {
   const { g, cat, x, y } = field();
-  const crew = [g.addUnit(0, 'manatarms', x - T, y), g.addUnit(0, 'archer', x - T, y + T)];
-  g.cmdCrew(crew, cat);
+  crewUp(g, cat);
   run(g, 2);
+  setUp(cat);
   assert.ok(cat.manned);
   const tower = g.addBuilding(1, 'tower', Math.floor(x / T) + 6, Math.floor(y / T) - 1, true);
   g.cmdAttack([cat], tower);
@@ -79,8 +172,9 @@ test('a manned catapult wrecks buildings and splashes troops but not at its feet
 
   // A packed group: one stone hits several.
   const { g: g2, cat: c2, x: x2, y: y2 } = field();
-  g2.cmdCrew([g2.addUnit(0, 'manatarms', x2 - T, y2), g2.addUnit(0, 'archer', x2 - T, y2 + T)], c2);
+  crewUp(g2, c2);
   run(g2, 2);
+  setUp(c2);
   const foes = [0, 1, 2].map((i) => g2.addUnit(1, 'spearman', x2 + 7 * T + i * 8, y2 + (i % 2) * 8));
   foes.forEach((f) => { f.def = { ...f.def }; f.def.sight = 0; f.def.speed = 0; }); // let them stand still
   g2.cmdAttack([c2], foes[0]);
@@ -89,23 +183,26 @@ test('a manned catapult wrecks buildings and splashes troops but not at its feet
 
   // Right next to it: it cannot fire.
   const { g: g3, cat: c3, x: x3, y: y3 } = field();
-  g3.cmdCrew([g3.addUnit(0, 'manatarms', x3 - T, y3), g3.addUnit(0, 'archer', x3 - T, y3 + T)], c3);
+  crewUp(g3, c3);
   run(g3, 2);
+  setUp(c3);
   const close = g3.addUnit(1, 'spearman', x3 + T, y3);
   g3.cmdAttack([c3], close);
   run(g3, 1);
   assert.ok(!g3.projectiles.some((p) => p.stone), 'no stone at point-blank range');
 });
 
-test('moving a catapult with its crew keeps the crew; release frees them', () => {
+test('moving a catapult with its crew keeps the crew and horse; release frees them', () => {
   const { g, cat, x, y } = field();
-  const crew = [g.addUnit(0, 'manatarms', x - T, y), g.addUnit(0, 'archer', x - T, y + T)];
-  g.cmdCrew(crew, cat);
+  const crew = crewUp(g, cat);
+  const h = hitch(g, cat);
   run(g, 2);
-  g.cmdSmart(0, [cat, ...crew], x + 3 * T, y, null);
+  g.cmdSmart(0, [cat, h, ...crew], x + 3 * T, y, null);
   assert.ok(crew.every((u) => u.order && u.order.type === 'crew'), 'crew keeps its post');
+  assert.strictEqual(h.order.type, 'hitch', 'the horse too');
   g.cmdDismount([cat]);
   assert.ok(crew.every((u) => !u.order) && cat.crew.length === 0, 'released');
+  assert.ok(!h.order && !cat.horse, 'the horse is free');
   g.cmdCrew(crew, cat);
   g.cmdMove([crew[0]], x - 5 * T, y);
   assert.strictEqual(cat.crew.length, 1, 'ordering a crew member away frees its seat');
@@ -114,22 +211,27 @@ test('moving a catapult with its crew keeps the crew; release frees them', () =>
   assert.strictEqual(cat.crew.length, 0, 'a fallen crew member leaves an empty seat');
 });
 
-test('snapshots carry crews and catapult stones', () => {
+test('snapshots carry crews, horse, mode and catapult stones', () => {
   const { g, cat, x, y } = field();
-  g.cmdCrew([g.addUnit(0, 'manatarms', x - T, y), g.addUnit(0, 'archer', x - T, y + T)], cat);
+  crewUp(g, cat);
+  hitch(g, cat);
   run(g, 2);
   const tower = g.addBuilding(1, 'tower', Math.floor(x / T) + 6, Math.floor(y / T) - 1, true);
   g.cmdAttack([cat], tower);
-  for (let i = 0; i < 40 && !g.projectiles.some((p) => p.stone); i++) g.step();
+  run(g, 1);
+  let c = S.makeSnapshot(g).e.find((d) => d.i === cat.id);
+  assert.strictEqual(JSON.stringify(c.cw.slice(0, 4)), '[2,1,1,0]');
+  assert.strictEqual(c.cw[4][0], 1, 'setting up for Attack mode');
+  for (let i = 0; i < 400 && !g.projectiles.some((p) => p.stone); i++) g.step();
   const snap = S.makeSnapshot(g);
-  const c = snap.e.find((d) => d.i === cat.id);
-  assert.strictEqual(JSON.stringify(c.cw), '[2,1]');
+  c = snap.e.find((d) => d.i === cat.id);
+  assert.strictEqual(c.cw[3], 1, 'in Attack mode');
   assert.ok(snap.pr.some((p) => p[2] === 0), 'a stone in flight');
 });
 
-test('the AI trains catapults at its Siege Workshop, crews them and throws stones', () => {
+test('the AI staffs its Siege Workshop and Paddock, crews and hitches catapults and throws stones', () => {
   // Units start with a little randomness; pin it so the game plays the same every run.
-  // Both AIs start with a Barracks, a Siege Workshop, twelve men-at-arms and some savings, so the
+  // Both AIs start with a Barracks, a Siege Workshop, a Paddock, twelve men-at-arms and some savings, so the
   // test reaches siege play quickly. (A whole game from the start was too fragile: any change to
   // the economy moved the first catapult past the end of the test.)
   let seed = 2;
@@ -138,7 +240,7 @@ test('the AI trains catapults at its Siege Workshop, crews them and throws stone
   const g = new S.Game({ seed: 7, ai: [true, true], difficulty: 'hard' });
   for (const pid of [0, 1]) {
     const tc = g.entities.find((e) => e.owner === pid && e.type === 'towncenter');
-    for (const type of ['barracks', 'siegeworkshop']) {
+    for (const type of ['barracks', 'siegeworkshop', 'paddock']) {
       let placed = false;
       for (let r = 6; r < 20 && !placed; r++) for (let dy = -r; dy <= r && !placed; dy++) for (let dx = -r; dx <= r && !placed; dx++) {
         if (g.canPlace(pid, type, tc.tx + dx, tc.ty + dy)) { g.addBuilding(pid, type, tc.tx + dx, tc.ty + dy, true); placed = true; }
@@ -147,18 +249,19 @@ test('the AI trains catapults at its Siege Workshop, crews them and throws stone
     for (let i = 0; i < 12; i++) g.addUnit(pid, 'manatarms', tc.x + (i % 4 - 2) * 20, tc.y1 + 40 + Math.floor(i / 4) * 20);
     for (const r in g.players[pid].res) g.players[pid].res[r] += 600;
   }
-  let crewed = 0, cats = 0, stones = 0;
+  let crewed = 0, cats = 0, stones = 0, pulled = 0;
   for (let i = 0; i < 1200 * 20 && !(cats && crewed && stones); i++) {
     g.step();
     if (g.events.some((e) => e.type === 'impact')) stones++;
     g.events.length = 0;
     if (i % 200 === 0) {
-      for (const e of g.entities) if (e.type === 'catapult') { cats = Math.max(cats, 1); if (e.manned) crewed++; }
+      for (const e of g.entities) if (e.type === 'catapult') { cats = Math.max(cats, 1); if (e.manned) crewed++; if (e.pulled) pulled++; }
     }
     if (g.over) break;
   }
   Math.random = random;
   assert.ok(cats > 0, 'some AI built a catapult');
   assert.ok(crewed > 0, 'and crewed it');
+  assert.ok(pulled > 0, 'and put a heavy horse in front of it');
   assert.ok(stones > 0, 'and threw stones');
 });

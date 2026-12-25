@@ -332,7 +332,7 @@ class UI {
   }
 
   nextIdle() {
-    const idle = this.game.entities.filter((u) => u.owner === this.player && u.entity === 'unit' && u.def.worker && !u.order);
+    const idle = this.game.entities.filter((u) => u.owner === this.player && u.entity === 'unit' && u.def.worker && !u.order && !u.inside);
     if (!idle.length) { this.message('No idle villagers.'); return; }
     const u = idle[this.idleIndex++ % idle.length];
     this.select([u]);
@@ -404,7 +404,7 @@ class UI {
     const out = { idle: 0 };
     for (const r of RESOURCES) out[r] = 0;
     for (const u of this.game.entities) {
-      if (u.owner !== this.player || u.entity !== 'unit' || !u.def.worker) continue;
+      if (u.owner !== this.player || u.entity !== 'unit' || !u.def.worker || u.inside) continue; // workers inside a building are busy
       const o = u.order;
       if (!o) out.idle++;
       else if (o.type === 'gather' || o.type === 'return' || o.type === 'haul') {
@@ -498,10 +498,24 @@ class UI {
           action: () => { this.mode = 'haul'; this.placing = null; },
         };
       }
-      const crews = units.filter((u) => u.def.siege || (u.order && u.order.type === 'crew'));
+      const cats = units.filter((u) => u.def.siege);
+      if (cats.length) {
+        const packing = cats.some((c) => c.switching && c.switching.to === 'move'), setting = cats.some((c) => c.switching && c.switching.to === 'attack');
+        out[1] = {
+          icon: '🛞', name: packing ? 'Move mode (packing up...)' : 'Move mode', disabled: cats.every((c) => c.mode === 'move' && !c.switching),
+          desc: `The crew packs the catapult up for travel (${SIEGE_PACK_TIME} seconds). In Move mode a heavy horse can pull it, but it cannot shoot. Ordering it to move does this by itself.`,
+          action: () => this.cmd.siegeMode(cats, 'move'),
+        };
+        out[2] = {
+          icon: '🎯', name: setting ? 'Attack mode (setting up...)' : 'Attack mode', disabled: cats.every((c) => c.mode === 'attack' && !c.switching),
+          desc: `The crew sets the catapult up where it stands (${SIEGE_PACK_TIME} seconds). In Attack mode it shoots at anything in range, but cannot move. Ordering it to attack does this by itself once in range.`,
+          action: () => this.cmd.siegeMode(cats, 'attack'),
+        };
+      }
+      const crews = units.filter((u) => u.def.siege || (u.order && (u.order.type === 'crew' || u.order.type === 'hitch')));
       if (crews.length && !riders.length) {
         out[10] = {
-          icon: '🔓', name: 'Release crew', desc: 'The crew leaves the catapult and fights on its own again. Without two crew a catapult cannot move or shoot.',
+          icon: '🔓', name: 'Release crew', desc: 'The crew and the horse leave the catapult. Without two men-at-arms it cannot shoot, and without a heavy horse it cannot move.',
           action: () => this.cmd.dismount(crews),
         };
       }
@@ -576,6 +590,21 @@ class UI {
         out[9] = {
           icon: '🚪', name: 'Send recruits out', desc: 'The men waiting inside come back out as villagers.',
           action: () => this.cmd.release(b),
+        };
+      }
+    }
+    if (b.def.staff) {
+      out[8] = {
+        icon: '📯', name: 'Call workers', desc: `Send your nearest villagers (idle ones first, women before men) to work inside. It needs ${b.def.staff} workers to produce anything. You can also right-click it with villagers.`,
+        action: () => {
+          const r = this.cmd.callStaff(b);
+          if (r && r.error) this.message(r.error + '.', 'warn');
+        },
+      };
+      if (b.staff && b.staff.length) {
+        out[9] = {
+          icon: '🚪', name: 'Send workers out', desc: 'The workers come back out as villagers. Production stops until they return.',
+          action: () => this.cmd.releaseStaff(b),
         };
       }
     }
@@ -684,18 +713,25 @@ class UI {
       html += `<div class="stats">⚔️ ${e.def.atk} &nbsp; 🛡️ ${e.def.armor}${e.def.range > 1 ? ` &nbsp; 🎯 ${e.def.range}` : ''} &nbsp; 👁️ ${e.def.sight}</div>`;
       if (e.mount) html += `<div class="status">🐎 Riding a ${UNITS[e.mount].name.toLowerCase()}${e.def.worker ? ` · hauls up to ${UNITS[e.mount].haul}` : ''}</div>`;
       if (e.type === 'leader' && e.owner === this.player && e.order && e.order.type === 'shelter') html += `<div class="status">🏰 Riding to take shelter</div>`;
-      if (e.def.horse && e.owner === this.player) html += `<div class="status">No rider. Right-click it with a villager or soldier to mount.</div>`;
+      if (e.def.horse && e.owner === this.player) {
+        html += e.order && e.order.type === 'hitch' ? `<div class="status">🛞 Pulling a catapult</div>`
+          : `<div class="status">No rider. Right-click it with a villager or soldier to mount.${e.type === SIEGE_HORSE ? ' Or select it and right-click a catapult to pull it.' : ''}</div>`;
+      }
       if (e.def.siege && e.owner === this.player) {
         const n = e.crew ? e.crew.length : 0;
-        html += e.manned ? `<div class="status">👷 Crew ${n} / ${e.def.crew}: ready to move and shoot</div>`
-          : `<div class="warn">👷 Crew ${n} / ${e.def.crew}: ${n < e.def.crew ? 'right-click it with men-at-arms or archers to crew it' : 'the crew is on its way'}. It cannot move or shoot until then.</div>`;
+        html += e.manned ? `<div class="status">👷 Crew ${n} / ${e.def.crew} men-at-arms: ready</div>`
+          : `<div class="warn">👷 Crew ${n} / ${e.def.crew} men-at-arms: ${n < e.def.crew ? 'right-click it with men-at-arms to crew it' : 'the crew is on its way'}. It cannot shoot or change mode until then.</div>`;
+        html += e.pulled ? `<div class="status">🐎 A heavy horse pulls it</div>`
+          : `<div class="warn">🐎 No heavy horse: it cannot move. Select a heavy horse from the Paddock and right-click the catapult.</div>`;
+        if (e.switching) html += `<div class="warn">⏳ ${e.switching.to === 'attack' ? 'Setting up for Attack mode' : 'Packing up for Move mode'}: ${Math.ceil(e.switching.t)} s</div>`;
+        else html += e.mode === 'attack' ? `<div class="status">🎯 Attack mode: shoots, cannot move</div>` : `<div class="status">🛞 Move mode: can travel, cannot shoot</div>`;
       }
       if (!e.def.worker && e.order && e.order.type === 'crew' && e.owner === this.player) html += `<div class="status">👷 Crewing a catapult</div>`;
       if (e.def.worker && e.owner === this.player) {
         const o = e.order;
         const what = !o ? 'Idle' : o.type === 'build' ? 'Building' : o.type === 'gather' ? `Gathering ${o.target && o.target.res ? o.target.res : 'food'}` :
           o.type === 'return' ? 'Returning resources' : o.type === 'haul' ? `Hauling ${o.target && o.target.res ? o.target.res : 'food'} for the gatherers` :
-          o.type === 'mount' ? 'Going to mount a horse' : o.type === 'enlist' ? (o.target && o.target.def ? `Going to enlist at the ${o.target.def.name}` : 'Going to enlist') : 'Moving';
+          o.type === 'mount' ? 'Going to mount a horse' : o.type === 'staff' ? (o.target && o.target.def ? `Going to work at the ${o.target.def.name}` : 'Going to work') : o.type === 'enlist' ? (o.target && o.target.def ? `Going to enlist at the ${o.target.def.name}` : 'Going to enlist') : 'Moving';
         html += `<div class="status">${what}${e.carry.amount > 0 ? ` · carrying ${Math.floor(e.carry.amount)} ${e.carry.res}` : ''}</div>`;
       }
       html += `<div class="desc">${e.def.desc}</div>`;
@@ -704,7 +740,8 @@ class UI {
       else if (e.owner === this.player) {
         if (e.queue.length) {
           html += `<div class="queue">${e.queue.map((q, i) => `<button class="q" data-i="${i}" title="Click to cancel">${q.female !== undefined ? VILLAGER_ICON[q.female ? 'woman' : 'man'] : UNITS[q.type].icon}${i === 0 ? `<i style="width:${Math.floor(q.progress * 100)}%"></i>` : ''}</button>`).join('')}</div>`;
-          if (e.blocked === 'men') html += `<div class="warn">Waiting for a man: right-click this building with a male villager, or press Call men.</div>`;
+          if (e.blocked === 'staff') html += `<div class="warn">Needs ${e.def.staff} workers inside: right-click it with villagers, or press Call workers.</div>`;
+          else if (e.blocked === 'men') html += `<div class="warn">Waiting for a man: right-click this building with a male villager, or press Call men.</div>`;
           else if (e.blocked) html += `<div class="warn">Need more houses!</div>`;
         } else if (e.def.trains) html += `<div class="status">Right-click to set a rally point.${e.type === 'stable' || e.type === 'castle' || e.type === 'barracks' ? ' Right-click one of your horses and new soldiers ride it straight away.' : ''}</div>`;
         if (e.research) {
@@ -716,6 +753,11 @@ class UI {
         if (e.def.market) html += `<div class="status">Market prices (gold per ${MARKET.lot}): ${Object.keys(MARKET.base).map((r) => `${RES_ICON[r]} ${Math.round(g.market[r])}`).join(' ')}</div>`;
         if (e.def.shelter) html += e.guest ? `<div class="status">👑 ${escapeHtml(this.me.empire.leader)} shelters here: out of reach, healing fast, +${SHELTER_ARROWS} arrows. Press C to come out.</div>`
           : `<div class="status">Right-click it with your leader to take shelter.</div>`;
+        if (e.def.staff) {
+          const n = e.staff ? e.staff.length : 0;
+          html += n >= e.def.staff ? `<div class="status">👷 Workers ${n} / ${e.def.staff}: at work</div>`
+            : `<div class="warn">👷 Workers ${n} / ${e.def.staff}: it produces nothing until ${e.def.staff} villagers work inside. Right-click it with villagers or press Call workers.</div>`;
+        }
         if (e.def.enlist) {
           const n = e.recruits ? e.recruits.length : 0;
           html += `<div class="status">🧑 Men waiting to enlist: ${n}. Each queued soldier is trained from one of them.</div>`;

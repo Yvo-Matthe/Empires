@@ -1,4 +1,6 @@
 'use strict';
+// How much bigger than its base drawing a catapult is shown.
+const CATAPULT_SCALE = 1.8;
 // Canvas renderer. All art is drawn procedurally, so the game ships without image assets.
 
 const SKIN = '#e8b98f';
@@ -600,7 +602,7 @@ class Renderer {
 
   drawHp(c, e) {
     const w = e.entity === 'building' ? Math.min(80, e.size * 18) : 22;
-    const top = e.entity === 'building' ? e.y0 - 6 : e.y - (e.def.tags.includes('cavalry') ? 30 : 24);
+    const top = e.entity === 'building' ? e.y0 - 6 : e.y - (e.def.siege ? 52 : e.def.tags.includes('cavalry') ? 30 : 24);
     const k = clamp(e.hp / e.maxHp, 0, 1);
     c.fillStyle = 'rgba(0,0,0,0.6)';
     c.fillRect(e.x - w / 2 - 1, top - 1, w + 2, 5);
@@ -1133,6 +1135,8 @@ class Renderer {
   drawCatapult(c, u, col, trim) {
     c.save();
     c.translate(Math.round(u.x), Math.round(u.y));
+    // Drawn at CATAPULT_SCALE: a siege engine stands well above a man or a horse.
+    c.scale(CATAPULT_SCALE, CATAPULT_SCALE);
     c.fillStyle = 'rgba(0,0,0,0.3)';
     c.beginPath(); c.ellipse(0, 7, 16, 5, 0, 0, Math.PI * 2); c.fill();
     c.scale(u.facing, 1);
@@ -1180,10 +1184,10 @@ class Renderer {
       if (!u.pulled && u.mode === 'move' && !sw) tags.push('🐎 0/1');
       if (sw) tags.push(`⏳ ${Math.ceil(sw.t)}s`);
       if (tags.length) {
-        c.scale(u.facing, 1);
+        c.scale(u.facing / CATAPULT_SCALE, 1 / CATAPULT_SCALE);
         c.fillStyle = sw && u.manned ? '#ffe680' : '#e74c3c';
         c.font = 'bold 10px sans-serif'; c.textAlign = 'center';
-        c.fillText(tags.join('  '), 0, -32);
+        c.fillText(tags.join('  '), 0, -62);
       }
     }
     c.restore();

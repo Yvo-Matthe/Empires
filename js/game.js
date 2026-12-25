@@ -425,7 +425,7 @@ class Game {
     const def = this.unitDef(pid, type, mount);
     const u = {
       id, entity: 'unit', type, def, mount, owner: pid, x, y, hp: def.hp, maxHp: def.hp,
-      radius: def.siege ? 12 : def.tags.includes('cavalry') || def.horse ? 10 : 7, order: null, path: [], finalPoint: null,
+      radius: def.siege ? 16 : def.tags.includes('cavalry') || def.horse ? 10 : 7, order: null, path: [], finalPoint: null,
       carry: { res: null, amount: 0 }, cooldown: 0, scanT: Math.random() * 0.5, repathT: 0,
       facing: 1, moving: false, anim: Math.random() * 10, lastHit: -99, attackAnim: 0,
     };
@@ -588,8 +588,8 @@ class Game {
   // are in the way, beside or in front of it instead. The horse stands in front.
   crewSeat(cat, i) {
     const side = i === 0 ? -1 : 1, f = cat.facing;
-    const spots = i < 0 ? [[f * 24, 0], [f * 20, 14], [f * 20, -14], [0, 22], [0, -22]]
-      : [[-f * 20, side * 11], [0, side * 20], [f * 20, side * 11], [-f * 20, -side * 11], [0, -side * 20]];
+    const spots = i < 0 ? [[f * 50, 0], [f * 42, 22], [f * 42, -22], [0, 30], [0, -30]]
+      : [[-f * 32, side * 16], [0, side * 28], [f * 32, side * 16], [-f * 32, -side * 16], [0, -side * 28]];
     for (const [dx, dy] of spots) {
       const x = cat.x + dx, y = cat.y + dy;
       if (Pathfinder.passable(this.map, Math.floor(x / TILE), Math.floor(y / TILE))) return { x, y };

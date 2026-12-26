@@ -110,3 +110,17 @@ test('the AI grows a second Town Center out of a house when it has villagers to 
   run(g, 150);
   assert.ok(g.entities.filter((e) => e.owner === 1 && e.type === 'towncenter' && !e.dead).length >= 2, 'the AI has two Town Centers');
 });
+
+test("a Big House and a grown Town Center never go past the player's own max population", () => {
+  const g = new S.Game({ seed: 6, ai: [false, false], maxPop: [15, 200] });
+  const a = house(g, 0), b = house(g, 1);
+  g.reshapeBuilding(a, 'bighouse', a.tx, a.ty);
+  g.reshapeBuilding(b, 'bighouse', b.tx, b.ty);
+  g.updatePop();
+  assert.strictEqual(g.players[0].popCap, 15); // Town Center 10 + Big House 10, cut to 15
+  assert.strictEqual(g.players[1].popCap, 20);
+  for (const h of [a, b]) { const spot = g.upgradeSpot(h); g.reshapeBuilding(h, 'towncenter', spot[0], spot[1]); }
+  g.updatePop();
+  assert.strictEqual(g.players[0].popCap, 15);
+  assert.strictEqual(g.players[1].popCap, 2 * S.BUILDINGS.towncenter.pop);
+});

@@ -2,7 +2,7 @@
 // The Realm: one big, seamless map where the whole war happens in real time. Coasts, rivers,
 // mountain ranges and forests are generated from noise, the land is split into provinces around
 // their towns, and roads (with bridges and mountain passes) link every town. Each player starts
-// in a capital; the other towns belong to the Free Lords until someone takes them.
+// in a capital at a random town, hidden from the others; the other towns belong to the Free Lords until someone takes them.
 
 const REALM_SIZES = [
   { key: 'large', tiles: 256, name: 'Large (256 × 256)' },
@@ -95,22 +95,17 @@ function tryGenerateRealm(seed, size, players) {
   }
   if (sites.length < Math.max(players + 3, 6)) return null;
 
-  // Capitals: as far from each other as possible (farthest-point picking).
+  // Capitals: random towns anywhere on the map, so nobody knows where the others begin. They
+  // keep a fair distance apart (a third of the map, less if the land is too cramped for that).
   const capitals = [];
-  let bestPair = null, bestD = -1;
-  for (let a = 0; a < sites.length; a++) for (let b = a + 1; b < sites.length; b++) {
-    const d = Math.hypot(sites[a].x - sites[b].x, sites[a].y - sites[b].y);
-    if (d > bestD) { bestD = d; bestPair = [a, b]; }
-  }
-  capitals.push(...bestPair);
-  while (capitals.length < players) {
-    let best = -1, bd = -1;
-    sites.forEach((s, i) => {
-      if (capitals.includes(i)) return;
-      const d = Math.min(...capitals.map((c) => Math.hypot(sites[c].x - s.x, sites[c].y - s.y)));
-      if (d > bd) { bd = d; best = i; }
-    });
-    capitals.push(best);
+  for (let gap = size * 0.34; capitals.length < players; gap *= 0.85) {
+    capitals.length = 0;
+    const order = sites.map((s, i) => i);
+    for (let i = order.length - 1; i > 0; i--) { const j = Math.floor(rng() * (i + 1)); [order[i], order[j]] = [order[j], order[i]]; }
+    for (const i of order) {
+      if (capitals.length >= players) break;
+      if (capitals.every((c) => Math.hypot(sites[c].x - sites[i].x, sites[c].y - sites[i].y) >= gap)) capitals.push(i);
+    }
   }
   // Names, and a tier for free towns: the farther from every capital, the stronger the garrison.
   const used = new Set();

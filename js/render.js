@@ -192,7 +192,8 @@ class Renderer {
   provinceLayer() {
     const g = this.game, map = g.map;
     if (!map.province) return null;
-    const owners = map.sites.map((s) => g.provinceOwner(s.id));
+    // Only what the viewer knows: a town nobody has seen yet looks like a Free Lords town.
+    const owners = map.sites.map((s) => { const o = g.knownOwner(s.id); return o < 0 ? g.neutral : o; });
     const sig = owners.join(',');
     if (this.provSig === sig) return this.provCanvas;
     this.provSig = sig;
@@ -549,8 +550,8 @@ class Renderer {
       const wx = (s.x) * TILE, wy = (s.y - (far ? 0 : 3)) * TILE;
       const sx = (wx - this.cam.x) * z, sy = (wy - this.cam.y) * z;
       if (sx < -100 || sy < -40 || sx > this.canvas.width + 100 || sy > this.canvas.height + 40) continue;
-      const o = g.provinceOwner(s.id), p = g.players[o];
-      const label = (s.capital >= 0 ? '♛ ' : '') + s.name;
+      const known = g.knownOwner(s.id), o = known < 0 ? g.neutral : known, p = g.players[o];
+      const label = (s.capital >= 0 && known >= 0 ? '♛ ' : '') + s.name;
       c.font = `bold ${far ? 13 : 12}px Georgia, serif`;
       const w = c.measureText(label).width + 14, y = far ? sy - 16 : sy - 4;
       c.fillStyle = 'rgba(20,16,10,0.78)';

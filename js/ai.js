@@ -583,8 +583,11 @@ class AIController {
   // Start position of the nearest player still in the fight against us.
   enemyStart() {
     const g = this.g, starts = g.map.starts, me = starts[this.pid];
-    const foes = g.players.filter((p) => g.isEnemy(this.pid, p.id) && !p.defeated && !p.neutral).map((p) => starts[p.id]);
-    if (!foes.length) return starts[(this.pid + 1) % starts.length];
+    // In a Realm the others start at random, unknown towns: only the ones found count, and
+    // until then the AI faces the middle of the map.
+    const blind = g.realm && !this.diff.omniscient;
+    const foes = g.players.filter((p) => g.isEnemy(this.pid, p.id) && !p.defeated && !p.neutral && (!blind || this.found.has(p.id))).map((p) => starts[p.id]);
+    if (!foes.length) return blind ? { x: g.map.w / 2, y: g.map.h / 2 } : starts[(this.pid + 1) % starts.length];
     return foes.sort((a, b) => dist(a.x, a.y, me.x, me.y) - dist(b.x, b.y, me.x, me.y))[0];
   }
 
@@ -658,8 +661,10 @@ class AIController {
       }
       if (!this.scoutGoals) {
         // The stack pops from the end: start positions first, then towns, then the random spots.
-        const towns = (g.map.sites || []).filter((s) => s.capital < 0).map((s) => ({ x: (s.x + 0.5) * TILE, y: (s.y + 0.5) * TILE + 4 * TILE }));
-        const starts = g.map.starts.filter((s, i) => i !== this.pid).map((s) => ({ x: (s.x + 0.5) * TILE, y: (s.y + 0.5) * TILE }));
+        // In a Realm players start at random towns nobody knows, so the scout simply tries every
+        // town, nearest first; the others' capitals are among them.
+        const towns = (g.map.sites || []).filter((s) => (g.realm ? s.capital !== this.pid : s.capital < 0)).map((s) => ({ x: (s.x + 0.5) * TILE, y: (s.y + 0.5) * TILE + 4 * TILE }));
+        const starts = g.realm ? [] : g.map.starts.filter((s, i) => i !== this.pid).map((s) => ({ x: (s.x + 0.5) * TILE, y: (s.y + 0.5) * TILE }));
         goals.push(...towns.sort(byDist), ...starts.sort(byDist));
       }
       this.scoutGoals = goals;

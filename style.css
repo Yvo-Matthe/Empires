@@ -74,10 +74,11 @@ h2 { color: var(--gold); font-weight: normal; letter-spacing: 2px; }
 #topbar { height: 38px; display: flex; align-items: center; gap: 20px; padding: 0 14px; background: linear-gradient(#3a2d1f, #241b12); border-bottom: 2px solid var(--edge); }
 #topbar .empire { font-weight: bold; color: var(--gold); display: flex; align-items: center; gap: 8px; margin-right: 10px; }
 #topbar .crest { width: 14px; height: 17px; background: var(--pc); clip-path: polygon(0 0, 100% 0, 100% 55%, 50% 100%, 0 55%); }
-#topbar .res b { display: inline-block; min-width: 38px; }
+#topbar .res { white-space: nowrap; }
+#topbar .res b { display: inline-block; min-width: 34px; font-variant-numeric: tabular-nums; }
 #topbar .res b.capped { color: var(--bad); }
-#topbar .res small { color: var(--muted); font-size: 11px; margin-left: -4px; }
-#topbar .res b { min-width: 34px; }
+/* villagers on this resource: its own little badge after the amount, so big amounts never run into it */
+#topbar .res small { display: inline-block; min-width: 14px; margin-left: 4px; padding: 0 4px; border-radius: 7px; background: #00000040; color: var(--muted); font-size: 11px; text-align: center; font-variant-numeric: tabular-nums; }
 #topbar .idle-btn b { min-width: 0; }
 #topbar .idle-btn.alert b { color: var(--gold); }
 #topbar .where { min-width: 120px; font-weight: bold; }

@@ -116,7 +116,7 @@ class Match {
     const b = lookup(m.b);
     switch (m.c) {
       case 'smart': g.cmdSmart(slot, units, num(m.x), num(m.y), target && !target.dead ? target : null); break;
-      case 'move': if (units.length) g.cmdMove(units, num(m.x), num(m.y), !!m.am); break;
+      case 'move': if (units.length) g.cmdMove(units, num(m.x), num(m.y), !!m.am, m.fx !== undefined ? { x: num(m.fx), y: num(m.fy) } : null); break;
       case 'stop': g.cmdStop(units); break;
       case 'dismount': g.cmdDismount(units); break;
       case 'shelter': if (own(b) && b.entity === 'building') g.cmdShelter(units, b); break;

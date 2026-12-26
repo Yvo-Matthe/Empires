@@ -1079,7 +1079,8 @@ class Game {
     for (const u of this.withoutCrew(this.withSquads(units))) this.setOrder(u, null);
   }
 
-  cmdMove(units, x, y, attackMove = false) {
+  // facing (optional, {x, y}): the way the group should face once there, e.g. from a right-drag.
+  cmdMove(units, x, y, attackMove = false, facing = null) {
     units = this.withoutCrew(this.withSquads(units));
     const n = units.length;
     if (!n) return;
@@ -1094,10 +1095,15 @@ class Game {
       const path = Pathfinder.find(this.map, gx, gy, { x0: tx, y0: ty, x1: tx, y1: ty }, Pathfinder.passable(this.map, tx, ty) ? 0 : 1);
       if (path.length) shared = { from: [gx, gy], path };
     }
-    const spots = this.formationSpots(units, x, y);
+    const fl = facing ? Math.hypot(facing.x, facing.y) : 0;
+    const face = fl > 0 ? { x: facing.x / fl, y: facing.y / fl } : null;
+    const spots = this.formationSpots(units, x, y, undefined, face);
     units.forEach((u, i) => {
       const px = clamp(spots[i].x, 4, this.map.w * TILE - 4), py = clamp(spots[i].y, 4, this.map.h * TILE - 4);
-      this.setOrder(u, { type: attackMove ? 'attackMove' : 'move', x: px, y: py }, shared);
+      const o = { type: attackMove ? 'attackMove' : 'move', x: px, y: py };
+      // Turn to the chosen side on arrival (sprites look left or right).
+      if (face && Math.abs(face.x) > 0.2) o.face = face.x < 0 ? -1 : 1;
+      this.setOrder(u, o, shared);
     });
   }
 
@@ -1118,7 +1124,8 @@ class Game {
   // Where each unit of a group stands once it reaches (x, y), facing the way it marched.
   // Returns one spot per unit, in the order of units. Melee soldiers take the front ranks and
   // archers the back ones; each takes the free spot closest to where he stands in the group now.
-  formationSpots(units, x, y, formation = this.groupFormation(units), facing = null) {
+  // keep: only look (a preview), don't change where the units face.
+  formationSpots(units, x, y, formation = this.groupFormation(units), facing = null, keep = false) {
     const n = units.length;
     if (n === 1) return [{ x, y }];
     const cx = units.reduce((s, u) => s + u.x, 0) / n, cy = units.reduce((s, u) => s + u.y, 0) / n;
@@ -1195,7 +1202,7 @@ class Game {
       }
       g = h;
     }
-    for (const u of units) u.fdir = { x: fx, y: fy };
+    if (!keep) for (const u of units) u.fdir = { x: fx, y: fy };
     return out;
   }
 
@@ -1734,7 +1741,7 @@ class Game {
     if (!o) return this.idle(u, dt);
     switch (o.type) {
       case 'move':
-        if (this.follow(u, dt)) u.order = null;
+        if (this.follow(u, dt)) { if (o.face) u.facing = o.face; u.order = null; }
         break;
       case 'attackMove': {
         u.scanT -= dt;

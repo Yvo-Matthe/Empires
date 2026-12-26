@@ -131,6 +131,11 @@ class UI {
     this.mouse.y = e.offsetY;
     this.mouse.inside = true;
     this.mouseWorld = this.r.toWorld(e.offsetX, e.offsetY);
+    if (this.rdrag) {
+      const d = this.rdrag;
+      d.ex = this.mouseWorld.x; d.ey = this.mouseWorld.y;
+      if (Math.hypot(e.offsetX - d.sx, e.offsetY - d.sy) > 12) d.active = true;
+    }
     if (this.drag) {
       this.drag.ex = e.offsetX;
       this.drag.ey = e.offsetY;
@@ -142,6 +147,11 @@ class UI {
     const w = this.r.toWorld(e.offsetX, e.offsetY);
     if (e.button === 2) {
       if (this.placing || this.mode) { this.placing = null; this.mode = null; return; }
+      // With units selected, wait for the release: a right-drag sets where the group faces.
+      if (this.myUnits().length) {
+        this.rdrag = { x: w.x, y: w.y, sx: e.offsetX, sy: e.offsetY, ex: w.x, ey: w.y, active: false, target: this.pick(w.x, w.y), shift: e.shiftKey };
+        return;
+      }
       this.commandAt(w.x, w.y, this.pick(w.x, w.y), e.shiftKey);
       return;
     }
@@ -171,6 +181,17 @@ class UI {
   }
 
   onUp(e) {
+    if (e.button === 2 && this.rdrag) {
+      const d = this.rdrag;
+      this.rdrag = null;
+      const units = this.myUnits();
+      if (!units.length) return;
+      if (!d.active) { this.commandAt(d.x, d.y, d.target, d.shift); return; }
+      // Dragged: go to where the drag began, in formation, facing the way it was drawn.
+      this.cmd.move(units, d.x, d.y, false, { x: d.ex - d.x, y: d.ey - d.y });
+      this.r.markers.push({ x: d.x, y: d.y, t: performance.now(), color: '#7CFC6A' });
+      return;
+    }
     if (e.button !== 0 || !this.drag) return;
     const d = this.drag;
     this.drag = null;
@@ -234,6 +255,16 @@ class UI {
     const sgts = list.map((u) => (u.def && u.def.sergeant ? u : u.sgt && g.byId.get(u.sgt))).filter((s) => s && !s.dead && s.owner === this.player);
     if (!sgts.length) return list;
     return [...new Set([...sgts, ...list, ...g.withSquads(sgts)])];
+  }
+
+  // Where the selected units will stand while the right button is being dragged (null otherwise).
+  facingPreview() {
+    const d = this.rdrag;
+    if (!d || !d.active) return null;
+    const units = this.game.withoutCrew(this.game.withSquads(this.myUnits()));
+    if (!units.length) return null;
+    const fx = d.ex - d.x, fy = d.ey - d.y, l = Math.hypot(fx, fy) || 1;
+    return { from: d, to: { x: d.ex, y: d.ey }, spots: this.game.formationSpots(units, d.x, d.y, undefined, { x: fx / l, y: fy / l }, true) };
   }
 
   myUnits() { return this.selection.filter((e) => e.entity === 'unit' && e.owner === this.player && !e.dead); }

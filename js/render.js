@@ -447,6 +447,7 @@ class Renderer {
     }
 
     this.drawMarkers(c, 1);
+    this.drawFacing(c, ui, 1);
     this.drawFog(c);
 
     // Placement ghost
@@ -525,12 +526,27 @@ class Renderer {
       }
     }
     this.drawMarkers(c, 1 / z);
+    this.drawFacing(c, ui, 1 / z);
     c.globalAlpha = 0.55; // from far above, the fog only dims the map
     this.drawFog(c);
     c.globalAlpha = 1;
     c.setTransform(1, 0, 0, 1, 0, 0);
     this.drawTownLabels(c, true);
     this.drawDragBox(c, ui);
+  }
+
+  // While the right button is dragged: an arrow for the way the group will face, and a dot where each will stand.
+  drawFacing(c, ui, scale) {
+    const p = ui.facingPreview && ui.facingPreview();
+    if (!p) return;
+    c.fillStyle = 'rgba(124,252,106,0.55)';
+    for (const s of p.spots) { c.beginPath(); c.ellipse(s.x, s.y + 4, 6 * scale, 4 * scale, 0, 0, Math.PI * 2); c.fill(); }
+    const { from, to } = p, a = Math.atan2(to.y - from.y, to.x - from.x), h = 12 * scale;
+    c.strokeStyle = '#7CFC6A'; c.fillStyle = '#7CFC6A'; c.lineWidth = 3 * scale;
+    c.beginPath(); c.moveTo(from.x, from.y); c.lineTo(to.x, to.y); c.stroke();
+    c.beginPath(); c.moveTo(to.x + Math.cos(a) * h * 0.4, to.y + Math.sin(a) * h * 0.4);
+    c.lineTo(to.x - Math.cos(a - 0.5) * h, to.y - Math.sin(a - 0.5) * h); c.lineTo(to.x - Math.cos(a + 0.5) * h, to.y - Math.sin(a + 0.5) * h);
+    c.closePath(); c.fill();
   }
 
   drawMarkers(c, scale) {

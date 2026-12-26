@@ -110,8 +110,9 @@ example a reverse proxy) so passwords are not sent in plain text.
   **Saving:** in a single player Realm, open the Menu (`P`) and choose **Save Game**. The game also
   autosaves every 5 minutes and when you quit. Your saves are listed under **Saved Realms** on the
   Realm tab: load, download (a backup file, or to play on another PC) or delete them, or load a
-  downloaded save with **Load from file**. Each realm keeps one save that Save Game overwrites, and
-  there is one shared autosave.
+  downloaded save with **Load from file**. Save Game lets you name a save and keep it in a new slot,
+  or overwrite one of the realm's earlier saves, so a realm can have as many saves as you like. There
+  is one shared autosave.
 - **World Campaign:** rule a country on a real-time world map. The calendar runs (pause it or
   speed it up in single player); your provinces pay gold every month. Recruit troops, then
   right-click any province to march an army there along the roads. Right-click another army, even

@@ -170,6 +170,8 @@ class AIController {
     const { peasants, blds } = this.ctx;
     for (const b of blds) {
       if (b.complete && b.hp >= b.maxHp * 0.6) continue;
+      // Repairs cost resources; don't tie villagers up waiting for what we don't have.
+      if (b.complete && !canAfford(this.ctx.p.res, this.g.repairCost(b, b.maxHp * 0.1))) continue;
       const working = peasants.filter((u) => u.order && u.order.type === 'build' && u.order.target === b).length;
       const want = b.complete ? 1 : b.size >= 3 ? 2 : 1;
       if (working >= want) continue;

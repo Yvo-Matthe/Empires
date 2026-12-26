@@ -94,6 +94,7 @@ h2 { color: var(--gold); font-weight: normal; letter-spacing: 2px; }
 #info .enemy { font-size: 13px; }
 #info .stats { margin: 4px 0; }
 #info .status { color: var(--muted); }
+#info .status .short { color: var(--bad); }
 #info .desc { color: var(--muted); font-style: italic; margin-top: 4px; }
 #info .warn { color: var(--bad); }
 .hpbar { position: relative; height: 16px; width: 240px; max-width: 100%; background: #000; border: 1px solid #5a4630; }

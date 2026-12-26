@@ -828,7 +828,7 @@ class UI {
       if (!e.def.worker && e.order && e.order.type === 'crew' && e.owner === this.player) html += `<div class="status">👷 Crewing a catapult</div>`;
       if (e.def.worker && e.owner === this.player) {
         const o = e.order;
-        const what = !o ? 'Idle' : o.type === 'build' ? 'Building' : o.type === 'gather' ? `Gathering ${o.target && o.target.res ? o.target.res : 'food'}` :
+        const what = !o ? 'Idle' : o.type === 'build' ? (o.target && o.target.entity === 'building' && o.target.complete ? 'Repairing' : 'Building') : o.type === 'gather' ? `Gathering ${o.target && o.target.res ? o.target.res : 'food'}` :
           o.type === 'return' ? 'Returning resources' : o.type === 'haul' ? `Hauling ${o.target && o.target.res ? o.target.res : 'food'} for the gatherers` :
           o.type === 'mount' ? 'Going to mount a horse' : o.type === 'staff' ? (o.target && o.target.def ? `Going to work at the ${o.target.def.name}` : 'Going to work') : o.type === 'enlist' ? (o.target && o.target.def ? `Going to enlist at the ${o.target.def.name}` : 'Going to enlist') : 'Moving';
         html += `<div class="status">${what}${e.carry.amount > 0 ? ` · carrying ${Math.floor(e.carry.amount)} ${e.carry.res}` : ''}</div>`;
@@ -837,6 +837,10 @@ class UI {
     } else {
       if (!e.complete) html += `<div class="status">Under construction: ${Math.floor(e.progress * 100)}%</div>`;
       else if (e.owner === this.player) {
+        if (e.hp < e.maxHp) {
+          const rc = g.repairCost(e, e.maxHp - e.hp);
+          html += `<div class="status">🔨 Repair to full: ${RESOURCES.filter((r) => rc[r]).map((r) => `<span class="${this.me.res[r] < rc[r] ? 'short' : ''}">${RES_ICON[r]} ${Math.ceil(rc[r])}</span>`).join(' ')} · right-click it with villagers</div>`;
+        }
         if (e.queue.length) {
           html += `<div class="queue">${e.queue.map((q, i) => `<button class="q" data-i="${i}" title="Click to cancel">${q.female !== undefined ? VILLAGER_ICON[q.female ? 'woman' : 'man'] : UNITS[q.type].icon}${i === 0 ? `<i style="width:${Math.floor(q.progress * 100)}%"></i>` : ''}</button>`).join('')}</div>`;
           if (e.blocked === 'staff') html += `<div class="warn">Needs ${e.def.staff} workers inside: right-click it with villagers, or press Call workers.</div>`;

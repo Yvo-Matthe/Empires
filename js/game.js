@@ -388,6 +388,12 @@ class Game {
     for (const k in BUILDINGS[type].cost) cost[k] = Math.round(BUILDINGS[type].cost[k] * (mods[k] || 1));
     return cost;
   }
+  // What repairing `hp` health of building b costs its owner (fractions allowed).
+  repairCost(b, hp) {
+    const full = this.buildingCost(b.owner, b.type), cost = {};
+    for (const k in full) cost[k] = (full[k] * REPAIR_COST * hp) / b.maxHp;
+    return cost;
+  }
   buildTime(pid, type) {
     return BUILDINGS[type].time * ((this.players[pid].empire.mods.buildTime || {})[type] || 1);
   }
@@ -2349,7 +2355,12 @@ class Game {
           this.events.push({ type: 'built', owner: b.owner, btype: b.type });
         }
       } else {
-        b.hp = Math.min(b.maxHp, b.hp + 15 * dt);
+        // Repairing: pay for each bit of health; with too little in the stockpile, wait for it.
+        const heal = Math.min(b.maxHp - b.hp, REPAIR_RATE * dt);
+        const cost = this.repairCost(b, heal), res = this.players[b.owner].res;
+        if (!canAfford(res, cost)) { u.working = false; return; }
+        pay(res, cost);
+        b.hp += heal;
       }
       return;
     }

@@ -165,7 +165,10 @@ test('two computer rulers run a realm without errors and expand', () => {
   const t0 = Date.now();
   run(g, 25 * 60);
   const ms = Date.now() - t0;
-  assert.ok(ms < 60000, `25 minutes simulated in ${ms} ms`);
+  // A speed guard, not a benchmark: the same code takes 50-65 s on GitHub's Windows
+  // runners from run to run, so 60 s failed releases at random. 90 s still catches a
+  // real slowdown, like builders re-searching paths every tick.
+  assert.ok(ms < 90000, `25 minutes simulated in ${ms} ms`);
   for (const pid of [0, 1]) assert.ok(g.players[pid].pop > 25 || g.players[pid].defeated, `player ${pid} grew (${g.players[pid].pop})`);
   assert.ok(g.provincesOf(0).length + g.provincesOf(1).length > 2, 'someone took a free town');
 });

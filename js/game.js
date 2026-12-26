@@ -6,7 +6,7 @@ const GRID_CELL = 8; // tiles per side of an entity bucket
 const CREW_REACH = 3 * TILE; // how close a crew member must stand for a siege engine to work
 
 class Game {
-  constructor({ seed = 1, empires = ['aldermark', 'valmont'], difficulty = 'normal', ai = [false, true], teams, viewer, battle, realm, start, fog } = {}) {
+  constructor({ seed = 1, empires = ['aldermark', 'valmont'], difficulty = 'normal', ai = [false, true], teams, viewer, battle, realm, start, maxPop, fog } = {}) {
     if (empires.length < 2 || empires.length > MAX_PLAYERS) throw new Error(`A game needs 2-${MAX_PLAYERS} players`);
     // Players on the same team are allies; by default everyone fights alone.
     teams = teams || empires.map((_, i) => i + 1);
@@ -17,8 +17,11 @@ class Game {
     this.map = this.realm ? generateRealm(seed, { size: this.realm.size, players: empires.length }) : generateMap(seed);
     // Battle mode (from the world map): armies only, no economy. battle = { armies: [{ units: {type: n}, leader }] }
     this.battle = battle || null;
-    // Starting forces chosen in the menu (see START_PRESETS); null is the usual start.
-    this.start = battle ? null : cleanStartForces(start);
+    // Population limit chosen in the menu: one number for everyone, or one per player.
+    const limitOf = (id) => cleanMaxPop(Array.isArray(maxPop) ? maxPop[id] : maxPop);
+    // Starting forces chosen in the menu (see START_PRESETS): the same for everyone, or an
+    // array with one entry per player. null is the usual start. Never more than the player's limit.
+    const startOf = (id) => (battle ? null : cleanStartForces(Array.isArray(start) ? start[id] : start, limitOf(id) - 2));
     this.time = 0;
     this.nextId = 1;
     this.entities = [];
@@ -48,7 +51,7 @@ class Game {
       // Players sharing an empire get distinct banner colors.
       color: pickColor(EMPIRES[key].color, usedColors),
       res: { ...START_RES }, techs: {},
-      pop: 0, popCap: 0, defeated: false, ai: ai[id],
+      pop: 0, popCap: 0, maxPop: limitOf(id), start: startOf(id), defeated: false, ai: ai[id],
       stats: { trained: 0, killed: 0, lost: 0, gathered: 0, built: 0 },
     }));
     // The Free Lords hold every town nobody has taken yet. They only defend themselves.
@@ -69,7 +72,7 @@ class Game {
       const s = this.map.starts[p.id];
       const tc = this.addBuilding(p.id, 'towncenter', s.x - 2, s.y - 2, true);
       const toCenter = Math.atan2(this.map.h * TILE / 2 - tc.y, this.map.w * TILE / 2 - tc.x);
-      if (this.start) this.addStartForces(p, tc, toCenter);
+      if (p.start) this.addStartForces(p, tc, toCenter);
       else {
         // Two men and two women to work the land, and the leader: the player in the game.
         for (let i = 0; i < 4; i++) {
@@ -78,7 +81,7 @@ class Game {
         }
       }
       p.leaderId = this.addUnit(p.id, 'leader', tc.x + Math.cos(toCenter) * 4 * TILE, tc.y + Math.sin(toCenter) * 4 * TILE).id;
-      if (this.realm && !this.start) this.addGroup(p.id, ROYAL_GUARD_REALM, tc.x + Math.cos(toCenter) * 6 * TILE, tc.y + Math.sin(toCenter) * 6 * TILE);
+      if (this.realm && !p.start) this.addGroup(p.id, ROYAL_GUARD_REALM, tc.x + Math.cos(toCenter) * 6 * TILE, tc.y + Math.sin(toCenter) * 6 * TILE);
     }
     if (this.realm) this.setupRealm();
     this.ais = this.players.map((p) => (p.ai ? new AIController(this, p.id) : null));
@@ -157,7 +160,7 @@ class Game {
   // The starting forces chosen in the menu: men and women in rings around the Town Center,
   // soldiers in a block between it and the middle of the map.
   addStartForces(p, tc, toCenter) {
-    const { men, women, army } = this.start;
+    const { men, women, army } = p.start;
     // A big start comes with houses enough for everyone (and room for 5 more), so the
     // Town Center can still train villagers.
     const people = men + women + Object.values(army).reduce((a, n) => a + n, 0) + 2; // + the leader and their horse
@@ -1381,7 +1384,7 @@ class Game {
         if (e.queue.length && e.queue[0].progress > 0 && !UNITS[e.queue[0].type].siege) p.pop++;
       }
     }
-    for (const p of this.players) p.popCap = Math.min(MAX_POP, p.popCap);
+    for (const p of this.players) p.popCap = Math.min(p.maxPop || MAX_POP, p.popCap);
   }
 
   updateUnit(u, dt) {

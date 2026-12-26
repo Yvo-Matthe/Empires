@@ -6,7 +6,7 @@ const TILE = 32;
 const MAP_W = 96;
 const MAP_H = 96;
 const TICK = 1 / 20; // fixed simulation step (seconds)
-const MAX_POP = 200;
+const MAX_POP = 200; // usual population limit; each player's own limit can be set in the menu (POP_LIMITS)
 const CARRY_CAP = 10;
 const RESOURCES = ['food', 'wood', 'stone', 'gold', 'iron'];
 const RES_ICON = { food: '🍖', wood: '🪵', stone: '🪨', gold: '🪙', iron: '⚙️' };
@@ -312,7 +312,7 @@ const CAMPAIGN_DIFFICULTY = {
 // forces null keeps the game's usual start (2 men, 2 women, and in a Realm a small royal guard).
 const START_SOLDIERS = ['spearman', 'manatarms', 'archer', 'knight', '@unique'];
 const START_MAX_EACH = 60; // most men, women or soldiers of one type
-const START_MAX_TOTAL = 150; // most men + women + soldiers together (population limit is 200)
+const START_MAX_TOTAL = 150; // most men + women + soldiers together (and never above the player's population limit)
 const START_PRESETS = {
   nothing: { name: 'Almost nothing', hint: 'Only your king, one man and one woman.', forces: { men: 1, women: 1, army: {} } },
   standard: { name: 'Standard', hint: '2 men and 2 women. In a Realm also 4 spearmen and 2 archers.', forces: null },
@@ -333,10 +333,32 @@ const FOG_MODES = {
 };
 function cleanFog(f) { return Object.hasOwn(FOG_MODES, f) ? f : 'explore'; }
 
+// Population limit chosen before the game starts, for everyone or for each player apart.
+// Houses, Town Centers and Castles still give the room; this is the most they can give.
+const POP_LIMITS = [10, 25, 50, 75, 100, 150, 200, 250, 300, 400, 500];
+const MIN_POP_LIMIT = 10;
+const MAX_POP_LIMIT = 500;
+function cleanMaxPop(n) {
+  const v = Math.floor(Number(n));
+  return Number.isFinite(v) && v > 0 ? Math.min(MAX_POP_LIMIT, Math.max(MIN_POP_LIMIT, v)) : MAX_POP;
+}
+
+// One player's setup from the menu: population limit and starting forces (null = the usual start).
+// Starting forces never fill more than the player's own limit (the king and his horse take 2).
+function cleanPlayerSetup(s) {
+  s = s && typeof s === 'object' ? s : {};
+  const maxPop = cleanMaxPop(s.maxPop);
+  let preset = s.preset === 'custom' || Object.hasOwn(START_PRESETS, s.preset) ? s.preset : 'standard';
+  const start = preset === 'custom' ? cleanStartForces(s.start, maxPop - 2) || { men: 2, women: 2, army: {} }
+    : cleanStartForces(START_PRESETS[preset].forces, maxPop - 2);
+  return { maxPop, preset, start };
+}
+
 // Turns any input (from the menu or the network) into valid starting forces, or null for the usual start.
-function cleanStartForces(f) {
+// limit: most people in all (never more than START_MAX_TOTAL).
+function cleanStartForces(f, limit = START_MAX_TOTAL) {
   if (!f || typeof f !== 'object') return null;
-  let left = START_MAX_TOTAL;
+  let left = Math.max(0, Math.min(START_MAX_TOTAL, Math.floor(Number(limit)) || 0));
   const take = (v) => { const n = Math.min(left, START_MAX_EACH, Math.max(0, Math.floor(Number(v)) || 0)); left -= n; return n; };
   const out = { men: take(f.men), women: take(f.women), army: {} };
   const army = f.army && typeof f.army === 'object' ? f.army : {};

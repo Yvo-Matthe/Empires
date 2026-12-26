@@ -194,7 +194,7 @@ class AIController {
     const n = peasants.length, t = g.time;
     const want = [];
     const houseBuilding = blds.some((b) => b.type === 'house' && !b.complete);
-    if (p.popCap - p.pop <= 4 && p.popCap < MAX_POP && !houseBuilding) want.push('house');
+    if (p.popCap - p.pop <= 4 && p.popCap < (p.maxPop || MAX_POP) && !houseBuilding) want.push('house');
     if (n >= 5 && !this.count('lumbercamp')) want.push('lumbercamp');
     // The Mill also unlocks farms, so build one even with no wild food nearby.
     if (n >= 7 && !this.count('mill') && (n >= 8 || this.nearest('food', home, 14))) want.push('mill');

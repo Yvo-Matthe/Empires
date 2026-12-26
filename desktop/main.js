@@ -4,9 +4,61 @@
 // multiplayer all work with nothing else installed, and opens the game in its own window.
 
 const { app, BrowserWindow, Menu, dialog, shell } = require('electron');
+const fs = require('fs');
 const net = require('net');
 const os = require('os');
 const path = require('path');
+
+// Everything the game keeps (saved Realms, the World Campaign, menu settings, multiplayer
+// worlds) lives in an "Empires Data" folder next to Empires.exe, so the game folder holds it
+// all and can be moved or backed up as one. The portable .exe unpacks itself into a temporary
+// folder to run, so the folder of the .exe that was double-clicked comes from
+// PORTABLE_EXECUTABLE_DIR, which the portable launcher sets.
+const DATA_FOLDER = 'Empires Data';
+// What older versions kept in %APPDATA%\Empires and that is moved over once.
+const CARRY_OVER = ['Local Storage', 'IndexedDB', 'worlds'];
+
+function exeFolder() {
+  if (process.env.PORTABLE_EXECUTABLE_DIR) return process.env.PORTABLE_EXECUTABLE_DIR;
+  if (app.isPackaged) return path.dirname(process.execPath);
+  return null; // `npm run desktop` while developing: keep Electron's usual folder
+}
+
+function writable(dir) {
+  try {
+    fs.mkdirSync(dir, { recursive: true });
+    const probe = path.join(dir, '.write-test');
+    fs.writeFileSync(probe, 'ok');
+    fs.unlinkSync(probe);
+    return true;
+  } catch { return false; }
+}
+
+function hasData(dir) { return CARRY_OVER.some((name) => fs.existsSync(path.join(dir, name))); }
+
+function useDataFolderBesideExe() {
+  const base = exeFolder();
+  if (!base) return;
+  const dataDir = path.join(base, DATA_FOLDER);
+  // A game folder Windows won't let us write to (like Program Files) keeps the old place.
+  if (!writable(dataDir)) return;
+  const oldDir = app.getPath('userData');
+  // First start of this version: bring over saves and settings from %APPDATA%\Empires.
+  // The old copy stays where it was, so nothing is lost if this is ever undone.
+  if (path.resolve(oldDir) !== path.resolve(dataDir) && !hasData(dataDir) && hasData(oldDir)) {
+    for (const name of CARRY_OVER) {
+      const from = path.join(oldDir, name);
+      if (!fs.existsSync(from)) continue;
+      try { fs.cpSync(from, path.join(dataDir, name), { recursive: true, force: false, errorOnExist: false }); } catch (err) {
+        console.error(`Could not copy ${name} from ${oldDir}:`, err);
+      }
+    }
+  }
+  app.setPath('userData', dataDir);
+}
+
+// Must run before the app is ready, before anything opens the storage.
+useDataFolderBesideExe();
 
 const FIRST_PORT = 8080; // keep it fixed when free: saved campaigns are tied to the address
 let port = FIRST_PORT;
@@ -26,7 +78,7 @@ async function startServer() {
     if (await portFree(p)) { port = p; break; }
   }
   process.env.PORT = String(port);
-  // Saved multiplayer worlds live next to the user's other app data, not inside the program.
+  // Saved multiplayer worlds go in the same data folder as everything else.
   process.env.WORLD_DIR = path.join(app.getPath('userData'), 'worlds');
   const { server } = require('../server/index.js');
   if (!server.listening) await new Promise((resolve, reject) => { server.once('listening', resolve); server.once('error', reject); });

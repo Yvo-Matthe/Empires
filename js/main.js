@@ -228,7 +228,7 @@ async function refreshSaves() {
   const rows = saves.map((m) => {
     const emp = EMPIRES[m.empire];
     return `<tr data-id="${escapeHtml(m.id)}">
-      <td><span class="dot" style="background:${emp ? emp.color : '#888'}"></span> <b>${m.auto ? '⏱ Autosave: ' : ''}${escapeHtml(m.title)}</b></td>
+      <td><span class="dot" style="background:${emp ? emp.color : '#888'}"></span> <b>${m.auto ? '⏱ Autosave: ' : m.name ? `${escapeHtml(m.name)}: ` : ''}${escapeHtml(m.title)}</b></td>
       <td>${escapeHtml(m.date)}</td><td>${m.provinces} province${m.provinces === 1 ? '' : 's'}</td>
       <td class="when">saved ${when(m.savedAt)}</td>
       <td><button class="primary" data-act="load">Load</button></td>
@@ -276,33 +276,67 @@ async function openSavedRealm(read, name) {
 // Saving is offered in single player Realm games.
 function canSave(s) { return !!s && s.mode === 'sp' && !!s.game.realm && !s.campaign; }
 
-async function saveSession(s, auto) {
+async function saveSession(s, auto, opts = {}) {
   if (!canSave(s) || s.saving || s.game.over) return null;
   s.saving = true;
   // Remember where the player was looking, to come back to the same spot.
   const r = s.renderer;
   s.game.cam = { x: r.cam.x + r.viewW / 2, y: r.cam.y + r.viewH / 2 };
   try {
-    const meta = await SaveStore.save(s.game, { auto });
+    const meta = await SaveStore.save(s.game, { auto, ...opts });
     s.autoT = AUTOSAVE_EVERY;
     s.savedTime = s.game.time;
     return meta;
   } finally { s.saving = false; }
 }
 
-async function saveFromPause() {
+// The save panel in the pause menu: save in a new slot, or overwrite one of this realm's saves.
+function openSavePanel(show = true) {
+  $('save-panel').classList.toggle('hidden', !show);
+  $('save-game').classList.toggle('hidden', show);
+  for (const id of ['resume', 'quit']) $(id).classList.toggle('hidden', show);
+  if (!show) return;
+  const g = App.session.game;
+  $('save-name').value = g.realmDate().text;
+  $('save-status').classList.add('hidden');
+  refreshSaveSlots();
+}
+
+async function refreshSaveSlots() {
   const s = App.session;
-  const btn = $('save-game'), st = $('save-status');
-  btn.disabled = true;
+  let saves = [];
+  try { saves = (await SaveStore.list()).filter((m) => !m.auto && m.realm && m.realm === s.game.saveId); } catch { /* listed as empty */ }
+  const when = (t) => new Date(t).toLocaleString([], { dateStyle: 'short', timeStyle: 'short' });
+  $('save-slots').innerHTML = saves.length ? saves.map((m) => `<tr data-id="${escapeHtml(m.id)}">
+    <td><b>${escapeHtml(m.name || m.date)}</b></td><td>${escapeHtml(m.date)}</td><td class="when">${when(m.savedAt)}</td>
+    <td><button data-act="over" title="Replace this save with the game as it is now">Overwrite</button></td></tr>`).join('')
+    : '<tr><td class="when">This realm has no saves yet.</td></tr>';
+  $('save-slots').querySelectorAll('button').forEach((btn) => {
+    const id = btn.closest('tr').dataset.id;
+    btn.onclick = () => {
+      if (btn.dataset.sure !== '1') { btn.dataset.sure = '1'; btn.textContent = 'Overwrite?'; return; }
+      const meta = saves.find((m) => m.id === id);
+      saveFromPause({ slot: id, name: meta.name });
+    };
+  });
+}
+
+async function saveFromPause(opts) {
+  const s = App.session;
+  const st = $('save-status');
+  $('save-new').disabled = true;
   st.classList.remove('hidden', 'bad');
   st.textContent = 'Saving…';
   try {
-    const meta = await saveSession(s, false);
-    st.textContent = meta ? `Saved: ${meta.title}, ${meta.date}.` : 'Nothing to save.';
+    const meta = await saveSession(s, false, opts);
+    st.textContent = meta ? `Saved: ${meta.name || meta.title}, ${meta.date}.` : 'Nothing to save.';
   } catch (err) {
     st.textContent = `Could not save: ${err.message}`;
     st.classList.add('bad');
-  } finally { btn.disabled = false; }
+  } finally {
+    $('save-new').disabled = false;
+    refreshSaveSlots();
+  }
 }
 
 // ---------- multiplayer ----------
@@ -548,8 +582,8 @@ function togglePause() {
   if (showing) { $('pause').classList.add('hidden'); s.paused = false; return; }
   s.paused = s.mode === 'sp';
   $('pause-title').textContent = s.mode === 'sp' ? 'Paused' : 'Menu';
+  openSavePanel(false);
   $('save-game').classList.toggle('hidden', !canSave(s));
-  $('save-status').classList.add('hidden');
   $('quit').textContent = s.campaign ? 'Retreat (auto-resolve the battle)'
     : s.worldBattle ? 'Leave the battle (the computer commands your troops)' : 'Quit to Main Menu';
   $('pause').classList.remove('hidden');
@@ -636,7 +670,10 @@ window.addEventListener('resize', resize);
 window.addEventListener('load', () => {
   buildMenu();
   $('resume').onclick = () => togglePause();
-  $('save-game').onclick = () => saveFromPause();
+  $('save-game').onclick = () => openSavePanel(true);
+  $('save-close').onclick = () => openSavePanel(false);
+  $('save-new').onclick = () => saveFromPause({ name: $('save-name').value });
+  $('save-name').onkeydown = (e) => { e.stopPropagation(); if (e.key === 'Enter') $('save-new').click(); };
   $('quit').onclick = () => quitToMenu();
   $('end-menu').onclick = () => quitToMenu();
   showScreen('menu');

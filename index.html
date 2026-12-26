@@ -38,7 +38,7 @@
         <div id="realm-saves" class="saves">
           <h3>Saved Realms</h3>
           <table id="realm-save-list"></table>
-          <div id="realm-save-none" class="hint">No saved realms yet. During a Realm game open the Menu (button at the top, or P) and choose Save Game. The game also autosaves every 5 minutes and when you quit.</div>
+          <div id="realm-save-none" class="hint">No saved realms yet. During a Realm game open the Menu (button at the top, or P) and choose Save Game: save in as many slots as you like. The game also autosaves every 5 minutes and when you quit.</div>
           <div class="saves-tools">
             <button id="realm-import" title="Open a save file you downloaded earlier">📂 Load from file…</button>
             <input id="realm-import-file" type="file" accept=".empires,.gz,.json,application/gzip,application/json" class="hidden">
@@ -191,7 +191,12 @@
       <h2 id="pause-title">Paused</h2>
       <button id="resume" class="primary">Resume</button>
       <button id="save-game" class="hidden">💾 Save Game</button>
-      <div id="save-status" class="hint hidden"></div>
+      <div id="save-panel" class="save-panel hidden">
+        <div class="save-new"><input id="save-name" maxlength="60" placeholder="Name this save"><button id="save-new" class="primary">💾 Save in a new slot</button></div>
+        <table id="save-slots"></table>
+        <div id="save-status" class="hint hidden"></div>
+        <button id="save-close">Back</button>
+      </div>
       <button id="quit">Quit to Main Menu</button>
     </div>
   </div>

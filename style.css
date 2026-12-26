@@ -188,3 +188,12 @@ label.inline { display: inline; }
 .forces-grid input { width: 4.5em; }
 .forces-grid .hint { width: 100%; text-align: center; }
 .fog-row { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; justify-content: center; width: 100%; }
+
+/* Save slots (Realm pause menu) */
+.save-panel { display: flex; flex-direction: column; gap: 8px; }
+.save-new { display: flex; gap: 8px; }
+.save-new input { flex: 1; min-width: 12em; }
+.save-panel table { border-collapse: collapse; max-height: 40vh; overflow-y: auto; display: block; }
+.save-panel td { padding: 3px 6px; text-align: left; }
+.save-panel td.when { color: var(--muted); font-size: 0.9em; }
+.save-panel td button { padding: 3px 10px; }

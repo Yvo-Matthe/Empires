@@ -1,4 +1,6 @@
 'use strict';
+// How much bigger than its base drawing a catapult is shown.
+const CATAPULT_SCALE = 1.8;
 // Canvas renderer. All art is drawn procedurally, so the game ships without image assets.
 
 const SKIN = '#e8b98f';
@@ -601,7 +603,7 @@ class Renderer {
 
   drawHp(c, e) {
     const w = e.entity === 'building' ? Math.min(80, e.size * 18) : 22;
-    const top = e.entity === 'building' ? e.y0 - 6 : e.y - (e.def.tags.includes('cavalry') ? 30 : 24);
+    const top = e.entity === 'building' ? e.y0 - 6 : e.y - (e.def.siege ? 52 : e.def.tags.includes('cavalry') ? 30 : 24);
     const k = clamp(e.hp / e.maxHp, 0, 1);
     c.fillStyle = 'rgba(0,0,0,0.6)';
     c.fillRect(e.x - w / 2 - 1, top - 1, w + 2, 5);
@@ -654,6 +656,17 @@ class Renderer {
     }
     this.drawBuildingArt(c, b, x, y, w, h, col, trim);
     if (b.guest) this.drawRoyalStandard(c, b.x, y - 26);
+    if (b.def.staff && b.owner === this.viewer) {
+      // A Paddock or Siege Workshop short of workers: how many work inside.
+      const n = b.staff ? b.staff.length : 0;
+      if (n < b.def.staff) {
+        c.save();
+        c.fillStyle = '#e74c3c';
+        c.font = 'bold 11px sans-serif'; c.textAlign = 'center';
+        c.fillText(`👷 ${n}/${b.def.staff}`, b.x, y - 20);
+        c.restore();
+      }
+    }
   }
 
   // A gold standard with a crown over a building the leader shelters in.
@@ -1123,6 +1136,8 @@ class Renderer {
   drawCatapult(c, u, col, trim) {
     c.save();
     c.translate(Math.round(u.x), Math.round(u.y));
+    // Drawn at CATAPULT_SCALE: a siege engine stands well above a man or a horse.
+    c.scale(CATAPULT_SCALE, CATAPULT_SCALE);
     c.fillStyle = 'rgba(0,0,0,0.3)';
     c.beginPath(); c.ellipse(0, 7, 16, 5, 0, 0, Math.PI * 2); c.fill();
     c.scale(u.facing, 1);
@@ -1139,11 +1154,18 @@ class Renderer {
       c.strokeStyle = '#a07a4a'; c.lineWidth = 1;
       c.beginPath(); c.moveTo(wx + Math.cos(spin) * 4, 4 + Math.sin(spin) * 4); c.lineTo(wx - Math.cos(spin) * 4, 4 - Math.sin(spin) * 4); c.stroke();
     }
+    // How far it is packed up: 1 in Move mode, 0 set up in Attack mode, in between while switching.
+    const sw = u.switching, pk = sw ? (sw.to === 'attack' ? sw.t / SIEGE_PACK_TIME : 1 - sw.t / SIEGE_PACK_TIME) : u.mode === 'attack' ? 0 : 1;
+    if (pk < 0.5) {
+      // Set up: braces staked into the ground.
+      c.strokeStyle = woodD; c.lineWidth = 2;
+      c.beginPath(); c.moveTo(-14, 0); c.lineTo(-19, 8); c.moveTo(14, 0); c.lineTo(19, 8); c.stroke();
+    }
     // Uprights and crossbar
     c.fillStyle = woodD;
-    c.fillRect(-1, -14, 3, 12); c.fillRect(-4, -15, 9, 3);
-    // Throwing arm: cocked back at rest, flung forward right after a throw.
-    const ang = u.attackAnim > 0 ? -0.6 : -2.5;
+    c.fillRect(-1, -14 + pk * 6, 3, 12 - pk * 6); c.fillRect(-4, -15 + pk * 6, 9, 3);
+    // Throwing arm: cocked back when set up, flung forward right after a throw, lying flat when packed.
+    const ang = u.attackAnim > 0 ? -0.6 : -2.5 + (-Math.PI + 2.5) * pk;
     c.save();
     c.translate(0, -2);
     c.rotate(ang);
@@ -1151,16 +1173,23 @@ class Renderer {
     c.beginPath(); c.moveTo(-4, 0); c.lineTo(18, 0); c.stroke();
     // Bucket, loaded with a stone when ready.
     c.fillStyle = woodD; c.beginPath(); c.arc(18, 0, 3.5, 0, Math.PI * 2); c.fill();
-    if (u.attackAnim <= 0) { c.fillStyle = '#7a756c'; c.beginPath(); c.arc(18, -1, 2.4, 0, Math.PI * 2); c.fill(); }
+    if (u.attackAnim <= 0 && pk < 0.5) { c.fillStyle = '#7a756c'; c.beginPath(); c.arc(18, -1, 2.4, 0, Math.PI * 2); c.fill(); }
     c.restore();
     // Counterweight rope
     c.strokeStyle = '#c9b48a'; c.lineWidth = 1;
     c.beginPath(); c.moveTo(-9, -1); c.lineTo(-3, -6); c.stroke();
-    if (!u.manned && u.owner === this.viewer) {
-      c.scale(u.facing, 1);
-      c.fillStyle = '#e74c3c';
-      c.font = 'bold 10px sans-serif'; c.textAlign = 'center';
-      c.fillText(`👷 ${u.crew ? u.crew.length : 0}/${u.def.crew}`, 0, -32);
+    if (u.owner === this.viewer) {
+      // What it still lacks: crew, a horse to move, or time to finish switching modes.
+      const tags = [];
+      if (!u.manned) tags.push(`👷 ${u.crew ? u.crew.length : 0}/${u.def.crew}`);
+      if (!u.pulled && u.mode === 'move' && !sw) tags.push('🐎 0/1');
+      if (sw) tags.push(`⏳ ${Math.ceil(sw.t)}s`);
+      if (tags.length) {
+        c.scale(u.facing / CATAPULT_SCALE, 1 / CATAPULT_SCALE);
+        c.fillStyle = sw && u.manned ? '#ffe680' : '#e74c3c';
+        c.font = 'bold 10px sans-serif'; c.textAlign = 'center';
+        c.fillText(tags.join('  '), 0, -62);
+      }
     }
     c.restore();
   }

@@ -46,8 +46,9 @@ class AIController {
     if (p.defeated) return;
     const mine = g.entities.filter((e) => e.owner === pid && !e.dead);
     const units = mine.filter((e) => e.entity === 'unit');
-    // Men inside a Barracks or on their way to enlist are no longer part of the workforce.
-    const peasants = units.filter((u) => u.def.worker && !u.inside && !(u.order && u.order.type === 'enlist'));
+    // Men inside a Barracks or on their way to enlist, and villagers working in a Paddock or
+    // Siege Workshop (or on their way there), are no longer part of the gathering workforce.
+    const peasants = units.filter((u) => u.def.worker && !u.inside && !(u.order && (u.order.type === 'enlist' || u.order.type === 'staff')));
     // Soldiers crewing a catapult follow it, so they get no orders of their own.
     let army = units.filter((u) => !u.def.worker && !u.def.horse && u.type !== 'leader' && !(u.order && u.order.type === 'crew'));
     const leader = units.find((u) => u.type === 'leader');
@@ -64,6 +65,7 @@ class AIController {
     this.guardLeader(leader, home);
     this.trainPeasants();
     this.ensureBuilders();
+    this.staffBuildings();
     this.planBuildings();
     this.assignIdle();
     this.research();
@@ -204,7 +206,7 @@ class AIController {
     if (n >= 12 && this.count('miningcamp') < 2) want.push('miningcamp');
     if (t > 540 && this.count('miningcamp') < 3) want.push('miningcamp');
     if (t > 660 && !this.count('market')) want.push('market');
-    if ((t > 600 || this.count('stable')) && !this.count('paddock')) want.push('paddock');
+    if ((t > 600 || this.count('stable') || this.count('siegeworkshop')) && !this.count('paddock')) want.push('paddock');
     if (t > 600 && this.count('tower') < 2) want.push('tower');
     // The workshop goes before the castle: saving up for a castle would hold it back for ages.
     if (t > 660 && !this.count('siegeworkshop')) want.push('siegeworkshop');
@@ -389,7 +391,10 @@ class AIController {
     // Only knights that are not fighting walk off to fetch a horse.
     const knights = army.filter((u) => (u.type === 'knight' || u.type === 'paladin') && !u.mount &&
       (!u.order || u.order.type === 'move' || u.order.type === 'attackMove' || u.order.type === 'mount'));
-    const horses = g.entities.filter((e) => e.owner === this.pid && !e.dead && (e.type === 'mediumhorse' || e.type === 'heavyhorse'));
+    // Heavy horses pulling a catapult, or wanted for one, are not for riding.
+    const catNeedsHorse = army.some((u) => u.def.siege && !u.horse);
+    const horses = g.entities.filter((e) => e.owner === this.pid && !e.dead && (e.type === 'mediumhorse' || (e.type === 'heavyhorse' && !catNeedsHorse)) &&
+      !(e.order && e.order.type === 'hitch'));
     const free = horses.filter((h) => !army.some((u) => u.order && u.order.type === 'mount' && u.order.target === h));
     const queued = paddock.queue.filter((q) => q.type !== 'lighthorse').length;
     if (knights.length > free.length + queued && paddock.queue.length < 2) {
@@ -469,23 +474,54 @@ class AIController {
     }
   }
 
-  // Every catapult needs two men-at-arms or archers: take the nearest ones not out fighting.
-  crewSiege() {
-    const g = this.g, { army } = this.ctx;
-    for (const cat of army) {
-      if (!cat.def.siege) continue;
-      g.pruneCrew(cat);
-      if (cat.crew.length >= cat.def.crew) continue;
-      const cands = army.filter((u) => g.canCrew(u) && !this.wave.has(u.id) && (!u.order || u.order.type === 'move') &&
-        dist(u.x, u.y, cat.x, cat.y) < 30 * TILE);
-      g.cmdCrew(cands, cat);
+  // The Paddock and Siege Workshop need two workers inside: send women first (men can enlist),
+  // idle ones before those gathering what the AI has most of. Builders stay at work.
+  staffBuildings() {
+    const g = this.g, { p, blds, peasants } = this.ctx;
+    for (const b of blds) {
+      if (!b.complete || !b.def.staff || peasants.length < 6) continue;
+      const n = g.staffWanted(b);
+      if (n <= 0) continue;
+      const res = (u) => (u.order && u.order.target ? (u.order.target.entity === 'node' ? u.order.target.res : 'food') : null);
+      const score = (u) => (!u.order ? -1e9 : u.order.type === 'build' ? 1e9 : -(p.res[res(u)] || 0)) + (u.female ? 0 : 40) + dist(u.x, u.y, b.x, b.y) / TILE;
+      const hands = peasants.filter((u) => g.canStaff(u, b)).sort((x, y) => score(x) - score(y)).slice(0, n);
+      g.cmdStaff(hands, b);
+      for (const u of hands) peasants.splice(peasants.indexOf(u), 1);
     }
+  }
+
+  // Every catapult needs two men-at-arms to shoot (take the nearest ones not out fighting) and
+  // a heavy horse to move (breed one at the Paddock if none is free).
+  crewSiege() {
+    const g = this.g, { p, army, blds } = this.ctx;
+    const cats = army.filter((u) => u.def.siege);
+    if (!cats.length) return;
+    const free = g.entities.filter((e) => e.owner === this.pid && !e.dead && g.canHitch(e) && !(e.order && (e.order.type === 'hitch' || e.order.type === 'mount')) &&
+      !g.entities.some((u) => u.entity === 'unit' && !u.dead && u.order && u.order.type === 'mount' && u.order.target === e));
+    let lacking = 0;
+    for (const cat of cats) {
+      g.pruneCrew(cat);
+      if (cat.crew.length < cat.def.crew) {
+        const cands = army.filter((u) => g.canCrew(u) && !this.wave.has(u.id) && (!u.order || u.order.type === 'move') &&
+          dist(u.x, u.y, cat.x, cat.y) < 30 * TILE);
+        g.cmdCrew(cands, cat);
+      }
+      if (!cat.horse) {
+        const h = g.cmdHitch(free, cat);
+        if (h) free.splice(free.indexOf(h), 1); else lacking++;
+      }
+    }
+    const paddock = blds.find((b) => b.type === 'paddock' && b.complete);
+    if (!lacking || !paddock) return;
+    const queued = paddock.queue.filter((q) => q.type === SIEGE_HORSE).length;
+    const cost = g.unitDef(this.pid, SIEGE_HORSE).cost;
+    if (queued < lacking && paddock.queue.length < 3 && RESOURCES.every((r) => p.res[r] >= (cost[r] || 0))) g.cmdTrain(paddock, SIEGE_HORSE);
   }
 
   useArmy() {
     const g = this.g, { home } = this.ctx;
-    // A catapult without its crew cannot go anywhere yet.
-    const army = this.ctx.army.filter((u) => (!u.def.siege || u.manned) && !(u.order && u.order.type === 'crew'));
+    // A catapult without its crew and its horse cannot go anywhere yet.
+    const army = this.ctx.army.filter((u) => (!u.def.siege || (u.manned && u.pulled)) && !(u.order && u.order.type === 'crew'));
     for (const id of this.wave) if (!g.byId.has(id)) this.wave.delete(id);
 
     // Defend the base.

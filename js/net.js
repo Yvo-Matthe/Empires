@@ -23,13 +23,14 @@ function makeSnapshot(game) {
         f: en.facing, g: en.female ? 1 : 0, mt: en.mount || 0, m: en.moving ? 1 : 0, a: en.attackAnim > 0 ? 1 : 0, w: en.working ? 1 : 0, lh, in: en.inside || 0,
         c: en.carry.amount > 0 ? [en.carry.res, Math.floor(en.carry.amount)] : 0,
         r: o ? [o.type, t && t.entity === 'node' ? t.res : t && t.def && t.def.farm ? 'food' : 0] : 0,
-        cw: en.def.siege ? [en.crew.length, en.manned ? 1 : 0] : 0,
+        cw: en.def.siege ? [en.crew.length, en.manned ? 1 : 0, en.pulled ? 1 : 0, en.mode === 'attack' ? 1 : 0,
+          en.switching ? [en.switching.to === 'attack' ? 1 : 0, r2(en.switching.t)] : 0] : 0,
       };
     }
     return {
       i: en.id, k: 1, t: en.type, o: en.owner, tx: en.tx, ty: en.ty, h: Math.ceil(en.hp), lh,
       c: en.complete ? 1 : 0, p: r2(en.progress), q: en.queue.map((q) => [q.type, r2(q.progress), q.female === undefined ? 0 : q.female ? 2 : 1]),
-      ry: en.rally ? [Math.round(en.rally.x), Math.round(en.rally.y)] : 0, b: en.blocked === 'men' ? 2 : en.blocked ? 1 : 0, rc: en.recruits ? en.recruits.length : 0, wk: en.worker ? 1 : 0,
+      ry: en.rally ? [Math.round(en.rally.x), Math.round(en.rally.y)] : 0, b: en.blocked === 'staff' ? 3 : en.blocked === 'men' ? 2 : en.blocked ? 1 : 0, sf: en.staff ? en.staff.length : 0, rc: en.recruits ? en.recruits.length : 0, wk: en.worker ? 1 : 0,
       rs: en.research ? [en.research.tech, r2(en.research.progress)] : 0,
       sg: en.siege ? r2(en.siege) : 0, gs: en.guest || 0,
       fd: en.def.farm ? [Math.ceil(en.food), en.replant ? 1 : 0, en.waiting ? 1 : 0] : 0,
@@ -93,13 +94,17 @@ function applySnapshot(game, s) {
       en.inside = d.in || 0;
       en.carry = d.c ? { res: d.c[0], amount: d.c[1] } : { res: null, amount: 0 };
       en.order = d.r ? { type: d.r[0], target: d.r[1] ? { res: d.r[1] } : null } : null;
-      if (d.cw) { en.crew = Array(d.cw[0]).fill(0); en.manned = !!d.cw[1]; }
+      if (d.cw) {
+        en.crew = Array(d.cw[0]).fill(0); en.manned = !!d.cw[1]; en.pulled = !!d.cw[2]; en.mode = d.cw[3] ? 'attack' : 'move';
+        en.switching = d.cw[4] ? { to: d.cw[4][0] ? 'attack' : 'move', t: d.cw[4][1] } : null;
+      }
     } else {
       en.complete = !!d.c;
       en.progress = d.p;
       en.queue = d.q.map(([type, progress, f]) => (f ? { type, progress, female: f === 2 } : { type, progress }));
       en.rally = d.ry ? { x: d.ry[0], y: d.ry[1] } : null;
-      en.blocked = d.b === 2 ? 'men' : !!d.b;
+      en.blocked = d.b === 3 ? 'staff' : d.b === 2 ? 'men' : !!d.b;
+      en.staff = Array(d.sf || 0).fill(0); // only the count is shown
       en.recruits = Array(d.rc || 0).fill(0); // only the count is shown
       en.worker = d.wk ? 1 : null;
       en.research = d.rs ? { tech: d.rs[0], progress: d.rs[1] } : null;
@@ -177,7 +182,7 @@ function netCommands(net, game, pid) {
   return {
     smart(units, x, y, target) {
       send('smart', { u: ids(units), x, y, tg: target ? target.id : null });
-      return target ? (target.entity === 'node' ? 'gather' : game.isEnemy(pid, target.owner) ? 'attack' : target.def && target.def.horse ? 'mount' : target.def && target.def.siege ? 'crew' : target.def && target.def.enlist ? 'enlist' : target.entity === 'unit' ? 'haul' : 'build') : 'move';
+      return target ? (target.entity === 'node' ? 'gather' : game.isEnemy(pid, target.owner) ? 'attack' : target.def && target.def.horse ? 'mount' : target.def && target.def.siege ? 'crew' : target.def && target.def.staff && target.complete ? 'staff' : target.def && target.def.enlist ? 'enlist' : target.entity === 'unit' ? 'haul' : 'build') : 'move';
     },
     move(units, x, y, attackMove) { send('move', { u: ids(units), x, y, am: !!attackMove }); },
     stop(units) { send('stop', { u: ids(units) }); },
@@ -211,6 +216,9 @@ function netCommands(net, game, pid) {
       return { ok: true };
     },
     release(b) { send('release', { b: b.id }); },
+    callStaff(b) { send('callStaff', { b: b.id }); return { ok: true }; },
+    releaseStaff(b) { send('releaseStaff', { b: b.id }); },
+    siegeMode(units, mode) { send('siegeMode', { u: ids(units), mode }); },
     cancel(b, i) { send('cancel', { b: b.id, i }); },
     research(b, tech) {
       const p = game.players[pid], cost = TECHS[tech].cost;

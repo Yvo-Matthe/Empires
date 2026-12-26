@@ -157,6 +157,9 @@ if it has a unique unit).
   (Lumber Camp), Iron Picks and Shaft Mining (Mining Camp: stone, gold, iron).
 - **Market:** buy and sell food, wood, stone and iron for gold in lots of 100. Prices are shared by
   every player: buying raises them, selling lowers them, and they drift back over time.
+- **Workers:** the Paddock and the Siege Workshop only produce while **two villagers** (men or
+  women) work inside. Right-click the building with villagers or press **Call workers** (`Z`);
+  **Send workers out** (`X`) brings them back. Workers still count as population.
 - **Horses:** a Paddock breeds light, medium and heavy horses. They are units of their own that
   stand on the map. Right-click a horse with a villager or soldier to mount it, and press
   **Dismount** (`C`) to get off. A rider adds the horse's hp and armour and moves at its speed:
@@ -166,18 +169,23 @@ if it has a unique unit).
   right-click one of your gatherers, and the rider waits there, takes the gatherers' loads and rides
   them to a drop-off, so they keep working. Ordering a rider to gather anything else (or to build)
   makes it get off the horse first; the horse waits where it was left. Knights and Royal Paladins
-  leave their building already mounted and can dismount to fight on foot. Riderless horses take no
-  population.
+  leave their building already mounted and can dismount to fight on foot. Every horse takes
+  **1 population**, so a rider on a horse takes 2.
 - **Build menu:** villagers have an economy page and a military page; `X` flips between them.
 - **Army:** Barracks (Spearman, Man-at-Arms), Archery Range (Archer), Stable (Knight, on a medium horse) and the
   Castle (your empire's unique unit). Spearmen counter cavalry, cavalry counters archers,
   archers counter infantry. Watch Towers, Town Centers and Castles shoot arrows.
-- **Catapults:** a Siege Workshop (needs a Barracks) builds catapults. A catapult only moves and
-  shoots while **two crew** stand by it: right-click it with men-at-arms or archers (on foot). Move
-  or attack with the catapult and its crew follows; **Release crew** (`C`) frees them, and ordering a
-  crew member elsewhere frees their seat. Stones fly 10 tiles in an arc and land where the target
+- **Catapults:** a Siege Workshop (needs a Barracks) builds catapults. A catapult only shoots while
+  **two men-at-arms** (on foot) crew it, and only moves while a **heavy horse** pulls it as well:
+  right-click it with the men-at-arms and with a riderless heavy horse. It has two modes:
+  **Move mode** (`W`, packed up: can travel, cannot shoot) and **Attack mode** (`E`, set up: shoots
+  at anything in range, cannot move). Switching takes 10 seconds and needs the crew; ordering it to
+  move packs it up by itself, and ordering it to attack sets it up once it is in range. Move or
+  attack with the catapult and its crew and horse follow; **Release crew** (`C`) frees them, and
+  ordering a crew member elsewhere frees their seat. Stones fly 10 tiles in an arc and land where the target
   stood, hurting every enemy close by; they wreck buildings but cannot hit enemies within 3 tiles.
-  The engine takes no population of its own. The computer builds, crews and uses catapults too.
+  The engine takes no population of its own. The computer staffs its workshops, builds, crews and
+  hitches catapults and uses them too.
 - **Victory:** kill the enemy leader (or destroy everything they have). When a leader dies, that
   player's realm crumbles. In team games the last team standing wins.
 

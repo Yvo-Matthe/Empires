@@ -24,7 +24,12 @@ asks about the firewall, allow private networks so friends can join.
   the address (for example `192.168.1.20:8080`), then create a room or world as usual.
 - **Join:** press **Multiplayer > Join a Friend's PC...** and type the host's address. Friends can
   also just open that address in a web browser.
-- Multiplayer worlds are saved in `%APPDATA%\Empires\worlds`.
+- **Saves and settings** (saved Realms, the World Campaign, your menu choices and multiplayer
+  worlds) are kept in an `Empires Data` folder next to `Empires.exe`, so keep the .exe in its own
+  folder (for example `C:\Users\<you>\Games\Empires`). Move or back up that folder and your saves go
+  with it. Saves from older versions (in `%APPDATA%\Empires`) are copied over the first time; the old
+  copy is left where it was. If Windows won't let the game write next to the .exe (for example in
+  Program Files), it keeps using `%APPDATA%\Empires`.
 
 Build the .exe yourself with `npm install` and `npm run dist` (it lands in `dist/`; this works on
 Windows and on Linux), Every change merged into `main` builds a new .exe on GitHub and publishes it as a new release (`v0.1.<n>`; the **Windows .exe** workflow in the Actions tab). `npm run desktop`

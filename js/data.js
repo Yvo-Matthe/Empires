@@ -331,7 +331,7 @@ const BUILDINGS = {
 // the page and V is Stop).
 const BUILD_MENU = {
   economy: ['house', 'farm', 'mill', 'lumbercamp', 'miningcamp', 'market', 'paddock', 'towncenter'],
-  military: ['barracks', 'archeryrange', 'stable', 'blacksmith', 'university', 'siegeworkshop', 'tower', 'castle'],
+  military: ['blacksmith', 'university', 'barracks', 'archeryrange', 'stable', 'siegeworkshop', 'tower', 'castle'],
 };
 
 const EMPIRES = {

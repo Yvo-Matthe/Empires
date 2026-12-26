@@ -400,12 +400,40 @@ const EMPIRES = {
   },
 };
 
-const PLAYER_COLORS = ['#2f6fd6', '#c0392b', '#8e44ad', '#16a085', '#d35400', '#7f8c8d'];
+// The 8 banner colors a player can pick in the menu. Every player in a game has a different one.
+const PLAYER_COLORS = ['#2f6fd6', '#c0392b', '#27ae60', '#f1c40f', '#8e44ad', '#16a085', '#e67e22', '#e84393'];
+const COLOR_NAMES = { '#2f6fd6': 'Blue', '#c0392b': 'Red', '#27ae60': 'Green', '#f1c40f': 'Yellow',
+  '#8e44ad': 'Purple', '#16a085': 'Teal', '#e67e22': 'Orange', '#e84393': 'Pink' };
+
+// A picked color, or null for "the empire's own color".
+function cleanColor(c) { return PLAYER_COLORS.includes(c) ? c : null; }
 
 function pickColor(preferred, used) {
   const c = used.includes(preferred) ? PLAYER_COLORS.find((x) => !used.includes(x)) : preferred;
   used.push(c);
   return c;
+}
+
+// Each player's banner color. chosen[i] is the color player i picked (or null): picked colors are
+// kept first (the first to pick a color gets it), then everyone else gets their empire's color, or
+// the next free one when that is taken.
+function resolveColors(empires, chosen = []) {
+  const used = [];
+  const out = empires.map((_, i) => {
+    const c = cleanColor(chosen[i]);
+    if (!c || used.includes(c)) return null;
+    used.push(c);
+    return c;
+  });
+  return out.map((c, i) => c || pickColor(EMPIRES[empires[i]].color, used));
+}
+
+// The empire's trim (flag stripes, shield bands), or a dark one when it would vanish on the banner color.
+function trimFor(color, trim) {
+  const rgb = (h) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16));
+  const [a, b] = [rgb(color), rgb(trim)];
+  const dist = Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
+  return dist < 90 ? '#2b2116' : trim;
 }
 
 // Independent lords holding neutral provinces on the world map. Not playable.

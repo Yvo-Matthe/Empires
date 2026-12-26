@@ -6,7 +6,7 @@ const GRID_CELL = 8; // tiles per side of an entity bucket
 const CREW_REACH = 3 * TILE; // how close a crew member must stand for a siege engine to work
 
 class Game {
-  constructor({ seed = 1, empires = ['aldermark', 'valmont'], difficulty = 'normal', ai = [false, true], teams, viewer, battle, realm, start, maxPop, fog } = {}) {
+  constructor({ seed = 1, empires = ['aldermark', 'valmont'], difficulty = 'normal', ai = [false, true], teams, viewer, battle, realm, start, maxPop, fog, colors } = {}) {
     if (empires.length < 2 || empires.length > MAX_PLAYERS) throw new Error(`A game needs 2-${MAX_PLAYERS} players`);
     // Players on the same team are allies; by default everyone fights alone.
     teams = teams || empires.map((_, i) => i + 1);
@@ -46,11 +46,11 @@ class Game {
     this.pathCache = new Map(); // recent long paths, shared by nearby units
     this.market = { ...MARKET.base }; // gold per lot, shared by everyone
 
-    const usedColors = [];
+    // Banner colors picked in the menu (colors[i], or null for the empire's own); never two the same.
+    const banner = resolveColors(empires, colors || []);
     this.players = empires.map((key, id) => ({
-      id, empireKey: key, empire: EMPIRES[key], trim: EMPIRES[key].trim, team: teams[id],
-      // Players sharing an empire get distinct banner colors.
-      color: pickColor(EMPIRES[key].color, usedColors),
+      id, empireKey: key, empire: EMPIRES[key], trim: trimFor(banner[id], EMPIRES[key].trim), team: teams[id],
+      color: banner[id],
       res: { ...START_RES }, techs: {},
       pop: 0, popCap: 0, maxPop: limitOf(id), start: startOf(id), defeated: false, ai: ai[id],
       stats: { trained: 0, killed: 0, lost: 0, gathered: 0, built: 0 },

@@ -636,9 +636,12 @@ class UI {
         }
         continue;
       }
+      // A locked unit shows greyed out with the research it needs; its sergeant stays hidden until then.
+      const lock = g.unitLockReason(this.player, type);
+      if (lock && def.sergeant) continue;
       out.push({
-        icon: def.icon, name: def.name, cost: def.cost, desc: def.desc + ` (HP ${def.hp}, attack ${def.atk}, armor ${def.armor}${def.range > 1 ? `, range ${def.range}` : ''})`,
-        poor: !canAfford(this.me.res, def.cost), action: () => {
+        icon: def.icon, name: def.name, cost: def.cost, desc: def.desc + ` (HP ${def.hp}, attack ${def.atk}, armor ${def.armor}${def.range > 1 ? `, range ${def.range}` : ''})` + (lock ? ` ${lock}.` : ''),
+        disabled: !!lock, poor: !canAfford(this.me.res, def.cost), action: () => {
           const r = this.cmd.train(leastBusy(), type);
           if (r && r.error) this.message(r.error + '.', 'warn');
         },

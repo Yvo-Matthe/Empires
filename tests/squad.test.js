@@ -167,6 +167,7 @@ test('the computer trains sergeants and fills their squads', () => {
   const tc = tcOf(g, 1);
   const p = g.players[1];
   for (const r of S.RESOURCES) p.res[r] = 5000;
+  p.techs.menatarms = true;
   const ai = g.ais[1];
   for (let i = 0; i < 9; i++) g.addUnitNear(1, 'manatarms', tc.x + 6 * S.TILE, tc.y + 6 * S.TILE);
   // A Barracks for the AI.

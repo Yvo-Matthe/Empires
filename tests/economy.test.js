@@ -70,9 +70,9 @@ test('techs cost resources, speed up gathering and carry more', () => {
   p.res.food = p.res.wood = 1000;
   const tc = g.entities.find((e) => e.owner === 0 && e.type === 'towncenter');
   const mill = g.addBuilding(0, 'mill', tc.tx + 6, tc.ty, true);
-  assert.deepStrictEqual([...g.researchable(mill)].sort(), ['farming', 'foraging'], 'Horse Collar needs Farming');
+  assert.deepStrictEqual([...g.researchable(mill)].sort(), ['farming', 'foraging', 'husbandry'], 'Horse Collar needs Farming');
   p.techs.farming = true;
-  assert.deepStrictEqual([...g.researchable(mill)].sort(), ['foraging', 'horsecollar'], 'Heavy Plough needs Horse Collar');
+  assert.deepStrictEqual([...g.researchable(mill)].sort(), ['foraging', 'horsecollar', 'husbandry'], 'Heavy Plough needs Horse Collar');
   const farm = g.gatherRate(0, 'farm');
   assert.ok(g.cmdResearch(mill, 'horsecollar').ok);
   assert.strictEqual(p.res.food, 925);
@@ -140,6 +140,7 @@ const paddockGame = () => {
   for (const r in p.res) p.res[r] = 2000;
   const tc = g.entities.find((e) => e.owner === 0 && e.type === 'towncenter');
   const paddock = g.addBuilding(0, 'paddock', tc.tx + 6, tc.ty, true);
+  for (const t in S.UNLOCK_TECHS) p.techs[t] = true; // every horse and soldier researched
   // A Paddock breeds only with two workers inside, and horses need room in the population.
   for (const f of [true, false]) {
     const w = g.addUnit(0, 'peasant', paddock.x, paddock.y);
@@ -409,7 +410,8 @@ test('a Paddock or Siege Workshop produces nothing until two villagers work insi
 
   const ws = g.addBuilding(0, 'siegeworkshop', tc.tx - 8, tc.ty - 8, true);
   assert.strictEqual(S.BUILDINGS.siegeworkshop.staff, 2);
-  g.cmdTrain(ws, 'catapult');
+  p.techs.catapults = true;
+  assert.ok(g.cmdTrain(ws, 'catapult').ok);
   run(g, 2);
   assert.strictEqual(ws.blocked, 'staff');
 });

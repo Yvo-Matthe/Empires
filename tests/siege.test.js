@@ -39,6 +39,8 @@ test('a catapult is built at a staffed Siege Workshop and takes no population', 
   const tc = g.entities.find((e) => e.owner === 0 && e.type === 'towncenter');
   assert.ok(!g.buildingUnlocked(0, 'siegeworkshop'), 'needs a barracks first');
   g.addBuilding(0, 'barracks', tc.tx + 8, tc.ty, true);
+  assert.match(g.lockReason(0, 'siegeworkshop'), /Siegecraft/, 'and the Siegecraft research');
+  p.techs.siegecraft = true;
   assert.ok(g.buildingUnlocked(0, 'siegeworkshop'));
   const ws = g.addBuilding(0, 'siegeworkshop', tc.tx - 8, tc.ty, true);
   const vs = g.entities.filter((e) => e.owner === 0 && e.type === 'peasant').slice(0, 2);
@@ -47,6 +49,8 @@ test('a catapult is built at a staffed Siege Workshop and takes no population', 
   assert.strictEqual(ws.staff.length, 2, 'two workers inside');
   g.updatePop();
   const pop = p.pop;
+  assert.match(g.cmdTrain(ws, 'catapult').error, /Catapults research/, 'catapults need research first');
+  p.techs.catapults = true;
   assert.ok(g.cmdTrain(ws, 'catapult').ok);
   run(g, S.UNITS.catapult.time + 1);
   const cat = g.entities.find((e) => e.type === 'catapult');
@@ -248,6 +252,8 @@ test('the AI staffs its Siege Workshop and Paddock, crews and hitches catapults 
     }
     for (let i = 0; i < 12; i++) g.addUnit(pid, 'manatarms', tc.x + (i % 4 - 2) * 20, tc.y1 + 40 + Math.floor(i / 4) * 20);
     for (const r in g.players[pid].res) g.players[pid].res[r] += 600;
+    // The research for men-at-arms, catapults and heavy horses is done too.
+    for (const t of ['menatarms', 'siegecraft', 'catapults', 'horsebreeding', 'warhorses']) g.players[pid].techs[t] = true;
   }
   let crewed = 0, cats = 0, stones = 0, pulled = 0;
   for (let i = 0; i < 1200 * 20 && !(cats && crewed && stones); i++) {

@@ -37,6 +37,7 @@ class Game {
     this.visionT = 0;
     this.lastAlert = {};
     this.dirtyNodes = new Set(); // nodes whose amount changed (for network sync)
+    this.movedDeer = new Set(); // deer that stepped to another tile (for network sync)
     // Whose eyes the fog of war uses: the first human by default, -1 for no fog.
     this.viewer = viewer !== undefined ? viewer : ai.indexOf(false);
     // Fog of war mode chosen in the menu (FOG_MODES): explore, reveal or dark.
@@ -1655,6 +1656,8 @@ class Game {
     if (this.squadT <= 0) { this.squadT = 0.5; this.squadStep(); }
     this.separate();
     this.updateProjectiles(dt);
+    this.wanderStep(dt);
+    this.animateDeer(dt);
     this.removeDead();
     this.visionT -= dt;
     if (this.visionT <= 0) { this.visionT = 0.25; this.computeVision(); }
@@ -2116,6 +2119,7 @@ class Game {
       u.carry.amount += amt;
       u.working = amt > 0; // a used-up farm waiting for wood to replant has nothing to give yet
       if (t.entity === 'node') {
+        if (t.kind === 'deer') t.heldUntil = this.time + 2;
         t.amount -= amt;
         this.dirtyNodes.add(t);
         if (t.amount <= 0.0001) this.depleteNode(t);
@@ -2126,6 +2130,8 @@ class Game {
       return;
     }
     u.working = false;
+    // A deer stops grazing once a hunter comes near, so the hunter can catch up with it.
+    if (t.kind === 'deer' && t.entity === 'node' && this.edgeDist(u, t) < DEER.wary) t.heldUntil = this.time + 2;
     if (!u.path.length) {
       if (t.entity === 'node' && this.edgeDist(u, t) < 1.5 * TILE && this.closeIn(u, t, dt)) return;
       this.pathToEntity(u, t);
@@ -2154,6 +2160,82 @@ class Game {
     this.map.nodes = this.map.nodes.filter((m) => m !== n);
     unindexNode(this.map, n);
     this.depleted.push(n);
+  }
+
+  // ---------- wandering deer ----------
+  // The deer still alive on the map (dead ones drop out as they are used up).
+  herd() {
+    if (!this.deer) this.deer = this.map.nodes.filter((n) => n.kind === 'deer' && !n.dead);
+    return this.deer;
+  }
+
+  // A grazing deer may step onto open grass or dirt that nothing else stands on.
+  deerCanStand(tx, ty) {
+    const m = this.map;
+    if (tx < 1 || ty < 1 || tx >= m.w - 1 || ty >= m.h - 1) return false;
+    const i = ty * m.w + tx, t = m.terrain[i];
+    if ((t !== T_GRASS && t !== T_DIRT) || m.block[i] !== B_FREE || m.nodeAt[i] || this.occupied[i]) return false;
+    let unit = false;
+    this.forEntitiesNear((tx + 0.5) * TILE, (ty + 0.5) * TILE, TILE, (e) => {
+      if (!unit && e.entity === 'unit' && Math.floor(e.x / TILE) === tx && Math.floor(e.y / TILE) === ty) unit = true;
+    });
+    return !unit;
+  }
+
+  // Move a node to another tile: its blocking, its map slot and its bucket go with it.
+  // Its drawn position (x, y) follows on its own (animateDeer).
+  moveNode(n, tx, ty) {
+    const m = this.map, i = n.ty * m.w + n.tx, j = ty * m.w + tx;
+    if (m.nodeAt[i] === n) m.nodeAt[i] = null;
+    if (m.block[i] === B_NODE) m.block[i] = B_FREE;
+    unindexNode(m, n);
+    n.tx = tx; n.ty = ty;
+    m.nodeAt[j] = n;
+    m.block[j] = B_NODE;
+    m.cells[Math.floor(ty / NODE_CELL) * m.cellCols + Math.floor(tx / NODE_CELL)].push(n);
+  }
+
+  wanderStep(dt) {
+    if (!this.deerRng) this.deerRng = mulberry32((this.map.seed | 0) ^ 0x5eed);
+    const rng = this.deerRng, list = this.herd();
+    let gone = false;
+    for (const n of list) {
+      if (n.dead) { gone = true; continue; }
+      if (n.hx === undefined) { n.hx = n.tx; n.hy = n.ty; n.restT = rng() * DEER.rest[1]; }
+      // Shot (some meat taken) or a hunter close by: it stays put.
+      if (n.amount < NODE_AMOUNT.deer || n.heldUntil > this.time) continue;
+      if (n.x !== (n.tx + 0.5) * TILE || n.y !== (n.ty + 0.5) * TILE) continue; // still walking
+      n.restT -= dt;
+      if (n.restT > 0) continue;
+      n.restT = DEER.rest[0] + rng() * (DEER.rest[1] - DEER.rest[0]);
+      const far = Math.max(Math.abs(n.tx - n.hx), Math.abs(n.ty - n.hy)) >= DEER.roam;
+      for (let k = 0; k < 3; k++) {
+        const d = Math.floor(rng() * 8), dx = [1, 1, 0, -1, -1, -1, 0, 1][d], dy = [0, 1, 1, 1, 0, -1, -1, -1][d];
+        const tx = n.tx + dx, ty = n.ty + dy;
+        // Far from home, only steps that lead back count.
+        if (far && Math.max(Math.abs(tx - n.hx), Math.abs(ty - n.hy)) >= Math.max(Math.abs(n.tx - n.hx), Math.abs(n.ty - n.hy))) continue;
+        if (Math.max(Math.abs(tx - n.hx), Math.abs(ty - n.hy)) > DEER.roam) continue;
+        if (!this.deerCanStand(tx, ty)) continue;
+        this.moveNode(n, tx, ty);
+        this.movedDeer.add(n);
+        break;
+      }
+    }
+    if (gone) this.deer = list.filter((n) => !n.dead);
+  }
+
+  // Walk each deer's drawn position toward the middle of its tile (also run by network clients).
+  animateDeer(dt) {
+    const step = DEER.speed * dt;
+    for (const n of this.herd()) {
+      const px = (n.tx + 0.5) * TILE, py = (n.ty + 0.5) * TILE, dx = px - n.x, dy = py - n.y;
+      if (!dx && !dy) { n.walking = false; continue; }
+      const d = Math.hypot(dx, dy);
+      if (d <= step) { n.x = px; n.y = py; } else { n.x += (dx / d) * step; n.y += (dy / d) * step; }
+      if (Math.abs(dx) > 0.5) n.facing = dx < 0 ? -1 : 1;
+      n.walking = true;
+      n.walkAnim = (n.walkAnim || 0) + dt;
+    }
   }
 
   doReturn(u, o, dt) {

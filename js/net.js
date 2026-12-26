@@ -50,6 +50,9 @@ function makeSnapshot(game) {
     t: 'snap', time: r2(game.time), e, full, gone,
     dep: game.depleted.map((n) => n.id),
     nd: [...game.dirtyNodes].filter((n) => !n.dead).map((n) => [n.id, Math.ceil(n.amount)]),
+    // Deer that stepped to another tile (every deer away from home in a full snapshot).
+    dm: (full ? game.herd().filter((n) => n.hx !== undefined && (n.tx !== n.hx || n.ty !== n.hy)) : [...game.movedDeer])
+      .filter((n) => !n.dead).map((n) => [n.id, n.tx, n.ty]),
     // Arrows home in on a target; catapult stones (target 0) carry their height instead.
     pr: game.projectiles.map((p) => (p.stone ? [Math.round(p.x), Math.round(p.y), 0, Math.round(p.h)] : [Math.round(p.x), Math.round(p.y), p.target.id])),
     pl: game.players.map((p) => ({
@@ -63,6 +66,7 @@ function makeSnapshot(game) {
   };
   game.depleted.length = 0;
   game.dirtyNodes.clear();
+  game.movedDeer.clear();
   game.events.length = 0;
   return snap;
 }
@@ -131,6 +135,13 @@ function applySnapshot(game, s) {
   if (!game.nodeById) game.nodeById = new Map(game.map.nodes.map((n) => [n.id, n]));
   for (const id of s.dep) { const n = game.nodeById.get(id); if (n && !n.dead) game.depleteNode(n); }
   for (const [id, amt] of s.nd) { const n = game.nodeById.get(id); if (n) n.amount = amt; }
+  for (const [id, tx, ty] of s.dm || []) {
+    const n = game.nodeById.get(id);
+    if (!n || n.dead || (n.tx === tx && n.ty === ty)) continue;
+    // A deer more than a step away (just joined, or a missed update) appears there at once.
+    if (Math.max(Math.abs(n.tx - tx), Math.abs(n.ty - ty)) > 1) { n.x = (tx + 0.5) * TILE; n.y = (ty + 0.5) * TILE; }
+    game.moveNode(n, tx, ty);
+  }
 
   game.projectiles = s.pr.map(([x, y, tid, h]) => (tid === 0 ? { x, y, stone: true, h } : { x, y, target: game.byId.get(tid) })).filter((p) => p.stone || p.target);
   s.pl.forEach((p, i) => {
@@ -160,6 +171,7 @@ function interpolate(game, dt) {
     u.anim += dt;
     if (u.attackAnim > 0) u.attackAnim -= dt;
   }
+  game.animateDeer(dt);
 }
 
 class NetClient {

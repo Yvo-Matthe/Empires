@@ -91,7 +91,7 @@ class Renderer {
     for (let y = Math.max(0, y0); y <= Math.min(H - 1, y1); y++) for (let x = Math.max(0, x0); x <= Math.min(W - 1, x1); x++) this.drawGround(c, x, y);
     for (let y = Math.max(0, y0 - 1); y <= Math.min(H - 1, y1 + 1); y++) for (let x = Math.max(0, x0 - 1); x <= Math.min(W - 1, x1 + 1); x++) {
       const n = map.nodeAt[y * W + x];
-      if (n && !n.dead) this.drawNode(c, n);
+      if (n && !n.dead && n.kind !== 'deer') this.drawNode(c, n); // deer walk about: drawn each frame
     }
   }
 
@@ -175,7 +175,7 @@ class Renderer {
       else if (t === T_ROAD) rgb = [176, 150, 102];
       else if (t === T_DIRT) rgb = [112, 98, 66];
       else rgb = [64 + nz * 12 + shade * 3, 104 + nz * 14 + shade * 3, 48 + nz * 8];
-      const n = map.nodeAt[i];
+      const n = map.nodeAt[i] && map.nodeAt[i].kind !== 'deer' ? map.nodeAt[i] : null; // deer wander off
       for (let sy = 0; sy < S; sy++) for (let sx = 0; sx < S; sx++) {
         let c = rgb;
         // Trees and deposits as little dots on their tile.
@@ -252,19 +252,7 @@ class Renderer {
       const r = mulberry32(n.tx * 31 + n.ty);
       for (let k = 0; k < 9; k++) { c.beginPath(); c.arc(px + 8 + r() * 16, py + 9 + r() * 16, 2, 0, Math.PI * 2); c.fill(); }
     } else if (n.kind === 'deer') {
-      const r = mulberry32(n.tx * 13 + n.ty * 7), f = r() < 0.5 ? -1 : 1;
-      c.translate(px + 16, py + 20); c.scale(f, 1);
-      c.fillStyle = 'rgba(0,0,0,0.25)';
-      c.beginPath(); c.ellipse(0, 6, 10, 3, 0, 0, Math.PI * 2); c.fill();
-      c.fillStyle = '#9a6a3a';
-      c.fillRect(-7, -1, 2, 7); c.fillRect(5, -1, 2, 7); c.fillRect(-4, 0, 2, 6); c.fillRect(2, 0, 2, 6);
-      c.beginPath(); c.ellipse(0, -2, 9, 4.5, 0, 0, Math.PI * 2); c.fill();
-      c.fillStyle = '#e8d6b8'; c.beginPath(); c.arc(-9, -3, 1.6, 0, Math.PI * 2); c.fill();
-      c.fillStyle = '#8a5c30';
-      c.beginPath(); c.moveTo(6, -4); c.lineTo(9, -11); c.lineTo(12, -10); c.lineTo(9, -3); c.fill();
-      c.beginPath(); c.ellipse(11, -11, 3.5, 2.5, 0.3, 0, Math.PI * 2); c.fill();
-      c.strokeStyle = '#d9c7a0'; c.lineWidth = 1;
-      c.beginPath(); c.moveTo(10, -13); c.lineTo(8, -18); c.moveTo(9, -16); c.lineTo(6, -17); c.moveTo(12, -13); c.lineTo(13, -18); c.stroke();
+      this.drawDeer(c, n, px + 16, py + 20);
     } else if (n.kind === 'fish') {
       const r = mulberry32(n.tx * 19 + n.ty * 5);
       c.strokeStyle = 'rgba(255,255,255,0.35)'; c.lineWidth = 1;
@@ -297,6 +285,29 @@ class Renderer {
         }
       }
     }
+    c.restore();
+  }
+
+  // A deer standing at (x, y) (its feet a little below), walking legs when it moves.
+  drawDeer(c, n, x, y) {
+    const f = n.facing || (mulberry32(n.id * 13)() < 0.5 ? -1 : 1);
+    const swing = n.walking ? Math.sin((n.walkAnim || 0) * 14) * 1.5 : 0;
+    // Grazing: now and then the head goes down to the grass.
+    const graze = !n.walking && Math.sin(this.game.time * 0.7 + n.id) > 0.6 ? 6 : 0;
+    c.save();
+    c.translate(x, y); c.scale(f, 1);
+    c.fillStyle = 'rgba(0,0,0,0.25)';
+    c.beginPath(); c.ellipse(0, 6, 10, 3, 0, 0, Math.PI * 2); c.fill();
+    c.fillStyle = '#9a6a3a';
+    c.fillRect(-7 + swing, -1, 2, 7); c.fillRect(5 - swing, -1, 2, 7); c.fillRect(-4 - swing, 0, 2, 6); c.fillRect(2 + swing, 0, 2, 6);
+    c.beginPath(); c.ellipse(0, -2, 9, 4.5, 0, 0, Math.PI * 2); c.fill();
+    c.fillStyle = '#e8d6b8'; c.beginPath(); c.arc(-9, -3, 1.6, 0, Math.PI * 2); c.fill();
+    c.translate(0, graze);
+    c.fillStyle = '#8a5c30';
+    c.beginPath(); c.moveTo(6, -4 - graze); c.lineTo(9, -11); c.lineTo(12, -10); c.lineTo(9, -3 - graze); c.fill();
+    c.beginPath(); c.ellipse(11, -11, 3.5, 2.5, 0.3, 0, Math.PI * 2); c.fill();
+    c.strokeStyle = '#d9c7a0'; c.lineWidth = 1;
+    c.beginPath(); c.moveTo(10, -13); c.lineTo(8, -18); c.moveTo(9, -16); c.lineTo(6, -17); c.moveTo(12, -13); c.lineTo(13, -18); c.stroke();
     c.restore();
   }
 
@@ -375,6 +386,10 @@ class Renderer {
       if (e.entity === 'building' && e.def.walkable) this.drawBuilding(c, e);
       else list.push(e);
     }
+    // Deer roam, so they are drawn with the units rather than baked into the ground.
+    for (const n of g.herd()) {
+      if (!n.dead && inView(n, 64)) list.push(n); // the fog on top hides the ones nobody sees
+    }
     // A selected sergeant shows how far his boost reaches.
     for (const e of sel) {
       if (e.dead || !e.def || !e.def.sergeant || e.inside) continue;
@@ -390,6 +405,7 @@ class Renderer {
     list.sort((a, b) => (a.entity === 'building' ? a.y1 - 4 : a.y) - (b.entity === 'building' ? b.y1 - 4 : b.y));
     for (const e of list) {
       if (e.entity === 'building') this.drawBuilding(c, e);
+      else if (e.entity === 'node') this.drawDeer(c, e, e.x, e.y + 4);
       else this.drawUnit(c, e);
     }
 

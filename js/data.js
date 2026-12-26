@@ -24,6 +24,10 @@ const NODE_RES = { berries: 'food', deer: 'food', fish: 'food', farm: 'food', tr
 const NODE_NAME = { tree: 'Tree', berries: 'Berry Bush', deer: 'Deer', fish: 'Fish Shoal', stone: 'Stone Deposit',
   gold: 'Gold Mine', iron: 'Iron Vein' };
 const MINERALS = ['gold', 'stone', 'iron'];
+// Deer graze around the spot where their herd started: a tile at a time, resting a few seconds
+// in between, never more than roam tiles from home. They stand still once a hunter comes close
+// and for good once they are shot.
+const DEER = { speed: 0.9 * TILE, roam: 4, rest: [2.5, 8], wary: 5 * TILE };
 
 // Economic technologies, researched once per player at a building. effect.gather multiplies
 // gather rates per node kind, effect.carry adds carrying capacity, effect.speed multiplies

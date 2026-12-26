@@ -574,12 +574,13 @@ class Renderer {
     }
   }
 
-  // Fog of war. In a realm the land itself is known from maps, so unexplored ground is only dimmed.
+  // Fog of war. In a realm the land itself is known from maps, so unexplored ground is only dimmed
+  // (except in total darkness, where it is black like everywhere else).
   drawFog(c) {
     const g = this.game;
     if (this.visionSeen !== g.visionVersion) {
       this.visionSeen = g.visionVersion;
-      const d = this.fogImg.data, dark = g.map.realm ? 165 : 255;
+      const d = this.fogImg.data, dark = g.map.realm && g.fog !== 'dark' ? 165 : 255;
       for (let i = 0, n = this.W * this.H; i < n; i++) d[i * 4 + 3] = g.visible[i] ? 0 : g.explored[i] ? 110 : dark;
       this.fogCtx.putImageData(this.fogImg, 0, 0);
     }
@@ -1231,7 +1232,7 @@ class Renderer {
     const fd = m.getImageData(0, 0, this.W, this.H), d = fd.data;
     for (let i = 0; i < this.W * this.H; i++) {
       if (g.visible[i]) continue;
-      const k = g.explored[i] ? 0.55 : g.map.realm ? 0.3 : 0;
+      const k = g.explored[i] ? 0.55 : g.map.realm && g.fog !== 'dark' ? 0.3 : 0;
       d[i * 4] *= k; d[i * 4 + 1] *= k; d[i * 4 + 2] *= k;
     }
     m.putImageData(fd, 0, 0);

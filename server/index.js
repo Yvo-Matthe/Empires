@@ -206,7 +206,7 @@ function broadcast(room, msg) { const s = JSON.stringify(msg); for (const p of r
 function roomState(room) {
   broadcast(room, {
     t: 'lobby', code: room.code, difficulty: room.difficulty, max: MAX_PLAYERS, locked: !!room.password, map: room.map, year: room.year,
-    startPreset: room.startPreset, start: room.start,
+    startPreset: room.startPreset, start: room.start, fog: room.fog,
     players: room.players.map((p) => ({ name: p.name, empire: p.empire, team: p.team, ai: !!p.ai })),
   });
   room.players.forEach((p, i) => send(p.ws, { t: 'you', slot: i, host: p.ws === room.host }));
@@ -248,13 +248,14 @@ function startRoom(room) {
   // A realm (one big seamless map) or a classic skirmish map.
   const realm = room.map === 'skirmish' ? null : { size: S.realmSize(room.map), yearLen: S.yearLength(room.year) };
   const start = room.start;
-  const game = new S.Game({ seed, empires, teams, ai, difficulty: room.difficulty, viewer: -1, realm, start });
+  const fog = room.fog;
+  const game = new S.Game({ seed, empires, teams, ai, difficulty: room.difficulty, viewer: -1, realm, start, fog });
   game.players.forEach((p, i) => { p.name = names[i]; });
   room.match = new Match(game);
   room.players.forEach((p, i) => {
     p.slot = i;
     if (p.ws) room.match.seat(p.ws, i);
-    send(p.ws, { t: 'start', seed, empires, names, teams, ai, difficulty: room.difficulty, you: i, realm, start });
+    send(p.ws, { t: 'start', seed, empires, names, teams, ai, difficulty: room.difficulty, you: i, realm, start, fog });
   });
   room.match.start();
 }
@@ -308,6 +309,9 @@ function roomMessage(ws, room, m) {
       break;
     case 'forces':
       if (isHost && !room.match && setForces(room, m.preset, m.start)) roomState(room);
+      break;
+    case 'fog':
+      if (isHost && !room.match && Object.hasOwn(S.FOG_MODES, m.fog)) { room.fog = m.fog; roomState(room); }
       break;
     case 'map':
       if (isHost && !room.match) {
@@ -514,7 +518,7 @@ wss.on('connection', (ws, req) => {
     switch (m.t) {
       case 'create': {
         leaveAll(ws);
-        const r = { kind: 'room', code: newCode(), players: [], match: null, host: ws, difficulty: 'normal', map: 'skirmish', year: 'long', startPreset: 'standard', start: null,
+        const r = { kind: 'room', code: newCode(), players: [], match: null, host: ws, difficulty: 'normal', map: 'skirmish', year: 'long', startPreset: 'standard', start: null, fog: S.cleanFog(m.fog),
           password: hashPassword(cleanPassword(m.password)) };
         setForces(r, m.startPreset, m.start);
         rooms.set(r.code, r);

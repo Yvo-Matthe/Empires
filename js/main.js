@@ -62,11 +62,18 @@ function buildMenu() {
       $('mp-panel').classList.toggle('hidden', t.dataset.tab !== 'mp');
       App.tab = t.dataset.tab;
       showStartForces();
+      if (App.tab === 'realm') refreshSaves();
     };
   });
   initStartForces();
   $('start-sp').onclick = startSinglePlayer;
   $('realm-new').onclick = startRealm;
+  $('realm-import').onclick = () => $('realm-import-file').click();
+  $('realm-import-file').onchange = (e) => {
+    const file = e.target.files[0];
+    e.target.value = '';
+    if (file) openSavedRealm(() => unpackSave(file), file.name);
+  };
   $('realm-size').innerHTML = REALM_SIZES.map((r) => `<option value="${r.key}">${r.name}</option>`).join('');
   $('realm-size').value = 'huge';
   for (const id of ['cmp-year', 'mp-year', 'realm-year']) {
@@ -162,7 +169,7 @@ function selectEmpire(key) {
 function showScreen(id) {
   for (const s of ['menu', 'pause', 'end', 'campaign']) $(s).classList.toggle('hidden', s !== id);
   $('app').classList.toggle('hidden', id === 'menu' || id === 'campaign');
-  if (id === 'menu') refreshContinue();
+  if (id === 'menu') { refreshContinue(); refreshSaves(); }
 }
 
 // ---------- single player ----------
@@ -200,6 +207,99 @@ function startRealm() {
       btn.textContent = 'Found your Realm';
     }
   }, 30);
+}
+
+// ---------- saved realms ----------
+const AUTOSAVE_EVERY = 300; // seconds of play between autosaves
+
+function setSaveListStatus(text, bad) {
+  $('realm-save-status').textContent = text;
+  $('realm-save-status').classList.toggle('bad', !!bad);
+}
+
+async function refreshSaves() {
+  let saves = [];
+  try { saves = await SaveStore.list(); } catch (err) { setSaveListStatus(err.message, true); }
+  $('realm-save-none').classList.toggle('hidden', saves.length > 0);
+  const when = (t) => new Date(t).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' });
+  const rows = saves.map((m) => {
+    const emp = EMPIRES[m.empire];
+    return `<tr data-id="${escapeHtml(m.id)}">
+      <td><span class="dot" style="background:${emp ? emp.color : '#888'}"></span> <b>${m.auto ? '⏱ Autosave: ' : ''}${escapeHtml(m.title)}</b></td>
+      <td>${escapeHtml(m.date)}</td><td>${m.provinces} province${m.provinces === 1 ? '' : 's'}</td>
+      <td class="when">saved ${when(m.savedAt)}</td>
+      <td><button class="primary" data-act="load">Load</button></td>
+      <td><button data-act="download" title="Download this save as a file (a backup, or to play on another PC)">⬇</button></td>
+      <td><button data-act="delete" title="Delete this save">🗑</button></td></tr>`;
+  });
+  $('realm-save-list').innerHTML = rows.join('');
+  $('realm-save-list').querySelectorAll('button').forEach((btn) => {
+    const id = btn.closest('tr').dataset.id;
+    const meta = saves.find((m) => m.id === id);
+    btn.onclick = async () => {
+      if (btn.dataset.act === 'load') openSavedRealm(() => SaveStore.load(id), meta.title);
+      else if (btn.dataset.act === 'download') {
+        try {
+          const blob = await SaveStore.loadBlob(id);
+          const a = document.createElement('a');
+          a.href = URL.createObjectURL(blob);
+          a.download = `Empires ${meta.title} ${meta.date}.empires`.replace(/[\\/:*?"<>|]/g, '');
+          document.body.appendChild(a);
+          a.click();
+          a.remove();
+          setTimeout(() => URL.revokeObjectURL(a.href), 10000);
+        } catch (err) { setSaveListStatus(err.message, true); }
+      } else if (btn.dataset.act === 'delete') {
+        if (btn.dataset.sure !== '1') { btn.dataset.sure = '1'; btn.textContent = 'Delete?'; return; }
+        try { await SaveStore.remove(id); } catch (err) { setSaveListStatus(err.message, true); }
+        refreshSaves();
+      }
+    };
+  });
+}
+
+async function openSavedRealm(read, name) {
+  setSaveListStatus(`Loading ${name}…`);
+  try {
+    const game = await read();
+    if (!game.realm) throw new Error('That save is not a Realm game');
+    setSaveListStatus('');
+    launch(game, 0, localCommands(game, 0), 'sp', { loaded: true });
+  } catch (err) {
+    setSaveListStatus(`Could not load ${name}: ${err.message}`, true);
+  }
+}
+
+// Saving is offered in single player Realm games.
+function canSave(s) { return !!s && s.mode === 'sp' && !!s.game.realm && !s.campaign; }
+
+async function saveSession(s, auto) {
+  if (!canSave(s) || s.saving || s.game.over) return null;
+  s.saving = true;
+  // Remember where the player was looking, to come back to the same spot.
+  const r = s.renderer;
+  s.game.cam = { x: r.cam.x + r.viewW / 2, y: r.cam.y + r.viewH / 2 };
+  try {
+    const meta = await SaveStore.save(s.game, { auto });
+    s.autoT = AUTOSAVE_EVERY;
+    s.savedTime = s.game.time;
+    return meta;
+  } finally { s.saving = false; }
+}
+
+async function saveFromPause() {
+  const s = App.session;
+  const btn = $('save-game'), st = $('save-status');
+  btn.disabled = true;
+  st.classList.remove('hidden', 'bad');
+  st.textContent = 'Saving…';
+  try {
+    const meta = await saveSession(s, false);
+    st.textContent = meta ? `Saved: ${meta.title}, ${meta.date}.` : 'Nothing to save.';
+  } catch (err) {
+    st.textContent = `Could not save: ${err.message}`;
+    st.classList.add('bad');
+  } finally { btn.disabled = false; }
 }
 
 // ---------- multiplayer ----------
@@ -414,22 +514,24 @@ function mpStart(m) {
 }
 
 // ---------- session ----------
-function launch(game, player, cmd, mode) {
+function launch(game, player, cmd, mode, { loaded = false } = {}) {
   if (App.session) App.session.ui.unbind();
   showScreen(null);
   $('app').classList.remove('hidden');
   const canvas = $('view');
   const renderer = new Renderer(canvas, game);
   const ui = new UI({ game, renderer, cmd, player, multiplayer: mode === 'mp', onPause: () => togglePause() });
-  App.session = { game, renderer, ui, mode, paused: false, acc: 0, last: performance.now(), miniT: 0, ended: false };
+  App.session = { game, renderer, ui, mode, paused: false, acc: 0, last: performance.now(), miniT: 0, ended: false, autoT: AUTOSAVE_EVERY };
   resize();
-  const mine = game.entities.filter((e) => e.owner === player);
+  const mine = game.entities.filter((e) => e.owner === player && !e.dead);
   const tc = mine.find((e) => e.type === 'towncenter');
-  if (tc) renderer.centerOn(tc.x, tc.y + 40);
+  if (loaded && game.cam) renderer.centerOn(game.cam.x, game.cam.y);
+  else if (tc) renderer.centerOn(tc.x, tc.y + 40);
   else renderer.centerOn(mine.reduce((t, e) => t + e.x, 0) / mine.length + 200, mine.reduce((t, e) => t + e.y, 0) / mine.length - 150);
   ui.select(game.entities.filter((e) => e.owner === player && e.entity === 'unit'));
   $('chat').classList.add('hidden');
-  if (game.battle) ui.message(`${game.battleName}! Lead your army and keep ${game.players[player].empire.leader} alive.`);
+  if (loaded) ui.message(`Welcome back! The ${game.players[player].empire.name} carries on in ${game.realmDate().text}.`);
+  else if (game.battle) ui.message(`${game.battleName}! Lead your army and keep ${game.players[player].empire.leader} alive.`);
   else if (game.realm) {
     const cap = game.map.sites.find((s) => s.capital === player);
     ui.message(`Long live the ${game.players[player].empire.name}! ${cap.name} is your capital. Take the towns of the Free Lords and win the World Council, or slay the enemy leader.`);
@@ -443,6 +545,8 @@ function togglePause() {
   if (showing) { $('pause').classList.add('hidden'); s.paused = false; return; }
   s.paused = s.mode === 'sp';
   $('pause-title').textContent = s.mode === 'sp' ? 'Paused' : 'Menu';
+  $('save-game').classList.toggle('hidden', !canSave(s));
+  $('save-status').classList.add('hidden');
   $('quit').textContent = s.campaign ? 'Retreat (auto-resolve the battle)'
     : s.worldBattle ? 'Leave the battle (the computer commands your troops)' : 'Quit to Main Menu';
   $('pause').classList.remove('hidden');
@@ -450,6 +554,8 @@ function togglePause() {
 
 function quitToMenu() {
   const s = App.session;
+  // Leaving a Realm game keeps it in the autosave slot.
+  if (canSave(s) && !s.game.over && s.savedTime !== s.game.time) saveSession(s, true).then(() => refreshSaves()).catch(() => {});
   if (s && (s.campaign || s.worldBattle) && App.campaignUI) { $('pause').classList.add('hidden'); returnToCampaign(!s.ended); return; }
   if (s) s.ui.unbind();
   App.session = null;
@@ -503,6 +609,13 @@ function frame(now) {
       if (steps === 5) s.acc = 0;
       for (const ev of g.events) s.ui.handleEvent(ev);
       g.events.length = 0;
+      if (canSave(s)) {
+        s.autoT -= dt;
+        if (s.autoT <= 0 && !s.saving) {
+          s.autoT = AUTOSAVE_EVERY;
+          saveSession(s, true).then(() => s.ui.message('Autosaved.')).catch((err) => s.ui.message(`Autosave failed: ${err.message}`, 'warn'));
+        }
+      }
     }
   } else {
     interpolate(g, dt);
@@ -520,6 +633,7 @@ window.addEventListener('resize', resize);
 window.addEventListener('load', () => {
   buildMenu();
   $('resume').onclick = () => togglePause();
+  $('save-game').onclick = () => saveFromPause();
   $('quit').onclick = () => quitToMenu();
   $('end-menu').onclick = () => quitToMenu();
   showScreen('menu');

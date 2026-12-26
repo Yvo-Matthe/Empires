@@ -5,7 +5,7 @@ const fs = require('fs');
 const path = require('path');
 const vm = require('vm');
 
-const SIM_FILES = ['util.js', 'data.js', 'map.js', 'realm.js', 'pathfinding.js', 'game.js', 'ai.js', 'net.js', 'campaign.js'];
+const SIM_FILES = ['util.js', 'data.js', 'map.js', 'realm.js', 'pathfinding.js', 'game.js', 'ai.js', 'net.js', 'campaign.js', 'save.js'];
 
 function loadSim() {
   const ctx = vm.createContext({ console, Math, Date });

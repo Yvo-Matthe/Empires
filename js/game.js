@@ -360,12 +360,15 @@ class Game {
       const mod = (m) => (m || {})[type] || (m || {})[UNITS[type].sergeant] || 0;
       d.speed *= mod(mods.unitSpeed) || 1;
       if (d.worker) d.speed *= this.techEffect(pid, 'speed');
+      // Blacksmith research: soldiers and horses by class, plus an empire's own research by unit type.
+      const own = this.unitTech(pid, type);
+      d.atk += own.atk; d.armor += own.armor; d.range += own.range; d.speed *= own.speed;
       if (mount) {
         // The rider adds the horse's hp and armour and moves at the horse's pace.
-        const h = UNITS[mount];
+        const h = UNITS[mount], ht = this.unitTech(pid, mount);
         d.hp += h.hp;
-        d.armor += h.armor;
-        d.speed = h.speed * 0.93;
+        d.armor += h.armor + ht.armor;
+        d.speed = h.speed * ht.speed * 0.93;
         d.sight += 1;
         d.tags = [...d.tags.filter((t) => t !== 'infantry'), 'cavalry'];
       }
@@ -410,10 +413,42 @@ class Game {
     }
     return v;
   }
+  // Which Blacksmith class a unit type belongs to: 'melee', 'ranged', 'horse' or null (villagers, siege).
+  unitClass(type) {
+    const d = UNITS[type];
+    if (!d || d.worker || d.siege) return null;
+    if (d.horse) return 'horse';
+    return d.projectile ? 'ranged' : 'melee';
+  }
+  // What a player's Blacksmith research adds to a unit type: atk, armor and range add, speed multiplies.
+  unitTech(pid, type) {
+    const out = { atk: 0, armor: 0, range: 0, speed: 1 };
+    const keys = [type, UNITS[type] && UNITS[type].sergeant, this.unitClass(type)].filter(Boolean);
+    for (const t in this.players[pid].techs) {
+      const u = TECHS[t].effect.unit;
+      if (!u) continue;
+      for (const k of keys) {
+        const e = u[k];
+        if (!e) continue;
+        out.atk += e.atk || 0; out.armor += e.armor || 0; out.range += e.range || 0; out.speed *= e.speed || 1;
+      }
+    }
+    return out;
+  }
+  // A tech's cost for this player's empire (some empires pay less or more for some research).
+  techCost(pid, tech) {
+    const m = (this.players[pid].empire.mods.techCost || {})[tech] || 1;
+    return Object.fromEntries(Object.entries(TECHS[tech].cost).map(([k, v]) => [k, Math.round(v * m)]));
+  }
+  // Whether this player's empire can ever research a tech (own techs, and ones an empire lacks).
+  techAllowed(pid, tech) {
+    const p = this.players[pid], def = TECHS[tech];
+    return (!def.empire || p.empireKey === def.empire) && !(p.empire.mods.noTech || []).includes(tech);
+  }
   // Techs a building can research right now (not done, not under way, prerequisites met).
   researchable(b) {
     const p = this.players[b.owner];
-    return Object.keys(TECHS).filter((t) => TECHS[t].at === b.type && !p.techs[t] && (!TECHS[t].requires || p.techs[TECHS[t].requires]) &&
+    return Object.keys(TECHS).filter((t) => TECHS[t].at === b.type && !p.techs[t] && this.techAllowed(b.owner, t) && (!TECHS[t].requires || p.techs[TECHS[t].requires]) &&
       !this.entities.some((e) => e.entity === 'building' && e.owner === b.owner && !e.dead && e.research && e.research.tech === t));
   }
   trainable(b) {
@@ -1445,15 +1480,16 @@ class Game {
   cmdResearch(b, tech) {
     const p = this.players[b.owner], def = Object.prototype.hasOwnProperty.call(TECHS, tech) && TECHS[tech];
     if (!def || !b.complete || b.research || !this.researchable(b).includes(tech)) return { error: 'Cannot research that now' };
-    if (!canAfford(p.res, def.cost)) return { error: 'Not enough resources' };
-    pay(p.res, def.cost);
+    const cost = this.techCost(b.owner, tech);
+    if (!canAfford(p.res, cost)) return { error: 'Not enough resources' };
+    pay(p.res, cost);
     b.research = { tech, progress: 0 };
     return { ok: true };
   }
 
   cmdCancelResearch(b) {
     if (!b.research) return;
-    refund(this.players[b.owner].res, TECHS[b.research.tech].cost);
+    refund(this.players[b.owner].res, this.techCost(b.owner, b.research.tech));
     b.research = null;
   }
 
@@ -1956,7 +1992,7 @@ class Game {
       for (const q of e.queue) if (q.progress === 0 && !killer) refund(p.res, this.queueCost(e.owner, q));
       this.ejectRecruits(e);
       e.queue = [];
-      if (e.research && !killer) refund(p.res, TECHS[e.research.tech].cost);
+      if (e.research && !killer) refund(p.res, this.techCost(e.owner, e.research.tech));
       e.research = null;
       if (e.guest) this.ejectGuest(e);
     }

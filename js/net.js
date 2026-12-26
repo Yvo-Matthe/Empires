@@ -246,7 +246,7 @@ function netCommands(net, game, pid) {
     leaveSquad(units) { send('leaveSquad', { u: ids(units) }); },
     cancel(b, i) { send('cancel', { b: b.id, i }); },
     research(b, tech) {
-      const p = game.players[pid], cost = TECHS[tech].cost;
+      const p = game.players[pid], cost = game.techCost(pid, tech);
       if (!canAfford(p.res, cost)) return { error: 'Not enough resources' };
       if (b.research) return { error: 'Already researching' };
       pay(p.res, cost);

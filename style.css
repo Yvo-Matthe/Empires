@@ -33,6 +33,7 @@ h2 { color: var(--gold); font-weight: normal; letter-spacing: 2px; }
 .swatch:hover { box-shadow: 0 0 0 2px #c9b48a; }
 .swatch.selected { box-shadow: 0 0 0 3px #fff, 0 0 12px var(--sw); }
 #color-name { color: var(--text); min-width: 60px; }
+#leader-name { width: 220px; }
 .color-sel { border-left: 14px solid var(--sw); }
 .empire-card { text-align: left; padding: 18px; background: linear-gradient(#2e241a, #1f1912); border: 2px solid #5a4630; border-radius: 8px; position: relative; }
 .empire-card.selected { border-color: var(--pc); box-shadow: 0 0 0 2px var(--pc), 0 0 24px color-mix(in srgb, var(--pc) 50%, transparent); }

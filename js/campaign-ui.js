@@ -408,7 +408,7 @@ class CampaignUI {
       const e = w.empireOf(army.owner);
       const units = Object.entries(army.units).filter(([, n]) => n > 0).map(([t, n]) => `${UNITS[t].icon} ${n} ${UNITS[t].name}`);
       if (army.general) units.unshift(`⭐ General ${army.general}`);
-      if (army.leader) units.unshift(`👑 ${e.leader}`);
+      if (army.leader) units.unshift(`👑 ${escapeHtml(w.leaderOf(army.owner))}`);
       return `<div class="side" style="--pc:${w.colorOf(army.owner)}"><h3>${e.name}</h3><ul>${units.map((u) => `<li>${u}</li>`).join('')}</ul></div>`;
     };
     const odds = Math.round(w.odds(b) * 100);
@@ -554,7 +554,7 @@ class CampaignUI {
       }
       if (p.owner === this.me && !s.over) {
         const isCap = w.capitalOf(this.me) === p.id;
-        html += `<h3>City hall</h3><div class="muted">${isCap ? `👑 ${me.leader} rules from here.`
+        html += `<h3>City hall</h3><div class="muted">${isCap ? `👑 ${escapeHtml(w.leaderOf(this.me))} rules from here.`
           : p.governor ? `🏛️ Governor: <b>${p.governor}</b> (+${GOVERNOR_INCOME * 100}% gold, +${GOVERNOR_RECRUITS} recruits a month)`
           : 'No governor. A governor brings in more gold and more recruits.'}</div>
           ${!isCap && !p.governor ? `<button class="governor" ${s.gold[this.me] < GOVERNOR_COST ? 'disabled' : ''}>🏛️ Appoint a governor (🪙 ${GOVERNOR_COST})</button>` : ''}`;
@@ -583,7 +583,7 @@ class CampaignUI {
       html += `<h2>${me.name}</h2><p class="muted">“${me.motto}”</p>
         <p>Click a province or an army banner to select it, then <b>right-click</b> any province to march there, or right-click
         another army to hunt it down or join it, even while it marches.
-        Your provinces pay gold every month. Only armies led by a general or by ${me.leader} can march: hire generals,
+        Your provinces pay gold every month. Only armies led by a general or by ${escapeHtml(w.leaderOf(this.me))} can march: hire generals,
         and governors to manage your provinces, at the city hall of each province.</p>`;
       if (this.mp) {
         html += `<h3>Rulers</h3>${COUNTRIES.map((o) => {
@@ -592,7 +592,7 @@ class CampaignUI {
           return `<div><b style="color:${this.ownerColor(o)}">${w.empireOf(o).name}</b>${o === this.me ? ' (you)' : ''}: ${names.length ? names.join(', ') : '🤖 computer'}</div>`;
         }).join('')}<div class="muted">A country with nobody online is ruled by the computer until its players return.</div>`;
       }
-      html += `<p class="warn">${me.leader} starts in your capital. If your king falls, your reign ends; slay the enemy king to win.</p>`;
+      html += `<p class="warn">${escapeHtml(w.leaderOf(this.me))} starts in your capital. If your king falls, your reign ends; slay the enemy king to win.</p>`;
     }
     html += this.councilHtml();
     $('cmp-info').innerHTML = html;

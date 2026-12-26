@@ -90,7 +90,7 @@ class World {
    * Loading: { state, humans }. `humans` lists the countries people control right now; the
    * computer rules the others (and answers their battles). It is not saved: the host sets it.
    */
-  constructor({ empire = 'aldermark', empires, seed = 1, yearLen = YEAR_LENGTHS[0].seconds, humans = [0], difficulty = 'normal', state, colors } = {}) {
+  constructor({ empire = 'aldermark', empires, seed = 1, yearLen = YEAR_LENGTHS[0].seconds, humans = [0], difficulty = 'normal', state, colors, leaders } = {}) {
     this.adj = World.adjacency();
     this.humans = new Set(humans);
     this.events = [];
@@ -100,6 +100,8 @@ class World {
       version: 3, seed, time: 0, yearLen, empires: [empires[0], empires[1], 'rebels'],
       // Banner colors (colors[i] picked in the menu, or null for the empire's own).
       colors: [...resolveColors([empires[0], empires[1]], colors || []), EMPIRES.rebels.color],
+      // Leader names typed in the menu (null: the empire's own leader).
+      leaders: [0, 1].map((i) => cleanLeaderName((leaders || [])[i])),
       gold: [400, 400],
       provinces: PROVINCES.map((p, id) => ({ id, owner: p.owner, recruited: 0, favor: [0, 0], envoy: [-1, -1], governor: null })),
       armies: [], battles: [], council: [], nextArmy: 1, nextBattle: 1, nextName: seed % CHARACTER_NAMES.length,
@@ -112,7 +114,7 @@ class World {
       this.addArmy(owner, this.capitalOf(owner), { ...STARTING_ARMY }, false).general = this.newName();
     }
     PROVINCES.forEach((p, id) => { if (p.garrison) this.addArmy(REBELS, id, { ...p.garrison }, false); });
-    this.log(`${this.empireOf(0).leader} and ${this.empireOf(1).leader} claim the realm. The World Council meets at the end of every year.`);
+    this.log(`${this.leaderOf(0)} and ${this.leaderOf(1)} claim the realm. The World Council meets at the end of every year.`);
   }
 
   static adjacency() {
@@ -139,6 +141,8 @@ class World {
   empireOf(owner) { return EMPIRES[this.s.empires[owner]]; }
   // A country's banner color (saves from before the color picker use the empire's own).
   colorOf(owner) { return (this.s.colors && this.s.colors[owner]) || this.empireOf(owner).color; }
+  // A country's leader (saves from before leader names use the empire's own).
+  leaderOf(owner) { return (this.s.leaders && this.s.leaders[owner]) || this.empireOf(owner).leader; }
   capitalOf(owner) { return PROVINCES.findIndex((p) => p.capital && p.owner === owner); }
   province(id) { return { ...PROVINCES[id], ...this.s.provinces[id] }; }
   army(id) { return this.s.armies.find((a) => a.id === id); }
@@ -163,7 +167,7 @@ class World {
   canMarch(a) { return a.leader || !!a.general; }
   armyName(a) {
     const e = this.empireOf(a.owner);
-    return a.leader ? `${e.leader}'s army` : a.general ? `${a.general}'s army` : `${e.name} troops`;
+    return a.leader ? `${this.leaderOf(a.owner)}'s army` : a.general ? `${a.general}'s army` : `${e.name} troops`;
   }
   recruitLimit(prov) { return (PROVINCES[prov].capital ? 8 : 4) + (this.s.provinces[prov].governor ? GOVERNOR_RECRUITS : 0); }
   recruitable(owner) {
@@ -608,8 +612,8 @@ class World {
     const tally = `${this.empireOf(0).name} ${v.counts[0]}, ${this.empireOf(1).name} ${v.counts[1]}, ${v.abstain} abstain`;
     if (winner !== undefined) {
       const e = this.empireOf(winner);
-      this.log(`The Council of ${year} elects ${e.leader} World Leader (${tally}).`);
-      this.s.over = { winner, vote: true, reason: `The Council of ${year} elects ${e.leader} of the ${e.name} World Leader with ${v.counts[winner]} of ${v.total} votes.` };
+      this.log(`The Council of ${year} elects ${this.leaderOf(winner)} World Leader (${tally}).`);
+      this.s.over = { winner, vote: true, reason: `The Council of ${year} elects ${this.leaderOf(winner)} of the ${e.name} World Leader with ${v.counts[winner]} of ${v.total} votes.` };
     } else this.log(`The Council of ${year} is divided (${tally}). ${v.need} votes are needed.`);
     this.events.push({ type: 'council', year, counts: v.counts, abstain: v.abstain, winner });
   }
@@ -672,8 +676,8 @@ class World {
     this.events.push({ type: 'resolved', id: battle.id, prov: battle.prov, field: battle.field || null, winner: winner.owner, loser: (attackerWon ? d : a).owner });
     for (const owner of fallen) {
       if (owner === REBELS) continue;
-      this.log(`${this.empireOf(owner).leader} has fallen at ${name}!`);
-      this.s.over = { winner: 1 - owner, reason: `${this.empireOf(owner).leader} has fallen at the Battle of ${name}.` };
+      this.log(`${this.leaderOf(owner)} has fallen at ${name}!`);
+      this.s.over = { winner: 1 - owner, reason: `${this.leaderOf(owner)} has fallen at the Battle of ${name}.` };
     }
     // The loser is destroyed; a winning attacker takes the province.
     if (attackerWon) { d.units = {}; d.leader = false; d.general = null; } else { a.units = {}; a.leader = false; a.general = null; }
@@ -705,6 +709,7 @@ class World {
       empires: sides.map((x) => this.s.empires[x.owner]),
       owners: sides.map((x) => x.owner),
       colors: sides.map((x) => this.colorOf(x.owner)),
+      leaders: sides.map((x) => this.leaderOf(x.owner)),
       battle: { armies: sides.map((x) => ({ units: { ...x.units }, leader: x.leader })) },
       name: this.battleName(battle),
     };

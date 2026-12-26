@@ -23,6 +23,7 @@ function makeSnapshot(game) {
         f: en.facing, g: en.female ? 1 : 0, mt: en.mount || 0, m: en.moving ? 1 : 0, a: en.attackAnim > 0 ? 1 : 0, w: en.working ? 1 : 0, lh, in: en.inside || 0,
         c: en.carry.amount > 0 ? [en.carry.res, Math.floor(en.carry.amount)] : 0,
         r: o ? [o.type, t && t.entity === 'node' ? t.res : t && t.def && t.def.farm ? 'food' : 0] : 0,
+        sq: en.sgt || 0, fm: en.formation || 0, bs: en.boost ? 1 : 0,
         cw: en.def.siege ? [en.crew.length, en.manned ? 1 : 0, en.pulled ? 1 : 0, en.mode === 'attack' ? 1 : 0,
           en.switching ? [en.switching.to === 'attack' ? 1 : 0, r2(en.switching.t)] : 0] : 0,
       };
@@ -94,6 +95,7 @@ function applySnapshot(game, s) {
       en.inside = d.in || 0;
       en.carry = d.c ? { res: d.c[0], amount: d.c[1] } : { res: null, amount: 0 };
       en.order = d.r ? { type: d.r[0], target: d.r[1] ? { res: d.r[1] } : null } : null;
+      en.sgt = d.sq || 0; en.formation = d.fm || undefined; en.boost = !!d.bs;
       if (d.cw) {
         en.crew = Array(d.cw[0]).fill(0); en.manned = !!d.cw[1]; en.pulled = !!d.cw[2]; en.mode = d.cw[3] ? 'attack' : 'move';
         en.switching = d.cw[4] ? { to: d.cw[4][0] ? 'attack' : 'move', t: d.cw[4][1] } : null;
@@ -114,6 +116,12 @@ function applySnapshot(game, s) {
       en.guest = d.gs || 0;
       if (d.fd) { en.food = d.fd[0]; en.replant = !!d.fd[1]; en.waiting = !!d.fd[2]; }
     }
+  }
+  // Squads: each sergeant's list of soldiers, from the soldiers' own sergeant ids.
+  for (const en of game.entities) if (en.squad) en.squad = [];
+  for (const en of game.entities) {
+    const sg = en.entity === 'unit' && en.sgt && game.byId.get(en.sgt);
+    if (sg && sg.squad) sg.squad.push(en.id);
   }
   if (s.full === false) for (const id of s.gone || []) { const en = game.byId.get(id); if (en) game.kill(en, null); }
   else for (const en of game.entities) if (!seen.has(en.id)) game.kill(en, null);
@@ -184,7 +192,7 @@ function netCommands(net, game, pid) {
   return {
     smart(units, x, y, target) {
       send('smart', { u: ids(units), x, y, tg: target ? target.id : null });
-      return target ? (target.entity === 'node' ? 'gather' : game.isEnemy(pid, target.owner) ? 'attack' : target.def && target.def.horse ? 'mount' : target.def && target.def.siege ? 'crew' : target.def && (target.def.staff || (target.def.upgrade && target.hp >= target.maxHp && game.upgradeSpot(target))) && target.complete ? 'staff' : target.def && target.def.enlist ? 'enlist' : target.entity === 'unit' ? 'haul' : 'build') : 'move';
+      return target ? (target.entity === 'node' ? 'gather' : game.isEnemy(pid, target.owner) ? 'attack' : target.def && target.def.sergeant && target.owner === pid ? 'squad' : target.def && target.def.horse ? 'mount' : target.def && target.def.siege ? 'crew' : target.def && (target.def.staff || (target.def.upgrade && target.hp >= target.maxHp && game.upgradeSpot(target))) && target.complete ? 'staff' : target.def && target.def.enlist ? 'enlist' : target.entity === 'unit' ? 'haul' : 'build') : 'move';
     },
     move(units, x, y, attackMove) { send('move', { u: ids(units), x, y, am: !!attackMove }); },
     stop(units) { send('stop', { u: ids(units) }); },
@@ -221,6 +229,9 @@ function netCommands(net, game, pid) {
     callStaff(b) { send('callStaff', { b: b.id }); return { ok: true }; },
     releaseStaff(b) { send('releaseStaff', { b: b.id }); },
     siegeMode(units, mode) { send('siegeMode', { u: ids(units), mode }); },
+    formation(units, f) { send('formation', { u: ids(units), f }); },
+    fillSquad(units) { send('fillSquad', { u: ids(units) }); },
+    leaveSquad(units) { send('leaveSquad', { u: ids(units) }); },
     cancel(b, i) { send('cancel', { b: b.id, i }); },
     research(b, tech) {
       const p = game.players[pid], cost = TECHS[tech].cost;

@@ -447,6 +447,12 @@ class AIController {
       let type = options[0];
       if (b.type === 'barracks') type = enemyCav > 3 && this.rng() < 0.6 ? 'spearman' : this.rng() < 0.65 ? 'manatarms' : 'spearman';
       if (!options.includes(type)) continue;
+      // A sergeant for every eight soldiers of a kind: he leads them and boosts those around him.
+      const sgt = SERGEANTS[type];
+      if (sgt && options.includes(sgt)) {
+        const count = (t) => army.filter((u) => u.type === t).length + blds.reduce((s, x) => s + x.queue.filter((q) => q.type === t).length, 0);
+        if (count(type) >= 8 * (count(sgt) + 1)) type = sgt;
+      }
       const cost = g.unitDef(this.pid, type).cost;
       let ok = true;
       for (const k in cost) if (p.res[k] - cost[k] < reserve[k]) ok = false;
@@ -539,6 +545,11 @@ class AIController {
 
   useArmy() {
     const g = this.g, { home } = this.ctx;
+    // Sergeants with room in their squads take in soldiers who have none.
+    if (g.time - (this.squadT || 0) > 5) {
+      this.squadT = g.time;
+      g.cmdFillSquad(this.ctx.army.filter((u) => u.def.sergeant && !this.wave.has(u.id) && g.squadOf(u).length < SQUAD_SIZE));
+    }
     // A catapult without its crew and its horse cannot go anywhere yet.
     const army = this.ctx.army.filter((u) => (!u.def.siege || (u.manned && u.pulled)) && !(u.order && u.order.type === 'crew'));
     for (const id of this.wave) if (!g.byId.has(id)) this.wave.delete(id);

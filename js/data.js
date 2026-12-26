@@ -142,6 +142,37 @@ const UNITS = {
   },
 };
 
+// Sergeants: one for every kind of soldier (SERGEANTS: soldier type -> its sergeant). A sergeant is
+// tougher than his men and is trained the same way (a man enlists where that soldier is trained).
+// He leads a squad of up to SQUAD_SIZE soldiers of his own kind: orders given to him go to his whole
+// squad, and when he stands still they fall in around him in their formation. Every soldier of his
+// side within SERGEANT_AURA.radius tiles of him (his squad or not) hits harder and has more armour.
+const SQUAD_SIZE = 10;
+const SERGEANT_AURA = { radius: 4, atk: 0.2, armor: 1 };
+const SERGEANTS = {};
+for (const [t, name, men] of [['spearman', 'Spear Sergeant', 'spearmen'], ['manatarms', 'Sergeant-at-Arms', 'men-at-arms'],
+  ['archer', 'Archer Sergeant', 'archers'], ['knight', 'Knight Sergeant', 'knights'], ['paladin', 'Paladin Sergeant', 'royal paladins'],
+  ['longbowman', 'Longbow Sergeant', 'longbowmen']]) {
+  const b = UNITS[t], k = t + 'sgt';
+  const cost = { ...b.cost, gold: (b.cost.gold || 0) + 40 };
+  UNITS[k] = {
+    ...b, name, icon: '🚩', hp: Math.round(b.hp * 1.35), atk: b.atk + 2, armor: b.armor + 1, sight: b.sight + 2, cost, time: b.time + 10,
+    sergeant: t,
+    desc: `Leads a squad of up to ${SQUAD_SIZE} ${men}: orders you give him go to his whole squad, and they keep formation around him. ` +
+      `Every soldier of yours within ${SERGEANT_AURA.radius} tiles of him gets +${Math.round(SERGEANT_AURA.atk * 100)}% attack and +${SERGEANT_AURA.armor} armour. Right-click him with soldiers of his kind to add them, or press Fill squad.`,
+  };
+  SERGEANTS[t] = k;
+}
+
+// Formations for soldiers. Each soldier remembers his formation; a group takes the formation of its
+// commander (a sergeant or the leader) or else of its first soldier. In 'commander' the commander
+// stands in the middle of the square with his men all around him.
+const FORMATIONS = {
+  square: { name: 'Square', icon: '⬛', desc: 'A block of rows and columns, melee soldiers in front and archers behind them.' },
+  line: { name: 'Line', icon: '➖', desc: 'One long line across the way you march (two or more ranks for big groups), archers in the back rank.' },
+  commander: { name: 'Square with commander', icon: '🔲', desc: 'A square with the commander in the middle (a sergeant, or your leader) and his men all around him. Without one, the toughest soldier takes the middle.' },
+};
+
 // You choose a man or a woman at the Town Center. Both work the same, but a man costs more
 // (MAN_COST, instead of the villager cost above) because he can enlist: every soldier comes from
 // a man. Send him to a building marked enlist (Barracks, Archery Range, Stable, Castle; right-click
@@ -183,13 +214,13 @@ const BUILDINGS = {
   market: { name: 'Market', icon: '⚖️', size: 3, hp: 1400, armor: 2, cost: { wood: 175 }, time: 40, sight: 5, market: true,
     requires: 'mill', desc: 'Buy and sell food, wood, stone and iron for gold. Prices move with every trade.' },
   barracks: { name: 'Barracks', icon: '⚔️', size: 3, hp: 1200, armor: 2, cost: { wood: 175 }, time: 35, sight: 5,
-    trains: ['spearman', 'manatarms'], enlist: true,
+    trains: ['spearman', 'manatarms', 'spearmansgt', 'manatarmssgt'], enlist: true,
     desc: 'Turns men into spearmen and men-at-arms. Queue a soldier (you pay only his gear), then right-click the Barracks with a male villager: he goes in and comes out a soldier.' },
   archeryrange: { name: 'Archery Range', icon: '🏹', size: 3, hp: 1200, armor: 2, cost: { wood: 175, gold: 25 },
-    time: 35, sight: 5, trains: ['archer'], requires: 'barracks', enlist: true,
+    time: 35, sight: 5, trains: ['archer', 'archersgt'], requires: 'barracks', enlist: true,
     desc: 'Turns men into archers. Queue an archer (you pay only his bow), then right-click it with a male villager or press Call men.' },
   stable: { name: 'Stable', icon: '🐎', size: 3, hp: 1200, armor: 2, cost: { wood: 175, stone: 50 }, time: 35,
-    sight: 5, trains: ['knight'], requires: 'barracks', enlist: true,
+    sight: 5, trains: ['knight', 'knightsgt'], requires: 'barracks', enlist: true,
     desc: 'Turns men into knights. Queue a knight (you pay only his plate), then send in a male villager. Knights come out on foot: mount them on horses from the Paddock to make cavalry.' },
   paddock: { name: 'Paddock', icon: '🐴', size: 3, hp: 700, armor: 1, cost: { wood: 120 }, time: 25, sight: 4,
     trains: ['lighthorse', 'mediumhorse', 'heavyhorse'], requires: 'mill', staff: 2,
@@ -201,7 +232,7 @@ const BUILDINGS = {
     sight: 9, attack: { atk: 6, range: 7, cooldown: 2, arrows: 1 }, desc: 'Defensive tower that shoots arrows.' },
   castle: {
     name: 'Castle', icon: '🏰', size: 4, hp: 4200, armor: 5, cost: { stone: 600, gold: 100 }, time: 120, pop: 10,
-    sight: 10, trains: ['@unique'], requires: 'stable', attack: { atk: 7, range: 8, cooldown: 1.6, arrows: 3 }, shelter: true, enlist: true,
+    sight: 10, trains: ['@unique', '@uniquesgt'], requires: 'stable', attack: { atk: 7, range: 8, cooldown: 1.6, arrows: 3 }, shelter: true, enlist: true,
     desc: 'Mighty fortress. Turns men into your empire\'s unique unit: queue one, then send in a male villager. Your leader can take shelter inside.',
   },
 };

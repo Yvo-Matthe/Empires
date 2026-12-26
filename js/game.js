@@ -355,7 +355,9 @@ class Game {
     if (!d) {
       const mods = this.players[pid].empire.mods;
       d = { ...UNITS[type], type, mount };
-      d.speed *= (mods.unitSpeed || {})[type] || 1;
+      // A sergeant gets the same empire bonuses and weaknesses as his soldiers.
+      const mod = (m) => (m || {})[type] || (m || {})[UNITS[type].sergeant] || 0;
+      d.speed *= mod(mods.unitSpeed) || 1;
       if (d.worker) d.speed *= this.techEffect(pid, 'speed');
       if (mount) {
         // The rider adds the horse's hp and armour and moves at the horse's pace.
@@ -367,9 +369,9 @@ class Game {
         d.tags = [...d.tags.filter((t) => t !== 'infantry'), 'cavalry'];
       }
       d.speed *= UNIT_SPEED;
-      d.hp = Math.round(d.hp * ((mods.unitHp || {})[type] || 1));
-      d.range += (mods.unitRange || {})[type] || 0;
-      const cm = (mods.unitCost || {})[type] || 1;
+      d.hp = Math.round(d.hp * (mod(mods.unitHp) || 1));
+      d.range += mod(mods.unitRange);
+      const cm = mod(mods.unitCost) || 1;
       d.cost = Object.fromEntries(Object.entries(d.cost).map(([k, v]) => [k, Math.round(v * cm)]));
       if (type === 'leader') d.name = this.players[pid].empire.leader;
       this.defCache.set(key, d);
@@ -415,7 +417,8 @@ class Game {
   }
   trainable(b) {
     if (!b.def.trains) return [];
-    return b.def.trains.map((t) => (t === '@unique' ? this.players[b.owner].empire.unique : t));
+    const unique = this.players[b.owner].empire.unique;
+    return b.def.trains.map((t) => (t === '@unique' ? unique : t === '@uniquesgt' ? SERGEANTS[unique] : t)).filter((t) => UNITS[t]);
   }
   // A man costs more than a woman: he can enlist at the Barracks.
   manCost(pid) {
@@ -450,6 +453,8 @@ class Game {
     // The workforce is men and women in turn.
     if (def.worker) { const p = this.players[pid]; u.female = (p.workers = (p.workers || 0) + 1) % 2 === 0; }
     if (def.siege) { u.crew = []; u.manned = false; u.horse = 0; u.pulled = false; u.mode = 'move'; u.switching = null; }
+    if (def.sergeant) u.squad = [];
+    u.sgt = 0; // the sergeant whose squad this soldier is in
     this.entities.push(u);
     this.byId.set(u.id, u);
     return u;
@@ -1067,21 +1072,18 @@ class Game {
   }
 
   cmdAttack(units, target) {
-    for (const u of this.withoutCrew(units)) if (!u.def.horse) this.setOrder(u, { type: 'attack', target });
+    for (const u of this.withoutCrew(this.withSquads(units))) if (!u.def.horse) this.setOrder(u, { type: 'attack', target });
   }
 
   cmdStop(units) {
-    for (const u of this.withoutCrew(units)) this.setOrder(u, null);
+    for (const u of this.withoutCrew(this.withSquads(units))) this.setOrder(u, null);
   }
 
   cmdMove(units, x, y, attackMove = false) {
-    units = this.withoutCrew(units);
-    // Spread the group in a loose square formation around the target point.
+    units = this.withoutCrew(this.withSquads(units));
     const n = units.length;
-    const cols = Math.ceil(Math.sqrt(n));
-    const spacing = 22;
+    if (!n) return;
     const cx = units.reduce((s, u) => s + u.x, 0) / n, cy = units.reduce((s, u) => s + u.y, 0) / n;
-    const order = units.slice().sort((a, b) => dist(a.x, a.y, x, y) - dist(b.x, b.y, x, y));
     // A long march: find the way once for the whole group, and let everyone fall in behind.
     let shared = null;
     if (n > 1 && dist(cx, cy, x, y) > 24 * TILE) {
@@ -1092,25 +1094,239 @@ class Game {
       const path = Pathfinder.find(this.map, gx, gy, { x0: tx, y0: ty, x1: tx, y1: ty }, Pathfinder.passable(this.map, tx, ty) ? 0 : 1);
       if (path.length) shared = { from: [gx, gy], path };
     }
-    order.forEach((u, i) => {
-      let px = x, py = y;
-      if (n > 1) {
-        // Keep relative formation for nearby groups, otherwise use a grid.
-        const r = Math.floor(i / cols), c = i % cols;
-        px = x + (c - (cols - 1) / 2) * spacing;
-        py = y + (r - (Math.ceil(n / cols) - 1) / 2) * spacing;
-        if (dist(cx, cy, x, y) < 3 * TILE) { px = x + (u.x - cx) * 0.6; py = y + (u.y - cy) * 0.6; }
-      }
-      px = clamp(px, 4, this.map.w * TILE - 4);
-      py = clamp(py, 4, this.map.h * TILE - 4);
+    const spots = this.formationSpots(units, x, y);
+    units.forEach((u, i) => {
+      const px = clamp(spots[i].x, 4, this.map.w * TILE - 4), py = clamp(spots[i].y, 4, this.map.h * TILE - 4);
       this.setOrder(u, { type: attackMove ? 'attackMove' : 'move', x: px, y: py }, shared);
     });
   }
 
+  // ---------- formations and squads ----------
+  // The formation a group marches in: its commander's, else its first soldier's, else a square.
+  groupFormation(units) {
+    const c = this.commanderOf(units);
+    const f = (c && c.formation) || (units.find((u) => u.formation) || {}).formation;
+    return FORMATIONS[f] ? f : 'square';
+  }
+  // Who leads a group: the leader, else the sergeant with the biggest squad.
+  commanderOf(units) {
+    return units.find((u) => u.type === 'leader') ||
+      units.filter((u) => u.def.sergeant).sort((a, b) => b.squad.length - a.squad.length)[0] || null;
+  }
+  isSoldier(u) { return u.entity === 'unit' && !u.def.worker && !u.def.horse && !u.def.siege; }
+
+  // Where each unit of a group stands once it reaches (x, y), facing the way it marched.
+  // Returns one spot per unit, in the order of units. Melee soldiers take the front ranks and
+  // archers the back ones; each takes the free spot closest to where he stands in the group now.
+  formationSpots(units, x, y, formation = this.groupFormation(units), facing = null) {
+    const n = units.length;
+    if (n === 1) return [{ x, y }];
+    const cx = units.reduce((s, u) => s + u.x, 0) / n, cy = units.reduce((s, u) => s + u.y, 0) / n;
+    // Facing: the way the group marches, or (for a short step) the way it faced before.
+    let fx = x - cx, fy = y - cy, fl = Math.hypot(fx, fy);
+    if (facing) { fx = facing.x; fy = facing.y; fl = 1; } else if (fl < 2 * TILE) {
+      const c = this.commanderOf(units) || units[0];
+      fx = c.fdir ? c.fdir.x : 0; fy = c.fdir ? c.fdir.y : 1; fl = 1;
+    }
+    fx /= fl; fy /= fl;
+    const rx = -fy, ry = fx; // to the right of the way it faces
+    const gap = Math.max(...units.map((u) => u.radius)) * 2 + 16;
+    // Front spots go to melee soldiers (and anyone else), back spots to archers.
+    const rank = (u) => (u.def.tags.includes('ranged') ? 1 : 0);
+    // Spots as (side, back) in rows of tiles; row 0 is the front.
+    const local = [];
+    let commander = null;
+    if (formation === 'commander') {
+      const soldiers = units.filter((u) => this.isSoldier(u));
+      commander = this.commanderOf(units) || soldiers.sort((a, b) => b.maxHp - a.maxHp)[0] || units[0];
+      // Rings of a square grid around the middle, nearest first, front before back.
+      const cells = [];
+      for (let k = 1; cells.length < n - 1; k++) {
+        const ring = [];
+        for (let j = -k; j <= k; j++) for (let i = -k; i <= k; i++) if (Math.max(Math.abs(i), Math.abs(j)) === k) ring.push([i, j]);
+        ring.sort((a, b) => Math.hypot(a[0], a[1]) - Math.hypot(b[0], b[1]) || a[1] - b[1] || Math.abs(a[0]) - Math.abs(b[0]));
+        cells.push(...ring);
+      }
+      for (let i = 0; i < n - 1; i++) local.push(cells[i]);
+    } else if (formation === 'line') {
+      // One rank of melee soldiers (more if there are over 16), and the archers in a rank behind them.
+      const back = units.filter((u) => rank(u) === 1).length;
+      const rows = [];
+      for (const k of [n - back, back]) {
+        if (!k) continue;
+        const per = Math.ceil(k / Math.ceil(k / 16));
+        for (let left = k; left > 0; left -= per) rows.push(Math.min(per, left));
+      }
+      rows.forEach((inRow, r) => { for (let c = 0; c < inRow; c++) local.push([c - (inRow - 1) / 2, r - (rows.length - 1) / 2]); });
+    } else {
+      const cols = Math.ceil(Math.sqrt(n));
+      const rows = Math.ceil(n / cols);
+      for (let r = 0; r < rows; r++) {
+        const inRow = Math.min(cols, n - r * cols);
+        for (let c = 0; c < inRow; c++) local.push([c - (inRow - 1) / 2, r - (rows - 1) / 2]);
+      }
+    }
+    const world = ([side, back]) => ({ x: x + (rx * side - fx * back) * gap, y: y + (ry * side - fy * back) * gap });
+    const out = new Array(n);
+    const rest = units.map((u, i) => i).filter((i) => units[i] !== commander);
+    if (commander) out[units.indexOf(commander)] = { x, y };
+    rest.sort((a, b) => rank(units[a]) - rank(units[b]));
+    const order = local.map((l, i) => i).sort((a, b) => local[a][1] - local[b][1] || Math.abs(local[a][0]) - Math.abs(local[b][0]));
+    const free = new Set(order);
+    let at = 0;
+    for (let g = 0; g < rest.length;) {
+      // Units of one kind (melee, ranged, other) share the next run of spots.
+      let h = g;
+      while (h < rest.length && rank(units[rest[h]]) === rank(units[rest[g]])) h++;
+      const spots = order.slice(at, at + (h - g));
+      at += h - g;
+      for (const i of spots) free.delete(i);
+      const left = spots.slice();
+      for (const ui of rest.slice(g, h)) {
+        const u = units[ui], ox = u.x - cx, oy = u.y - cy;
+        let best = 0, bd = Infinity;
+        left.forEach((si, k) => {
+          const w = world(local[si]);
+          const d = (w.x - x - ox) ** 2 + (w.y - y - oy) ** 2;
+          if (d < bd) { bd = d; best = k; }
+        });
+        out[ui] = world(local[left[best]]);
+        left.splice(best, 1);
+      }
+      g = h;
+    }
+    for (const u of units) u.fdir = { x: fx, y: fy };
+    return out;
+  }
+
+  // Set the formation of soldiers (and the squads of any sergeants among them), and form up where they stand.
+  cmdFormation(units, formation) {
+    if (!FORMATIONS[formation]) return;
+    units = this.withSquads(units).filter((u) => !u.dead && this.isSoldier(u));
+    for (const u of units) u.formation = formation;
+    const idle = units.filter((u) => !u.order || u.order.type === 'move');
+    if (!idle.length) return;
+    // A group on the move forms up where it was going; otherwise where it stands. With a
+    // commander, he decides: around his spot (or where he is heading).
+    const n = idle.length, c = this.commanderOf(idle);
+    const going = c ? (c.order ? c : null) : idle.find((u) => u.order);
+    const at = going ? { x: going.order.x, y: going.order.y } : c || { x: idle.reduce((s, u) => s + u.x, 0) / n, y: idle.reduce((s, u) => s + u.y, 0) / n };
+    const spots = this.formationSpots(idle, at.x, at.y, formation, going ? null : (c || idle[0]).fdir || { x: 0, y: 1 });
+    idle.forEach((u, i) => this.setOrder(u, { type: 'move', x: clamp(spots[i].x, 4, this.map.w * TILE - 4), y: clamp(spots[i].y, 4, this.map.h * TILE - 4) }));
+  }
+
+  // The units plus every living member of the squads of the sergeants among them.
+  withSquads(units) {
+    if (!units.some((u) => u.def && u.def.sergeant && u.squad && u.squad.length)) return units;
+    const out = units.slice(), have = new Set(units);
+    for (const s of units) {
+      if (!s.def.sergeant || !s.squad) continue;
+      for (const id of s.squad) { const m = this.byId.get(id); if (m && !m.dead && !have.has(m)) { have.add(m); out.push(m); } }
+    }
+    return out;
+  }
+  squadOf(s) { return (s.squad || []).map((id) => this.byId.get(id)).filter((m) => m && !m.dead); }
+  canJoin(u, s) {
+    return u !== s && u.entity === 'unit' && !u.dead && !u.inside && u.owner === s.owner && s.def.sergeant === u.type && u.sgt !== s.id;
+  }
+  // Soldiers of the sergeant's kind join his squad while it has room. Returns those who joined.
+  joinSquad(units, s) {
+    if (!s || s.dead || !s.def.sergeant) return [];
+    s.squad = this.squadOf(s).map((m) => m.id);
+    const joined = [];
+    for (const u of units) {
+      if (s.squad.length >= SQUAD_SIZE) break;
+      if (!this.canJoin(u, s)) continue;
+      this.leaveSquad(u);
+      u.sgt = s.id;
+      u.formation = s.formation || u.formation;
+      s.squad.push(u.id);
+      joined.push(u);
+    }
+    if (joined.length) this.events.push({ type: 'squad', id: s.id, owner: s.owner, n: s.squad.length });
+    return joined;
+  }
+  leaveSquad(u) {
+    const s = u.sgt && this.byId.get(u.sgt);
+    if (s && s.squad) s.squad = s.squad.filter((id) => id !== u.id);
+    u.sgt = 0;
+  }
+  // Right-click a sergeant with soldiers: those of his kind join him and fall in around him.
+  cmdJoinSquad(units, s) {
+    const joined = this.joinSquad(units, s);
+    if (joined.length) this.regroup(s);
+    return joined;
+  }
+  // Each sergeant takes in the nearest soldiers of his kind who have no sergeant yet.
+  cmdFillSquad(sergeants) {
+    let n = 0;
+    for (const s of sergeants) {
+      if (s.dead || !s.def.sergeant) continue;
+      const room = SQUAD_SIZE - this.squadOf(s).length;
+      if (room <= 0) continue;
+      const near = this.entities.filter((u) => u.entity === 'unit' && u.type === s.def.sergeant && !u.sgt && this.canJoin(u, s) &&
+        (!u.order || u.order.type === 'move' || u.order.auto) && dist(u.x, u.y, s.x, s.y) < 20 * TILE)
+        .sort((a, b) => dist(a.x, a.y, s.x, s.y) - dist(b.x, b.y, s.x, s.y)).slice(0, room);
+      const joined = this.joinSquad(near, s);
+      n += joined.length;
+      if (joined.length) this.regroup(s);
+    }
+    return n;
+  }
+  // Sergeants let their squads go; soldiers leave their squads.
+  cmdLeaveSquad(units) {
+    for (const u of units) {
+      if (u.def.sergeant) { for (const m of this.squadOf(u)) m.sgt = 0; u.squad = []; } else if (u.sgt) this.leaveSquad(u);
+    }
+  }
+  // The squad's idle soldiers fall in around their sergeant in their formation.
+  regroup(s) {
+    if (s.order && s.order.type !== 'move') return;
+    const members = this.squadOf(s).filter((m) => !m.inside && (!m.order || m.order.type === 'move'));
+    if (!members.length) return;
+    const at = s.order ? { x: s.order.x, y: s.order.y } : { x: s.x, y: s.y };
+    const group = [s, ...members];
+    const f = s.formation || 'square';
+    const spots = this.formationSpots(group, at.x, at.y, f, s.order ? null : s.fdir || { x: 0, y: 1 });
+    // The sergeant stays on his course; his men take the spots around him.
+    const off = { x: at.x - spots[0].x, y: at.y - spots[0].y };
+    members.forEach((m, i) => {
+      const px = clamp(spots[i + 1].x + off.x, 4, this.map.w * TILE - 4), py = clamp(spots[i + 1].y + off.y, 4, this.map.h * TILE - 4);
+      if (!m.order && dist(m.x, m.y, px, py) < 0.6 * TILE) return;
+      this.setOrder(m, { type: 'move', x: px, y: py });
+    });
+  }
+  // Every half second: who stands in a sergeant's aura, and idle squads that have drifted apart close up.
+  squadStep() {
+    const r = SERGEANT_AURA.radius * TILE;
+    for (const e of this.entities) if (e.entity === 'unit') e.boost = false;
+    for (const s of this.entities) {
+      if (s.entity !== 'unit' || s.dead || !s.def.sergeant || s.inside) continue;
+      this.forEntitiesNear(s.x, s.y, r, (u) => {
+        if (u !== s && u.entity === 'unit' && u.owner === s.owner && this.isSoldier(u) && dist(u.x, u.y, s.x, s.y) <= r) u.boost = true;
+      });
+      if (!s.squad.length) continue;
+      s.squad = this.squadOf(s).map((m) => m.id);
+      if (s.order || this.time - (s.regroupT || 0) < 2) continue;
+      // Fall in again once the fighting is over and someone is out of place.
+      const members = this.squadOf(s);
+      if (members.some((m) => m.order && m.order.type !== 'move')) continue;
+      if (members.some((m) => !m.order && dist(m.x, m.y, s.x, s.y) > 3 * TILE)) { s.regroupT = this.time; this.regroup(s); }
+    }
+  }
+
   // Right-click style command: figure out what the player meant.
   cmdSmart(pid, units, x, y, target) {
-    units = this.withoutCrew(units.filter((u) => u.entity === 'unit' && u.owner === pid && !u.dead));
+    units = this.withoutCrew(this.withSquads(units.filter((u) => u.entity === 'unit' && u.owner === pid && !u.dead)));
     if (!units.length) return null;
+    // Right-click your own sergeant with soldiers of his kind: they join his squad.
+    if (target && target.entity === 'unit' && target.owner === pid && target.def.sergeant && !units.includes(target) &&
+        units.some((u) => this.canJoin(u, target))) {
+      const joined = this.cmdJoinSquad(units, target);
+      const rest = units.filter((u) => !joined.includes(u));
+      if (rest.length) this.cmdMove(rest, x, y);
+      if (joined.length) return 'squad';
+    }
     if (target && target.entity !== 'node' && this.isEnemy(pid, target.owner)) {
       this.cmdAttack(units, target);
       return 'attack';
@@ -1435,6 +1651,8 @@ class Game {
       if (e.entity === 'unit') this.updateUnit(e, dt);
       else this.updateBuilding(e, dt);
     }
+    this.squadT = (this.squadT || 0) - dt;
+    if (this.squadT <= 0) { this.squadT = 0.5; this.squadStep(); }
     this.separate();
     this.updateProjectiles(dt);
     this.removeDead();
@@ -1600,8 +1818,8 @@ class Game {
         u.cooldown = u.def.cooldown;
         u.attackAnim = u.def.siege ? 0.6 : 0.25;
         if (u.def.splash) this.fireStone(u, t);
-        else if (u.def.projectile) this.fireArrow(u, t, this.damage(u.def, t), u.owner);
-        else this.applyDamage(u, t, this.damage(u.def, t));
+        else if (u.def.projectile) this.fireArrow(u, t, this.damage(u.def, t, u), u.owner);
+        else this.applyDamage(u, t, this.damage(u.def, t, u));
       }
       return;
     }
@@ -1621,11 +1839,14 @@ class Game {
     this.follow(u, dt);
   }
 
-  damage(def, target) {
+  // attacker (optional) is the unit striking: near a sergeant it hits harder, and a target
+  // near one of its own sergeants has more armour.
+  damage(def, target, attacker = null) {
     let dmg = def.atk;
     const tags = target.entity === 'unit' ? target.def.tags : ['building'];
     if (def.bonus) for (const tag of tags) dmg += def.bonus[tag] || 0;
-    return Math.max(1, dmg - (target.def.armor || 0));
+    if (attacker && attacker.boost) dmg += Math.max(1, Math.round(dmg * SERGEANT_AURA.atk));
+    return Math.max(1, dmg - (target.def.armor || 0) - (target.boost ? SERGEANT_AURA.armor : 0));
   }
 
   fireArrow(src, target, dmg, owner) {
@@ -1709,6 +1930,8 @@ class Game {
     if (e.entity === 'unit') {
       p.stats.lost++;
       this.releaseFarm(e);
+      // A fallen sergeant's men carry on without him; a fallen soldier leaves a gap in the squad.
+      if (e.def.sergeant) this.cmdLeaveSquad([e]); else if (e.sgt) this.leaveSquad(e);
     } else {
       for (let y = e.ty; y < e.ty + e.size; y++) for (let x = e.tx; x < e.tx + e.size; x++) {
         const i = y * this.map.w + x;

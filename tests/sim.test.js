@@ -130,6 +130,6 @@ test('empire weaknesses apply', () => {
   assert.strictEqual(g.unitDef(0, 'archer').cost.gold, Math.round(S.UNITS.archer.cost.gold * 1.25));
   assert.strictEqual(g.unitDef(1, 'mediumhorse').cost.gold, Math.round(S.UNITS.mediumhorse.cost.gold * 1.25));
   assert.strictEqual(g.unitDef(1, 'knight').cost.gold, S.UNITS.knight.cost.gold);
-  assert.ok(g.unitDef(0, 'manatarms').speed < S.UNITS.manatarms.speed);
+  assert.ok(g.unitDef(0, 'swordsman').speed < S.UNITS.swordsman.speed);
   assert.ok(g.gatherRate(1, 'farm') < g.gatherRate(0, 'farm'));
 });

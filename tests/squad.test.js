@@ -17,14 +17,14 @@ function quiet() {
 const soldiers = (g, type, n, x, y, pid = 0) => Array.from({ length: n }, (_, i) => g.addUnitNear(pid, type, x + (i % 4) * 20, y + Math.floor(i / 4) * 20));
 
 test('every soldier type has a sergeant, trained where his soldiers are', () => {
-  for (const t of ['spearman', 'manatarms', 'archer', 'knight', 'paladin', 'longbowman']) {
+  for (const t of ['spearman', 'swordsman', 'archer', 'knight', 'paladin', 'longbowman']) {
     const k = S.SERGEANTS[t];
     assert.ok(S.UNITS[k], `sergeant for ${t}`);
     assert.strictEqual(S.UNITS[k].sergeant, t);
     assert.ok(S.UNITS[k].hp > S.UNITS[t].hp && S.UNITS[k].atk > S.UNITS[t].atk);
   }
   const g = new S.Game({ seed: 4, empires: ['aldermark', 'valmont'], ai: [false, false] });
-  const where = { barracks: ['spearmansgt', 'manatarmssgt'], archeryrange: ['archersgt'], stable: ['knightsgt'] };
+  const where = { barracks: ['spearmansgt', 'swordsmansgt'], archeryrange: ['archersgt'], stable: ['knightsgt'] };
   for (const [b, list] of Object.entries(where)) for (const k of list) assert.ok(S.BUILDINGS[b].trains.includes(k), `${k} at ${b}`);
   const castle0 = { def: S.BUILDINGS.castle, owner: 0 }, castle1 = { def: S.BUILDINGS.castle, owner: 1 };
   assert.deepStrictEqual([...g.trainable(castle0)], ['paladin', 'paladinsgt']);
@@ -36,8 +36,8 @@ test('every soldier type has a sergeant, trained where his soldiers are', () => 
 
 test('soldiers join a sergeant (at most 10, only his kind) and move with him', () => {
   const { g, x, y } = quiet();
-  const sgt = g.addUnitNear(0, 'manatarmssgt', x, y);
-  const men = soldiers(g, 'manatarms', 12, x + 40, y);
+  const sgt = g.addUnitNear(0, 'swordsmansgt', x, y);
+  const men = soldiers(g, 'swordsman', 12, x + 40, y);
   const archers = soldiers(g, 'archer', 2, x - 60, y);
   assert.strictEqual(g.cmdSmart(0, [...men, ...archers], sgt.x, sgt.y, sgt), 'squad');
   assert.strictEqual(g.squadOf(sgt).length, S.SQUAD_SIZE);
@@ -72,8 +72,8 @@ test('Fill squad takes in nearby soldiers without a sergeant; the squad closes u
 
 test('soldiers near a sergeant hit harder and take less damage', () => {
   const { g, x, y } = quiet();
-  const enemy = g.addUnitNear(1, 'manatarms', x + 30 * S.TILE, y);
-  const a = g.addUnitNear(0, 'manatarms', x, y);
+  const enemy = g.addUnitNear(1, 'swordsman', x + 30 * S.TILE, y);
+  const a = g.addUnitNear(0, 'swordsman', x, y);
   g.buildGrid();
   g.squadStep();
   const plain = g.damage(a.def, enemy, a), taken = g.damage(enemy.def, a, enemy);
@@ -91,9 +91,9 @@ test('soldiers near a sergeant hit harder and take less damage', () => {
 
 test('the leader boosts nearby soldiers a little more than a sergeant; boosts do not add up', () => {
   const { g, x, y } = quiet();
-  const enemy = g.addUnitNear(1, 'manatarms', x + 30 * S.TILE, y);
-  const a = g.addUnitNear(0, 'manatarms', x, y);
-  const sgt = g.addUnitNear(0, 'manatarmssgt', x + 30, y);
+  const enemy = g.addUnitNear(1, 'swordsman', x + 30 * S.TILE, y);
+  const a = g.addUnitNear(0, 'swordsman', x, y);
+  const sgt = g.addUnitNear(0, 'swordsmansgt', x + 30, y);
   const leader = g.entities.find((e) => e.owner === 0 && e.type === 'leader');
   leader.x = x + 10 * S.TILE; leader.y = y; // far away
   g.buildGrid(); g.squadStep();
@@ -115,8 +115,8 @@ test('the leader boosts nearby soldiers a little more than a sergeant; boosts do
 
 test('square, line and square-with-commander formations', () => {
   const { g, x, y } = quiet();
-  const sgt = g.addUnitNear(0, 'manatarmssgt', x, y);
-  const men = soldiers(g, 'manatarms', 8, x + 20, y + 20);
+  const sgt = g.addUnitNear(0, 'swordsmansgt', x, y);
+  const men = soldiers(g, 'swordsman', 8, x + 20, y + 20);
   g.cmdJoinSquad(men, sgt);
   const group = [sgt, ...men];
   const tx = group.reduce((s, u) => s + u.x, 0) / group.length, ty = y + 10 * S.TILE; // marching straight south
@@ -167,9 +167,9 @@ test('the computer trains sergeants and fills their squads', () => {
   const tc = tcOf(g, 1);
   const p = g.players[1];
   for (const r of S.RESOURCES) p.res[r] = 5000;
-  p.techs.menatarms = true;
+  p.techs.swordsmen = true;
   const ai = g.ais[1];
-  for (let i = 0; i < 9; i++) g.addUnitNear(1, 'manatarms', tc.x + 6 * S.TILE, tc.y + 6 * S.TILE);
+  for (let i = 0; i < 9; i++) g.addUnitNear(1, 'swordsman', tc.x + 6 * S.TILE, tc.y + 6 * S.TILE);
   // A Barracks for the AI.
   let b = null;
   for (let r = 6; r < 20 && !b; r++) for (let dy = -r; dy <= r && !b; dy++) for (let dx = -r; dx <= r && !b; dx++) {
@@ -177,8 +177,8 @@ test('the computer trains sergeants and fills their squads', () => {
   }
   ai.rng = () => 0.5; // pick swordsmen
   ai.think();
-  assert.ok(b.queue.some((q) => q.type === 'manatarmssgt'), 'queued a sword sergeant for nine swordsmen');
-  const sgt = g.addUnitNear(1, 'manatarmssgt', tc.x + 6 * S.TILE, tc.y + 6 * S.TILE);
+  assert.ok(b.queue.some((q) => q.type === 'swordsmansgt'), 'queued a sword sergeant for nine swordsmen');
+  const sgt = g.addUnitNear(1, 'swordsmansgt', tc.x + 6 * S.TILE, tc.y + 6 * S.TILE);
   ai.squadT = -99;
   ai.think();
   ai.useArmy();
@@ -187,7 +187,7 @@ test('the computer trains sergeants and fills their squads', () => {
 
 test('a right-drag facing turns the formation, whatever way the group came from', () => {
   const { g, x, y } = quiet();
-  const men = soldiers(g, 'manatarms', 6, x, y);
+  const men = soldiers(g, 'swordsman', 6, x, y);
   for (const u of men) u.formation = 'line';
   // Walk north, but face east: the line must run north-south.
   const tx = x, ty = y - 8 * S.TILE;

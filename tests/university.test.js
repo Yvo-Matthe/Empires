@@ -43,7 +43,7 @@ test('University research strengthens buildings, building speed, towers, catapul
   const p = g.players[0];
   rich(p);
   const uni = place(g, 0, 'university');
-  assert.deepStrictEqual([...g.researchable(uni)].sort(), ['arrowslits', 'cartography', 'masonry', 'siegeengineers', 'treadmillcrane']);
+  assert.deepStrictEqual([...g.researchable(uni)].sort(), ['arrowslits', 'cartography', 'masonry', 'siegecraft', 'siegeengineers', 'treadmillcrane']);
   const tower = place(g, 0, 'tower');
   const house = place(g, 0, 'house');
   house.hp = house.maxHp / 2;
@@ -112,7 +112,7 @@ test('the AI builds a University and researches there', () => {
   g.finishTech(1, 'forging'); g.finishTech(1, 'fletching');
   for (let i = 0; i < 8; i++) {
     const tc = g.entities.find((e) => e.owner === 1 && e.type === 'towncenter');
-    g.addUnit(1, 'manatarms', tc.x + 60, tc.y + 60);
+    g.addUnit(1, 'swordsman', tc.x + 60, tc.y + 60);
   }
   g.time = 900;
   let uni = null;

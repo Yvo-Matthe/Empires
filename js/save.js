@@ -121,6 +121,7 @@ function encodeGame(game) {
 function decodeGame(data) {
   if (!data || !Array.isArray(data.table)) throw new Error('This is not an Empires save');
   if (data.version > SAVE_VERSION) throw new Error('This save comes from a newer version of Empires');
+  data = renameOld(data);
   const consts = constantsIndex().byName;
   const objs = new Array(data.table.length);
   // First make every object empty (so links can point anywhere), then fill them in.

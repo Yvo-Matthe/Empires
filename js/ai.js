@@ -1,6 +1,9 @@
 'use strict';
 // A scripted opponent: grows an economy, builds an army and attacks in waves.
 
+// How long (seconds) the computer saves up for one unlock research before other research may go first.
+const UNLOCK_SAVE = 180;
+
 class AIController {
   constructor(game, pid) {
     this.g = game;
@@ -153,6 +156,9 @@ class AIController {
     // Extra villagers cut the wood that keeps the farms replanted.
     const extra = Math.ceil(this.replantWorkers(blds.filter((b) => b.type === 'farm' && b.complete).length));
     if (peasants.length + queued >= this.diff.workers + extra) return;
+    // Saving food for an unlock research: with most of the workforce there, new men (who would only
+    // enlist) wait until it is paid for.
+    if (this.unlockFood && peasants.length >= this.diff.workers * 0.8 && this.ctx.p.res.food < this.unlockFood + 60) return;
     // As many men as women at first; once there is a Barracks, two men for every woman,
     // because men enlist there.
     const ratio = blds.some((b) => b.def.enlist && b.complete) ? 2 : 1;
@@ -369,6 +375,8 @@ class AIController {
         if (UNLOCK_TECHS[tech]) continue;
         // Blacksmith research waits until there is an army worth arming.
         if ((b.type === 'blacksmith' || b.type === 'university') && this.ctx.army.length < 6) break;
+        // At the University, Siegecraft (for catapults) comes first.
+        if (b.type === TECHS.siegecraft.at && !p.techs.siegecraft) break;
         const cost = g.techCost(this.pid, tech);
         // Bigger farms mean fewer replants, so those come first and need no spare food or wood.
         const spare = TECHS[tech].effect.farmFood ? 0 : 120;
@@ -380,10 +388,12 @@ class AIController {
   // Start the unlock research (UNLOCK_TECHS) that is wanted by now. True when one was started or is
   // being saved for (then no other research starts).
   unlockResearch() {
+    if (!this.unlockSince) this.unlockSince = {};
+    this.unlockFood = 0;
     const g = this.g, { p, blds, army } = this.ctx, t = g.time;
     const has = (type) => this.count(type) > 0;
     const want = {
-      menatarms: true,
+      swordsmen: true,
       chivalry: true,
       husbandry: t > 540 || has('stable'),
       horsebreeding: army.some((u) => u.type === 'knight' || u.type === 'paladin' || u.type === 'knightsgt'),
@@ -392,15 +402,23 @@ class AIController {
       catapults: true,
       fortifications: t > 720,
     };
+    // Siegecraft is learned at the University, which opens after UNIVERSITY_NEEDS researches at the
+    // Blacksmith: once siege is wanted, those count as unlock research too.
+    const uni = BUILDINGS.university.requiresResearch;
+    const toUniversity = want.siegecraft && !p.techs.siegecraft && g.researchDone(this.pid, uni.at) < uni.count;
     for (const b of blds) {
       if (!b.complete || b.research) continue;
       for (const tech of g.researchable(b)) {
-        if (!UNLOCK_TECHS[tech] || !want[tech]) continue;
+        if (!(UNLOCK_TECHS[tech] && want[tech]) && !(toUniversity && b.type === uni.at)) continue;
         const cost = g.techCost(this.pid, tech);
         if (RESOURCES.every((r) => p.res[r] - (cost[r] || 0) >= (r === 'food' || r === 'wood' ? 30 : 0)) && g.cmdResearch(b, tech).ok) return true;
-        // Save up for it: hold back army training (unless a building is already being saved for)
-        // and other research.
+        // Save up for it for a while: hold back army training (unless a building is already being
+        // saved for) and other research. After UNLOCK_SAVE seconds other research may go first, so a
+        // research it can't pay for (short of food, say) does not hold up everything else.
+        const since = this.unlockSince[tech] === undefined ? (this.unlockSince[tech] = g.time) : this.unlockSince[tech];
+        if (g.time - since > UNLOCK_SAVE) continue;
         if (!this.saveFor) this.saveFor = cost;
+        this.unlockFood = cost.food || 0;
         return true;
       }
     }
@@ -488,7 +506,7 @@ class AIController {
       let type = options[0];
       if (b.type === 'barracks') {
         // Militia until Swordsmen are researched (and now and then after, they are cheap and quick).
-        const sword = g.unitUnlocked(this.pid, 'manatarms') && this.rng() < 0.8 ? 'manatarms' : 'militia';
+        const sword = g.unitUnlocked(this.pid, 'swordsman') && this.rng() < 0.8 ? 'swordsman' : 'militia';
         type = enemyCav > 3 && this.rng() < 0.6 ? 'spearman' : this.rng() < 0.65 ? sword : 'spearman';
       }
       if (!options.includes(type) || !g.unitUnlocked(this.pid, type)) continue;

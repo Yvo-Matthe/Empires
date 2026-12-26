@@ -22,8 +22,8 @@ const REALM_MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'J
 // Troops guarding each free town, by how far it lies from the nearest capital (0 = close, 2 = far).
 const FREE_GARRISON = [
   { spearman: 3, archer: 2 },
-  { spearman: 4, archer: 3, manatarms: 2 },
-  { spearman: 5, archer: 4, manatarms: 3, knight: 2 },
+  { spearman: 4, archer: 3, swordsman: 2 },
+  { spearman: 5, archer: 4, swordsman: 3, knight: 2 },
 ];
 const FREE_TOWERS = [1, 1, 2];
 // Every player's king starts in the capital with a small guard.

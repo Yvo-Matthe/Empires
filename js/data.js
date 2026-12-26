@@ -128,9 +128,9 @@ for (const k in UNIVERSITY_TECHS) TECHS[k] = { ...UNIVERSITY_TECHS[k], at: 'univ
 // is done; a building with requiresTech can be placed only then. effect.unlocks lists what a tech
 // opens up (for its description and the AI).
 const UNLOCK_TECHS = {
-  menatarms: { name: 'Swordsmen', icon: '⚔️', at: 'barracks', cost: { food: 50, gold: 75, iron: 50 }, time: 35,
-    effect: { unlocks: ['manatarms'] }, desc: 'Sword drill and mail: the Barracks can train Swordsmen (and their Sword Sergeant).' },
-  siegecraft: { name: 'Siegecraft', icon: '🪵', at: 'barracks', cost: { wood: 150, gold: 75, iron: 50 }, time: 40,
+  swordsmen: { name: 'Swordsmen', icon: '⚔️', at: 'barracks', cost: { food: 50, gold: 75, iron: 50 }, time: 35,
+    effect: { unlocks: ['swordsman'] }, desc: 'Sword drill and mail: the Barracks can train Swordsmen (and their Sword Sergeant).' },
+  siegecraft: { name: 'Siegecraft', icon: '🪵', at: 'university', cost: { wood: 150, gold: 75, iron: 50 }, time: 40,
     effect: { unlocks: ['siegeworkshop'] }, desc: 'Your villagers learn to build a Siege Workshop.' },
   catapults: { name: 'Catapults', icon: '☄️', at: 'siegeworkshop', cost: { wood: 200, gold: 150 }, time: 45,
     effect: { unlocks: ['catapult'] }, desc: 'The Siege Workshop can build catapults.' },
@@ -183,9 +183,9 @@ const UNITS = {
     sight: 6, cost: { wood: 15, gold: 5 }, time: 8, tags: ['infantry'], bonus: { civilian: 2 },
     desc: 'Farmhands with axes and clubs. Cheap and quick to train, but no match for real soldiers. Trained from a man who enlists at the Barracks.',
   },
-  manatarms: {
+  swordsman: {
     name: 'Swordsman', icon: '⚔️', hp: 75, atk: 10, armor: 2, range: 0.4, cooldown: 1.8, speed: 52,
-    sight: 6, cost: { gold: 10, iron: 20 }, time: 14, tags: ['infantry'], bonus: { civilian: 3 }, requiresTech: 'menatarms',
+    sight: 6, cost: { gold: 10, iron: 20 }, time: 14, tags: ['infantry'], bonus: { civilian: 3 }, requiresTech: 'swordsmen',
     desc: 'Armoured swordsman. Solid all-round infantry. Trained from a man who enlists at the Barracks.',
   },
   archer: {
@@ -258,7 +258,7 @@ const LEADER_AURA = { radius: 5, atk: 0.3, armor: 2 };
 // u.boost is 0 (none), 1 (a sergeant's) or 2 (the leader's).
 const AURAS = [null, SERGEANT_AURA, LEADER_AURA];
 const SERGEANTS = {};
-for (const [t, name, men] of [['spearman', 'Spear Sergeant', 'spearmen'], ['militia', 'Militia Captain', 'militia'], ['manatarms', 'Sword Sergeant', 'swordsmen'],
+for (const [t, name, men] of [['spearman', 'Spear Sergeant', 'spearmen'], ['militia', 'Militia Captain', 'militia'], ['swordsman', 'Sword Sergeant', 'swordsmen'],
   ['archer', 'Archer Sergeant', 'archers'], ['knight', 'Knight Sergeant', 'knights'], ['paladin', 'Paladin Sergeant', 'royal paladins'],
   ['longbowman', 'Longbow Sergeant', 'longbowmen']]) {
   const b = UNITS[t], k = t + 'sgt';
@@ -290,7 +290,7 @@ const VILLAGER_ICON = { man: '👨‍🌾', woman: '👩‍🌾' };
 
 // Who can crew a siege engine, which horse pulls it, and how many seconds it takes to switch
 // between Move mode and Attack mode.
-const SIEGE_CREW = ['manatarms'];
+const SIEGE_CREW = ['swordsman'];
 const SIEGE_HORSE = 'heavyhorse';
 const SIEGE_PACK_TIME = 10;
 // A leader sheltering in a Town Center or Castle (BUILDINGS.x.shelter) cannot be reached, heals
@@ -327,8 +327,8 @@ const BUILDINGS = {
   market: { name: 'Market', icon: '⚖️', size: 3, hp: 1400, armor: 2, cost: { wood: 175 }, time: 40, sight: 5, market: true,
     requires: 'mill', desc: 'Buy and sell food, wood, stone and iron for gold. Prices move with every trade.' },
   barracks: { name: 'Barracks', icon: '⚔️', size: 3, hp: 1200, armor: 2, cost: { wood: 175 }, time: 35, sight: 5,
-    trains: ['militia', 'spearman', 'manatarms', 'militiasgt', 'spearmansgt', 'manatarmssgt'], enlist: true,
-    desc: 'Turns men into militia, spearmen and (after research) swordsmen. Also researches Siegecraft for the Siege Workshop. Queue a soldier (you pay only his gear), then right-click the Barracks with a male villager: he goes in and comes out a soldier.' },
+    trains: ['militia', 'spearman', 'swordsman', 'militiasgt', 'spearmansgt', 'swordsmansgt'], enlist: true,
+    desc: 'Turns men into militia, spearmen and (after research) swordsmen. Queue a soldier (you pay only his gear), then right-click the Barracks with a male villager: he goes in and comes out a soldier.' },
   archeryrange: { name: 'Archery Range', icon: '🏹', size: 3, hp: 1200, armor: 2, cost: { wood: 175, gold: 25 },
     time: 35, sight: 5, trains: ['archer', 'archersgt'], requires: 'barracks', enlist: true,
     desc: 'Turns men into archers. Queue an archer (you pay only his bow), then right-click it with a male villager or press Call men.' },
@@ -340,12 +340,12 @@ const BUILDINGS = {
     desc: 'Needs a Mill and the Animal Husbandry research there. Breeds light horses, and medium and heavy horses after research here. Needs two villagers (men or women) working inside: right-click it with them or press Call workers. Each horse takes 1 population. Right-click a horse with a villager or soldier to mount it.' },
   siegeworkshop: { name: 'Siege Workshop', icon: '🛠️', size: 3, hp: 1200, armor: 2, cost: { wood: 200, iron: 50 }, time: 40,
     sight: 5, trains: ['catapult'], requires: 'barracks', requiresTech: 'siegecraft', staff: 2,
-    desc: 'Needs a Barracks and the Siegecraft research there. Builds catapults after the Catapults research here. Needs two villagers (men or women) working inside: right-click it with them or press Call workers. A catapult needs two swordsmen to shoot and a heavy horse to move.' },
+    desc: 'Needs a Barracks, and the Siegecraft research at the University. Builds catapults after the Catapults research here. Needs two villagers (men or women) working inside: right-click it with them or press Call workers. A catapult needs two swordsmen to shoot and a heavy horse to move.' },
   blacksmith: { name: 'Blacksmith', icon: '⚒️', size: 3, hp: 1200, armor: 2, cost: { wood: 150 }, time: 35, sight: 5, requires: 'barracks',
     desc: 'Forge of your realm. Researches better weapons and armour for melee soldiers, better arrows and armour for archers, and horseshoes and barding for horses. Every empire has its own research here and pays more or less for some.' },
   university: { name: 'University', icon: '🎓', size: 3, hp: 1500, armor: 2, cost: { wood: 200, stone: 50 }, time: 45, sight: 5,
     requires: 'blacksmith', requiresResearch: { at: 'blacksmith', count: UNIVERSITY_NEEDS },
-    desc: 'House of learning. Researches stronger buildings, faster building, better tower and castle arrows, siege engineering and maps.' },
+    desc: 'House of learning. Researches stronger buildings, faster building, better tower and castle arrows, Siegecraft (for the Siege Workshop), siege engineering and maps.' },
   tower: { name: 'Watch Tower', icon: '🗼', size: 2, hp: 900, armor: 3, cost: { wood: 25, stone: 125 }, time: 40,
     sight: 9, attack: { atk: 6, range: 7, cooldown: 2, arrows: 1 }, desc: 'Defensive tower that shoots arrows.' },
   castle: {
@@ -392,7 +392,7 @@ const EMPIRES = {
       gather: { farm: 1.15 },
       buildTime: { castle: 0.75 },
       unitCost: { archer: 1.25 },
-      unitSpeed: { spearman: 0.9, manatarms: 0.9 },
+      unitSpeed: { spearman: 0.9, swordsman: 0.9 },
       techCost: { forging: 0.8, ironcasting: 0.8, blastfurnace: 0.8, scalemail: 0.8, chainmail: 0.8, platemail: 0.8,
         fletching: 1.2, paddedjacket: 1.2, leathercoat: 1.2, treadmillcrane: 0.8, siegeengineers: 0.8 },
       noTech: ['bodkin'],
@@ -517,7 +517,7 @@ const CAMPAIGN_DIFFICULTY = {
 // begins, besides the leader (always there). Every player, the computer too, starts the same.
 // army counts soldiers by type; '@unique' is each empire's own unique unit. A preset with
 // forces null keeps the game's usual start (2 men, 2 women, and in a Realm a small royal guard).
-const START_SOLDIERS = ['militia', 'spearman', 'manatarms', 'archer', 'knight', '@unique'];
+const START_SOLDIERS = ['militia', 'spearman', 'swordsman', 'archer', 'knight', '@unique'];
 const START_MAX_EACH = 60; // most men, women or soldiers of one type
 const START_MAX_TOTAL = 150; // most men + women + soldiers together (and never above the player's population limit)
 const START_PRESETS = {
@@ -525,9 +525,9 @@ const START_PRESETS = {
   standard: { name: 'Standard', hint: '2 men and 2 women. In a Realm also 4 spearmen and 2 archers.', forces: null },
   village: { name: 'Big village', hint: '6 men and 6 women, no soldiers.', forces: { men: 6, women: 6, army: {} } },
   warband: { name: 'Small army', hint: '4 men, 4 women, 6 spearmen, 4 swordsmen and 4 archers.',
-    forces: { men: 4, women: 4, army: { spearman: 6, manatarms: 4, archer: 4 } } },
+    forces: { men: 4, women: 4, army: { spearman: 6, swordsman: 4, archer: 4 } } },
   bigarmy: { name: 'Big army', hint: '8 men, 8 women, 12 spearmen, 10 swordsmen, 10 archers, 6 knights and 4 unique units.',
-    forces: { men: 8, women: 8, army: { spearman: 12, manatarms: 10, archer: 10, knight: 6, '@unique': 4 } } },
+    forces: { men: 8, women: 8, army: { spearman: 12, swordsman: 10, archer: 10, knight: 6, '@unique': 4 } } },
 };
 
 // Fog of war chosen before the game starts. 'explore' is the classic fog: black until your
@@ -563,8 +563,26 @@ function cleanPlayerSetup(s) {
 
 // Turns any input (from the menu or the network) into valid starting forces, or null for the usual start.
 // limit: most people in all (never more than START_MAX_TOTAL).
+// Names that changed: old saves (Realm saves, World Campaign, multiplayer worlds, menu settings) are
+// converted when they are opened. Men-at-Arms became Swordsmen.
+const RENAMED = { manatarms: 'swordsman', manatarmssgt: 'swordsmansgt', menatarms: 'swordsmen' };
+// A copy of v with every old name changed: string values (also dotted paths like 'UNITS.manatarms')
+// and object keys. Anything else is copied as it is.
+function renameOld(v) {
+  if (typeof v === 'string') {
+    if (RENAMED[v]) return RENAMED[v];
+    return v.includes('.') && v.length < 200 ? v.split('.').map((s) => RENAMED[s] || s).join('.') : v;
+  }
+  if (v === null || typeof v !== 'object') return v;
+  if (Array.isArray(v)) return v.map(renameOld);
+  const out = {};
+  for (const k of Object.keys(v)) out[RENAMED[k] || k] = renameOld(v[k]);
+  return out;
+}
+
 function cleanStartForces(f, limit = START_MAX_TOTAL) {
   if (!f || typeof f !== 'object') return null;
+  f = renameOld(f);
   let left = Math.max(0, Math.min(START_MAX_TOTAL, Math.floor(Number(limit)) || 0));
   const take = (v) => { const n = Math.min(left, START_MAX_EACH, Math.max(0, Math.floor(Number(v)) || 0)); left -= n; return n; };
   const out = { men: take(f.men), women: take(f.women), army: {} };

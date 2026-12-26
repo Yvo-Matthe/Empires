@@ -19,7 +19,7 @@ function field() {
 }
 // Two swordsmen at the engine.
 function crewUp(g, cat) {
-  const crew = [g.addUnit(0, 'manatarms', cat.x - T, cat.y), g.addUnit(0, 'manatarms', cat.x - T, cat.y + T)];
+  const crew = [g.addUnit(0, 'swordsman', cat.x - T, cat.y), g.addUnit(0, 'swordsman', cat.x - T, cat.y + T)];
   g.cmdCrew(crew, cat);
   return crew;
 }
@@ -90,7 +90,7 @@ test('only swordsmen on foot crew it, two at most, and only a heavy horse pulls 
   const { g, cat, x, y } = field();
   const others = ['spearman', 'peasant', 'knight', 'archer', 'longbowman'].map((t, i) => g.addUnit(0, t, x - T, y + i * 8));
   assert.strictEqual(g.cmdCrew(others, cat).length, 0);
-  const crew = [0, 1, 2].map((i) => g.addUnit(0, 'manatarms', x - 2 * T, y + i * 10));
+  const crew = [0, 1, 2].map((i) => g.addUnit(0, 'swordsman', x - 2 * T, y + i * 10));
   assert.strictEqual(g.cmdCrew(crew, cat).length, 2);
   assert.strictEqual(cat.crew.length, 2);
   const light = g.addUnit(0, 'lighthorse', x + T, y), medium = g.addUnit(0, 'mediumhorse', x + T, y + 10);
@@ -250,10 +250,10 @@ test('the AI staffs its Siege Workshop and Paddock, crews and hitches catapults 
         if (g.canPlace(pid, type, tc.tx + dx, tc.ty + dy)) { g.addBuilding(pid, type, tc.tx + dx, tc.ty + dy, true); placed = true; }
       }
     }
-    for (let i = 0; i < 12; i++) g.addUnit(pid, 'manatarms', tc.x + (i % 4 - 2) * 20, tc.y1 + 40 + Math.floor(i / 4) * 20);
+    for (let i = 0; i < 12; i++) g.addUnit(pid, 'swordsman', tc.x + (i % 4 - 2) * 20, tc.y1 + 40 + Math.floor(i / 4) * 20);
     for (const r in g.players[pid].res) g.players[pid].res[r] += 600;
     // The research for swordsmen, catapults and heavy horses is done too.
-    for (const t of ['menatarms', 'siegecraft', 'catapults', 'horsebreeding', 'warhorses']) g.players[pid].techs[t] = true;
+    for (const t of ['swordsmen', 'siegecraft', 'catapults', 'horsebreeding', 'warhorses']) g.players[pid].techs[t] = true;
   }
   let crewed = 0, cats = 0, stones = 0, pulled = 0;
   for (let i = 0; i < 1200 * 20 && !(cats && crewed && stones); i++) {

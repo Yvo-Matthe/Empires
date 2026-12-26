@@ -60,7 +60,7 @@ test('soldiers holding an undefended town square take the town and its province'
   const tc = g.byId.get(g.siteTC[site.id]);
   // Clear out the garrison and towers, then march in.
   for (const e of g.entities) if (e.owner === g.neutral && e.type !== 'towncenter' && Math.hypot(e.x - tc.x, e.y - tc.y) < 20 * S.TILE) g.kill(e, null);
-  for (let i = 0; i < 4; i++) g.addUnit(0, 'manatarms', tc.x - 40 + i * 20, tc.y + 3 * S.TILE);
+  for (let i = 0; i < 4; i++) g.addUnit(0, 'swordsman', tc.x - 40 + i * 20, tc.y + 3 * S.TILE);
   let events = [];
   for (let i = 0; i < 20 * 30; i++) { g.step(); events.push(...g.events); g.events.length = 0; }
   assert.strictEqual(tc.owner, 0, 'the town is ours');

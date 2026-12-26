@@ -1170,6 +1170,11 @@ class Renderer {
       c.fillStyle = '#d8c070';
       c.beginPath(); c.ellipse(0, -16.5, 6, 1.8, 0, 0, Math.PI * 2); c.fill();
       c.fillRect(-3, -19, 6, 3);
+    } else if (look === 'militia') {
+      // Padded leather cap
+      c.fillStyle = '#6b4a2b';
+      c.beginPath(); c.arc(0, -15, 4.1, Math.PI, 0); c.fill();
+      c.fillRect(-4.1, -15.5, 8.2, 1.5);
     } else if (look === 'archer' || look === 'longbowman') {
       c.fillStyle = look === 'longbowman' ? '#2e5d34' : '#5b6b3a';
       c.beginPath(); c.arc(0, -15, 4.2, Math.PI, 0); c.lineTo(4, -12); c.lineTo(-4, -12); c.fill();
@@ -1216,6 +1221,15 @@ class Renderer {
         c.fillStyle = '#ccc'; c.beginPath(); c.moveTo(4, -18); c.lineTo(3, -23); c.lineTo(6, -18); c.fill();
         c.restore();
         c.fillStyle = shade(col, -0.2); c.beginPath(); c.arc(-5, -6, 4, 0, Math.PI * 2); c.fill();
+        break;
+      case 'militia':
+        // A woodsman's axe
+        c.rotate(-0.7 + swing * 1.6);
+        c.strokeStyle = '#7a5530'; c.lineWidth = 1.8;
+        c.beginPath(); c.moveTo(0, 2); c.lineTo(0, -12); c.stroke();
+        c.fillStyle = '#a9adb2';
+        c.beginPath(); c.moveTo(0, -12); c.lineTo(4.5, -13.5); c.lineTo(4.5, -8); c.lineTo(0, -9); c.closePath(); c.fill();
+        c.restore();
         break;
       case 'manatarms':
       case 'knight':

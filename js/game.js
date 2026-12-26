@@ -497,6 +497,13 @@ class Game {
     const unique = this.players[b.owner].empire.unique;
     return b.def.trains.map((t) => (t === '@unique' ? unique : t === '@uniquesgt' ? SERGEANTS[unique] : t)).filter((t) => UNITS[t]);
   }
+  // Why a player can't train this unit yet ('' when they can): some units need research first.
+  unitLockReason(pid, type) {
+    const tech = UNITS[type] && UNITS[type].requiresTech;
+    if (!tech || this.players[pid].techs[tech]) return '';
+    return `Requires ${TECHS[tech].name} research at the ${BUILDINGS[TECHS[tech].at].name}`;
+  }
+  unitUnlocked(pid, type) { return !this.unitLockReason(pid, type); }
   // A man costs more than a woman: he can enlist at the Barracks.
   manCost(pid) {
     const cm = (this.players[pid].empire.mods.unitCost || {}).peasant || 1;
@@ -515,7 +522,9 @@ class Game {
     const def = BUILDINGS[type], rr = def.requiresResearch;
     const done = rr ? this.researchDone(pid, rr.at) : 0;
     const some = rr ? `${rr.count} researches done at the ${BUILDINGS[rr.at].name}` : '';
-    if (def.requires && !this.hasBuilding(pid, def.requires)) return `Requires ${BUILDINGS[def.requires].name}` + (def.requiresTech ? ` and ${TECHS[def.requiresTech].name} research there` : '') + (rr ? ` with ${some}` : '');
+    const tech = def.requiresTech && !this.players[pid].techs[def.requiresTech] && TECHS[def.requiresTech];
+    if (def.requires && !this.hasBuilding(pid, def.requires)) return `Requires ${BUILDINGS[def.requires].name}` +
+      (tech ? ` and ${tech.name} research ${tech.at === def.requires ? 'there' : `at the ${BUILDINGS[tech.at].name}`}` : '') + (rr ? ` with ${some}` : '');
     if (def.requiresTech && !this.players[pid].techs[def.requiresTech]) return `Requires ${TECHS[def.requiresTech].name} research at the ${BUILDINGS[TECHS[def.requiresTech].at].name}`;
     if (rr && done < rr.count) return `Requires ${some} (${done} of ${rr.count} done)`;
     return '';
@@ -647,7 +656,7 @@ class Game {
   canMount(u) { return u.entity === 'unit' && !u.dead && !u.mount && !u.def.horse && !u.def.siege && u.type !== 'leader'; }
 
   // ---------- siege engines, their crews and horses ----------
-  // Two men-at-arms on foot crew a catapult: without them it cannot shoot or switch modes.
+  // Two swordsmen on foot crew a catapult: without them it cannot shoot or switch modes.
   // A riderless heavy horse pulls it: without one it cannot move. Riders must dismount first.
   canCrew(u) { return u.entity === 'unit' && !u.dead && !u.mount && SIEGE_CREW.includes(u.type); }
   isCrewOf(u, cat) { return !!u && !u.dead && u.order && u.order.type === 'crew' && u.order.target === cat; }
@@ -1445,7 +1454,7 @@ class Game {
       if (rest.length) this.cmdMove(rest, x, y);
       return 'mount';
     }
-    // Right-click your own siege engine with men-at-arms to crew it, or with a heavy horse to pull it.
+    // Right-click your own siege engine with swordsmen to crew it, or with a heavy horse to pull it.
     if (target && target.entity === 'unit' && target.owner === pid && target.def.siege && units.some((u) => this.canCrew(u) || this.canHitch(u))) {
       const crew = this.cmdCrew(units, target);
       const h = this.cmdHitch(units, target);
@@ -1509,6 +1518,7 @@ class Game {
   cmdTrain(b, type, female) {
     const p = this.players[b.owner];
     if (!b.complete || !this.trainable(b).includes(type)) return { error: 'Cannot train that here' };
+    if (!this.unitUnlocked(b.owner, type)) return { error: this.unitLockReason(b.owner, type) };
     if (b.queue.length >= 5) return { error: 'Queue is full' };
     const q = { type, progress: 0 };
     if (UNITS[type].worker) q.female = female === undefined || female === null ? true : !!female;

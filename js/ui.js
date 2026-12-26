@@ -591,7 +591,7 @@ class UI {
       const crews = units.filter((u) => u.def.siege || (u.order && (u.order.type === 'crew' || u.order.type === 'hitch')));
       if (crews.length && !riders.length) {
         out[10] = {
-          icon: '🔓', name: 'Release crew', desc: 'The crew and the horse leave the catapult. Without two men-at-arms it cannot shoot, and without a heavy horse it cannot move.',
+          icon: '🔓', name: 'Release crew', desc: 'The crew and the horse leave the catapult. Without two swordsmen it cannot shoot, and without a heavy horse it cannot move.',
           action: () => this.cmd.dismount(crews),
         };
       }
@@ -636,9 +636,12 @@ class UI {
         }
         continue;
       }
+      // A locked unit shows greyed out with the research it needs; its sergeant stays hidden until then.
+      const lock = g.unitLockReason(this.player, type);
+      if (lock && def.sergeant) continue;
       out.push({
-        icon: def.icon, name: def.name, cost: def.cost, desc: def.desc + ` (HP ${def.hp}, attack ${def.atk}, armor ${def.armor}${def.range > 1 ? `, range ${def.range}` : ''})`,
-        poor: !canAfford(this.me.res, def.cost), action: () => {
+        icon: def.icon, name: def.name, cost: def.cost, desc: def.desc + ` (HP ${def.hp}, attack ${def.atk}, armor ${def.armor}${def.range > 1 ? `, range ${def.range}` : ''})` + (lock ? ` ${lock}.` : ''),
+        disabled: !!lock, poor: !canAfford(this.me.res, def.cost), action: () => {
           const r = this.cmd.train(leastBusy(), type);
           if (r && r.error) this.message(r.error + '.', 'warn');
         },
@@ -822,8 +825,8 @@ class UI {
       }
       if (e.def.siege && e.owner === this.player) {
         const n = e.crew ? e.crew.length : 0;
-        html += e.manned ? `<div class="status">👷 Crew ${n} / ${e.def.crew} men-at-arms: ready</div>`
-          : `<div class="warn">👷 Crew ${n} / ${e.def.crew} men-at-arms: ${n < e.def.crew ? 'right-click it with men-at-arms to crew it' : 'the crew is on its way'}. It cannot shoot or change mode until then.</div>`;
+        html += e.manned ? `<div class="status">👷 Crew ${n} / ${e.def.crew} swordsmen: ready</div>`
+          : `<div class="warn">👷 Crew ${n} / ${e.def.crew} swordsmen: ${n < e.def.crew ? 'right-click it with swordsmen to crew it' : 'the crew is on its way'}. It cannot shoot or change mode until then.</div>`;
         html += e.pulled ? `<div class="status">🐎 A heavy horse pulls it</div>`
           : `<div class="warn">🐎 No heavy horse: it cannot move. Select a heavy horse from the Paddock and right-click the catapult.</div>`;
         if (e.switching) html += `<div class="warn">⏳ ${e.switching.to === 'attack' ? 'Setting up for Attack mode' : 'Packing up for Move mode'}: ${Math.ceil(e.switching.t)} s</div>`;

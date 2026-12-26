@@ -40,6 +40,7 @@ test('a man enlists at the Barracks and comes out a soldier; women cannot', () =
   const g = new S.Game({ seed: 4, ai: [false, false] });
   const b = barracks(g), p = g.players[0];
   p.res.gold = p.res.iron = p.res.food = 500;
+  p.techs.menatarms = true;
   const man = villagers(g, 0, false)[0], woman = villagers(g, 0, true)[0];
   assert.ok(!g.canEnlist(woman, b), 'women do not enlist');
   assert.ok(g.cmdTrain(b, 'manatarms').ok);
@@ -104,6 +105,7 @@ test('every soldier building trains from men: Archery Range, Stable and Castle t
   const g = new S.Game({ seed: 4, ai: [false, false] });
   const p = g.players[0];
   for (const r in p.res) p.res[r] = 2000;
+  for (const t in S.UNLOCK_TECHS) p.techs[t] = true;
   const tc = tcOf(g, 0);
   for (const type of ['archeryrange', 'stable', 'castle']) {
     let b = null;

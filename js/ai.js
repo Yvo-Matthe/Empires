@@ -361,9 +361,12 @@ class AIController {
     const mill = blds.find((b) => b.type === 'mill' && b.complete && !b.research);
     if (mill && g.researchable(mill).includes('farming')) { g.cmdResearch(mill, 'farming'); return; }
     if (peasants.length < 10) return;
+    // Research that unlocks soldiers, horses and buildings comes next, each once it is wanted.
+    if (this.unlockResearch()) return;
     for (const b of blds) {
       if (!b.complete || b.research) continue;
       for (const tech of g.researchable(b)) {
+        if (UNLOCK_TECHS[tech]) continue;
         // Blacksmith research waits until there is an army worth arming.
         if ((b.type === 'blacksmith' || b.type === 'university') && this.ctx.army.length < 6) break;
         const cost = g.techCost(this.pid, tech);
@@ -372,6 +375,36 @@ class AIController {
         if (RESOURCES.every((r) => p.res[r] - (cost[r] || 0) >= (r === 'food' || r === 'wood' ? spare : 0))) { g.cmdResearch(b, tech); return; }
       }
     }
+  }
+
+  // Start the unlock research (UNLOCK_TECHS) that is wanted by now. True when one was started or is
+  // being saved for (then no other research starts).
+  unlockResearch() {
+    const g = this.g, { p, blds, army } = this.ctx, t = g.time;
+    const has = (type) => this.count(type) > 0;
+    const want = {
+      menatarms: true,
+      chivalry: true,
+      husbandry: t > 540 || has('stable'),
+      horsebreeding: army.some((u) => u.type === 'knight' || u.type === 'paladin' || u.type === 'knightsgt'),
+      warhorses: has('siegeworkshop') || army.some((u) => u.type === 'paladin'),
+      siegecraft: t > 600,
+      catapults: true,
+      fortifications: t > 720,
+    };
+    for (const b of blds) {
+      if (!b.complete || b.research) continue;
+      for (const tech of g.researchable(b)) {
+        if (!UNLOCK_TECHS[tech] || !want[tech]) continue;
+        const cost = g.techCost(this.pid, tech);
+        if (RESOURCES.every((r) => p.res[r] - (cost[r] || 0) >= (r === 'food' || r === 'wood' ? 30 : 0)) && g.cmdResearch(b, tech).ok) return true;
+        // Save up for it: hold back army training (unless a building is already being saved for)
+        // and other research.
+        if (!this.saveFor) this.saveFor = cost;
+        return true;
+      }
+    }
+    return false;
   }
 
   // Two villagers on light horses haul wood for the lumberjacks.
@@ -406,9 +439,10 @@ class AIController {
     const free = horses.filter((h) => !army.some((u) => u.order && u.order.type === 'mount' && u.order.target === h));
     const queued = paddock.queue.filter((q) => q.type !== 'lighthorse').length;
     if (knights.length > free.length + queued && paddock.queue.length < 2) {
-      const type = knights.some((u) => u.type === 'paladin') ? 'heavyhorse' : 'mediumhorse';
+      let type = knights.some((u) => u.type === 'paladin') && g.unitUnlocked(this.pid, 'heavyhorse') ? 'heavyhorse' : 'mediumhorse';
       const cost = g.unitDef(this.pid, type).cost;
-      if (RESOURCES.every((r) => p.res[r] >= (cost[r] || 0))) g.cmdTrain(paddock, type);
+      // Until Horse Breeding is done the knights stay on foot.
+      if (g.unitUnlocked(this.pid, type) && RESOURCES.every((r) => p.res[r] >= (cost[r] || 0))) g.cmdTrain(paddock, type);
     }
     for (const h of free) {
       const riders = knights.filter((u) => !(u.order && u.order.type === 'mount'));
@@ -452,8 +486,12 @@ class AIController {
       }
       const options = g.trainable(b);
       let type = options[0];
-      if (b.type === 'barracks') type = enemyCav > 3 && this.rng() < 0.6 ? 'spearman' : this.rng() < 0.65 ? 'manatarms' : 'spearman';
-      if (!options.includes(type)) continue;
+      if (b.type === 'barracks') {
+        // Militia until Swordsmen are researched (and now and then after, they are cheap and quick).
+        const sword = g.unitUnlocked(this.pid, 'manatarms') && this.rng() < 0.8 ? 'manatarms' : 'militia';
+        type = enemyCav > 3 && this.rng() < 0.6 ? 'spearman' : this.rng() < 0.65 ? sword : 'spearman';
+      }
+      if (!options.includes(type) || !g.unitUnlocked(this.pid, type)) continue;
       // A sergeant for every eight soldiers of a kind: he leads them and boosts those around him.
       const sgt = SERGEANTS[type];
       if (sgt && options.includes(sgt)) {
@@ -522,7 +560,7 @@ class AIController {
     for (const u of hands) peasants.splice(peasants.indexOf(u), 1);
   }
 
-  // Every catapult needs two men-at-arms to shoot (take the nearest ones not out fighting) and
+  // Every catapult needs two swordsmen to shoot (take the nearest ones not out fighting) and
   // a heavy horse to move (breed one at the Paddock if none is free).
   crewSiege() {
     const g = this.g, { p, army, blds } = this.ctx;

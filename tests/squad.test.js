@@ -41,7 +41,7 @@ test('soldiers join a sergeant (at most 10, only his kind) and move with him', (
   const archers = soldiers(g, 'archer', 2, x - 60, y);
   assert.strictEqual(g.cmdSmart(0, [...men, ...archers], sgt.x, sgt.y, sgt), 'squad');
   assert.strictEqual(g.squadOf(sgt).length, S.SQUAD_SIZE);
-  assert.ok(archers.every((a) => !a.sgt), 'archers do not join a sergeant-at-arms');
+  assert.ok(archers.every((a) => !a.sgt), 'archers do not join a sword sergeant');
   assert.strictEqual(men.filter((m) => m.sgt === sgt.id).length, 10);
 
   // An order to the sergeant goes to his whole squad.
@@ -167,6 +167,7 @@ test('the computer trains sergeants and fills their squads', () => {
   const tc = tcOf(g, 1);
   const p = g.players[1];
   for (const r of S.RESOURCES) p.res[r] = 5000;
+  p.techs.menatarms = true;
   const ai = g.ais[1];
   for (let i = 0; i < 9; i++) g.addUnitNear(1, 'manatarms', tc.x + 6 * S.TILE, tc.y + 6 * S.TILE);
   // A Barracks for the AI.
@@ -174,9 +175,9 @@ test('the computer trains sergeants and fills their squads', () => {
   for (let r = 6; r < 20 && !b; r++) for (let dy = -r; dy <= r && !b; dy++) for (let dx = -r; dx <= r && !b; dx++) {
     if (g.canPlace(1, 'barracks', tc.tx + dx, tc.ty + dy)) b = g.addBuilding(1, 'barracks', tc.tx + dx, tc.ty + dy, true);
   }
-  ai.rng = () => 0.5; // pick men-at-arms
+  ai.rng = () => 0.5; // pick swordsmen
   ai.think();
-  assert.ok(b.queue.some((q) => q.type === 'manatarmssgt'), 'queued a sergeant-at-arms for nine men-at-arms');
+  assert.ok(b.queue.some((q) => q.type === 'manatarmssgt'), 'queued a sword sergeant for nine swordsmen');
   const sgt = g.addUnitNear(1, 'manatarmssgt', tc.x + 6 * S.TILE, tc.y + 6 * S.TILE);
   ai.squadT = -99;
   ai.think();

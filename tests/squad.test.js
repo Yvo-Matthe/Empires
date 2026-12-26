@@ -159,3 +159,18 @@ test('the computer trains sergeants and fills their squads', () => {
   ai.useArmy();
   assert.ok(g.squadOf(sgt).length >= 9);
 });
+
+test('a right-drag facing turns the formation, whatever way the group came from', () => {
+  const { g, x, y } = quiet();
+  const men = soldiers(g, 'manatarms', 6, x, y);
+  for (const u of men) u.formation = 'line';
+  // Walk north, but face east: the line must run north-south.
+  const tx = x, ty = y - 8 * S.TILE;
+  g.cmdMove(men, tx, ty, false, { x: 1, y: 0 });
+  const xs = men.map((u) => Math.round(u.order.x)), ys = men.map((u) => Math.round(u.order.y));
+  assert.strictEqual(new Set(xs).size, 1, 'one rank, all at the same x');
+  assert.strictEqual(new Set(ys).size, 6);
+  assert.ok(men.every((u) => u.fdir.x === 1 && u.fdir.y === 0));
+  run(g, 20);
+  assert.ok(men.every((u) => !u.order && u.facing === 1), 'they arrive and look east');
+});

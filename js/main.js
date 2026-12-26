@@ -11,7 +11,7 @@ const App = {
 function localCommands(game, pid) {
   return {
     smart: (units, x, y, target) => game.cmdSmart(pid, units, x, y, target),
-    move: (units, x, y, am) => game.cmdMove(units, x, y, am),
+    move: (units, x, y, am, face) => game.cmdMove(units, x, y, am, face),
     stop: (units) => game.cmdStop(units),
     dismount: (units) => game.cmdDismount(units),
     shelter: (units, b) => game.cmdShelter(units, b),

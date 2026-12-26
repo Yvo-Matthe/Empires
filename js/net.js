@@ -194,7 +194,7 @@ function netCommands(net, game, pid) {
       send('smart', { u: ids(units), x, y, tg: target ? target.id : null });
       return target ? (target.entity === 'node' ? 'gather' : game.isEnemy(pid, target.owner) ? 'attack' : target.def && target.def.sergeant && target.owner === pid ? 'squad' : target.def && target.def.horse ? 'mount' : target.def && target.def.siege ? 'crew' : target.def && (target.def.staff || (target.def.upgrade && target.hp >= target.maxHp && game.upgradeSpot(target))) && target.complete ? 'staff' : target.def && target.def.enlist ? 'enlist' : target.entity === 'unit' ? 'haul' : 'build') : 'move';
     },
-    move(units, x, y, attackMove) { send('move', { u: ids(units), x, y, am: !!attackMove }); },
+    move(units, x, y, attackMove, face) { send('move', { u: ids(units), x, y, am: !!attackMove, ...(face ? { fx: face.x, fy: face.y } : {}) }); },
     stop(units) { send('stop', { u: ids(units) }); },
     dismount(units) { send('dismount', { u: ids(units) }); },
     shelter(units, b) { send('shelter', { u: ids(units), b: b.id }); },

@@ -167,7 +167,11 @@ const BUILDINGS = {
     desc: 'Heart of your empire. Trains villagers and accepts every resource. Your leader can take shelter inside.',
   },
   house: { name: 'House', icon: '🏠', size: 2, hp: 500, armor: 1, cost: { wood: 30 }, time: 15, pop: 5, sight: 3,
-    desc: 'Supports 5 population.' },
+    upgrade: { to: 'bighouse', workers: 5, time: 15 },
+    desc: 'Supports 5 population. Send 5 villagers (men or women) inside and it becomes a Big House: the 5 villagers are used up.' },
+  bighouse: { name: 'Big House', icon: '🏘️', size: 2, hp: 900, armor: 2, cost: { wood: 30 }, time: 15, pop: 10, sight: 4,
+    upgrade: { to: 'towncenter', workers: 10, time: 40 },
+    desc: 'An upgraded House that supports 10 population. Send 10 more villagers inside and it becomes a Town Center: the 10 villagers are used up. The Town Center needs room for its 4x4 tiles around the house.' },
   farm: { name: 'Farm', icon: '🌾', size: 3, hp: 300, armor: 0, cost: { wood: 60 }, time: 12, sight: 2, farm: true, requires: 'mill', requiresTech: 'farming',
     walkable: true, desc: 'Needs a Mill and the Farming research. Worked by one villager. Holds 100 food (more with farm upgrades at the Mill), then it is used up. Turn on Auto-replant to replant it for half its wood cost when it runs out.' },
   mill: { name: 'Mill', icon: '🌀', size: 2, hp: 600, armor: 1, cost: { wood: 100 }, time: 20, sight: 4,
@@ -201,6 +205,9 @@ const BUILDINGS = {
     desc: 'Mighty fortress. Turns men into your empire\'s unique unit: queue one, then send in a male villager. Your leader can take shelter inside.',
   },
 };
+
+// A House or Big House (BUILDINGS.x.upgrade) grows into the next building once `workers`
+// villagers have gone inside; they are used up when it is done, `time` seconds later.
 
 // The villager build menu has two pages (grid slots Q W E R / A S D F / Z X C V; X flips
 // the page and V is Stop).

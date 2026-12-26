@@ -65,7 +65,7 @@ test('max population: 200 as usual, or chosen for everyone or for each player', 
   each.updatePop();
   assert.strictEqual(each.players[0].popCap, 50);
   assert.ok(each.players[1].popCap > 200);
-  assert.strictEqual(S.cleanMaxPop('9000'), 500);
+  assert.strictEqual(S.cleanMaxPop('9000'), 4000);
   assert.strictEqual(S.cleanMaxPop(3), 10);
   assert.strictEqual(S.cleanMaxPop('lots'), 200);
 });

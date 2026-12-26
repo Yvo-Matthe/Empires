@@ -2058,7 +2058,9 @@ class Game {
   // Soft collision between units.
   separate() {
     const units = this.entities.filter((e) => e.entity === 'unit' && !e.inside);
-    const cell = 2 * TILE, cols = Math.ceil(this.map.w / 2);
+    // One-tile cells: two units can only touch if they are at most (16 + 16) * 0.85 px apart,
+    // less than a tile, so the 3x3 cells around a unit hold everyone it can touch.
+    const cell = TILE, cols = this.map.w;
     const grid = new Map();
     for (const u of units) {
       const k = Math.floor(u.y / cell) * cols + Math.floor(u.x / cell);

@@ -490,7 +490,7 @@ function initStartForces() {
 // In a multiplayer lobby the host's choice (sent by the server) is shown instead.
 function popOptions(selected) {
   const list = POP_LIMITS.includes(selected) ? POP_LIMITS : [...POP_LIMITS, selected].sort((a, b) => a - b);
-  return list.map((n) => `<option value="${n}" ${n === selected ? 'selected' : ''}>${n}${n === MAX_POP ? ' (usual)' : ''}</option>`).join('');
+  return list.map((n) => `<option value="${n}" ${n === selected ? 'selected' : ''}>${n}${n === MAX_POP ? ' (usual)' : n > 1000 ? ' (can get slow)' : ''}</option>`).join('');
 }
 function presetOptions(selected) {
   return Object.entries(START_PRESETS).map(([k, p]) => `<option value="${k}" ${k === selected ? 'selected' : ''}>${p.name}</option>`).join('') +

@@ -149,6 +149,7 @@ class Match {
       }
       case 'rally': if (own(b) && b.entity === 'building') g.cmdRally(b, num(m.x), num(m.y), target && !target.dead ? target : null); break;
       case 'delete': { const e = lookup(m.id); if (own(e)) g.cmdDelete(e); break; }
+      case 'cheat': { const r = g.cmdCheat(slot, String(m.text || '')); if (r.error) notice(r.error); break; }
     }
   }
 }
@@ -209,7 +210,7 @@ function broadcast(room, msg) { const s = JSON.stringify(msg); for (const p of r
 function roomState(room) {
   broadcast(room, {
     t: 'lobby', code: room.code, difficulty: room.difficulty, max: MAX_PLAYERS, locked: !!room.password, map: room.map, year: room.year,
-    startPreset: room.startPreset, start: room.start, maxPop: room.maxPop, separate: !!room.separate, fog: room.fog,
+    startPreset: room.startPreset, start: room.start, maxPop: room.maxPop, separate: !!room.separate, fog: room.fog, cheats: !!room.cheats,
     players: room.players.map((p) => ({ name: p.name, empire: p.empire, team: p.team, ai: !!p.ai, color: p.color || null, leader: p.leader || null, setup: playerSetup(room, p) })),
   });
   room.players.forEach((p, i) => send(p.ws, { t: 'you', slot: i, host: p.ws === room.host }));
@@ -261,14 +262,14 @@ function startRoom(room) {
   const setups = room.players.map((p) => playerSetup(room, p));
   const start = room.separate ? setups.map((x) => x.start) : room.start;
   const maxPop = room.separate ? setups.map((x) => x.maxPop) : room.maxPop;
-  const fog = room.fog;
-  const game = new S.Game({ seed, empires, teams, ai, difficulty: room.difficulty, viewer: -1, realm, start, maxPop, fog, colors, leaders });
+  const fog = room.fog, cheats = !!room.cheats;
+  const game = new S.Game({ seed, empires, teams, ai, difficulty: room.difficulty, viewer: -1, realm, start, maxPop, fog, colors, leaders, cheats });
   game.players.forEach((p, i) => { p.name = names[i]; });
   room.match = new Match(game);
   room.players.forEach((p, i) => {
     p.slot = i;
     if (p.ws) room.match.seat(p.ws, i);
-    send(p.ws, { t: 'start', seed, empires, names, teams, ai, difficulty: room.difficulty, you: i, realm, start, maxPop, fog, colors, leaders });
+    send(p.ws, { t: 'start', seed, empires, names, teams, ai, difficulty: room.difficulty, you: i, realm, start, maxPop, fog, colors, leaders, cheats });
   });
   room.match.start();
 }
@@ -352,6 +353,9 @@ function roomMessage(ws, room, m) {
       if (p) { p.setup = S.cleanPlayerSetup(m.setup); roomState(room); }
       break;
     }
+    case 'cheats':
+      if (isHost && !room.match) { room.cheats = !!m.on; roomState(room); }
+      break;
     case 'fog':
       if (isHost && !room.match && Object.hasOwn(S.FOG_MODES, m.fog)) { room.fog = m.fog; roomState(room); }
       break;
@@ -369,8 +373,12 @@ function roomMessage(ws, room, m) {
         startRoom(room);
       }
       break;
+    // Chat to everyone in the room, or only to your own team (m.team).
     case 'chat':
-      if (me) broadcast(room, { t: 'chat', from: me.name, text: String(m.text || '').slice(0, 200) });
+      if (me) {
+        const msg = JSON.stringify({ t: 'chat', from: me.name, text: String(m.text || '').slice(0, 200), team: !!m.team });
+        for (const p of room.players) if (!m.team || p.team === me.team) send(p.ws, msg);
+      }
       break;
   }
 }
@@ -560,7 +568,7 @@ wss.on('connection', (ws, req) => {
     switch (m.t) {
       case 'create': {
         leaveAll(ws);
-        const r = { kind: 'room', code: newCode(), players: [], match: null, host: ws, difficulty: 'normal', map: 'skirmish', year: 'long', startPreset: 'standard', start: null, fog: S.cleanFog(m.fog),
+        const r = { kind: 'room', code: newCode(), players: [], match: null, host: ws, difficulty: 'normal', map: 'skirmish', year: 'long', startPreset: 'standard', start: null, fog: S.cleanFog(m.fog), cheats: !!m.cheats,
           password: hashPassword(cleanPassword(m.password)) };
         setForces(r, m.startPreset, m.start);
         r.maxPop = S.cleanMaxPop(m.maxPop);
@@ -615,8 +623,9 @@ wss.on('connection', (ws, req) => {
       case 'chat':
         if (ws.world) {
           const me = ws.world.players.find((p) => p.ws === ws);
-          const msg = { t: 'chat', from: me ? me.name : '?', text: String(m.text || '').slice(0, 200) };
-          for (const p of ws.world.players) send(p.ws, msg);
+          // Team chat in a world goes to the players who rule the same country.
+          const msg = { t: 'chat', from: me ? me.name : '?', text: String(m.text || '').slice(0, 200), team: !!m.team };
+          for (const p of ws.world.players) if (!m.team || (me && p.country === me.country)) send(p.ws, msg);
           return;
         }
         break;

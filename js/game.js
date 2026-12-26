@@ -6,7 +6,7 @@ const GRID_CELL = 8; // tiles per side of an entity bucket
 const CREW_REACH = 3 * TILE; // how close a crew member must stand for a siege engine to work
 
 class Game {
-  constructor({ seed = 1, empires = ['aldermark', 'valmont'], difficulty = 'normal', ai = [false, true], teams, viewer, battle, realm, start, maxPop, fog, colors, leaders } = {}) {
+  constructor({ seed = 1, empires = ['aldermark', 'valmont'], difficulty = 'normal', ai = [false, true], teams, viewer, battle, realm, start, maxPop, fog, colors, leaders, cheats } = {}) {
     if (empires.length < 2 || empires.length > MAX_PLAYERS) throw new Error(`A game needs 2-${MAX_PLAYERS} players`);
     // Players on the same team are allies; by default everyone fights alone.
     teams = teams || empires.map((_, i) => i + 1);
@@ -42,6 +42,8 @@ class Game {
     this.viewer = viewer !== undefined ? viewer : ai.indexOf(false);
     // Fog of war mode chosen in the menu (FOG_MODES): explore, reveal or dark.
     this.fog = cleanFog(fog);
+    // Cheat codes allowed in this game (menu option; the host's choice in multiplayer).
+    this.cheats = !!cheats;
     this.defCache = new Map();
     this.pathCache = new Map(); // recent long paths, shared by nearby units
     this.market = { ...MARKET.base }; // gold per lot, shared by everyone
@@ -1577,6 +1579,18 @@ class Game {
 
   cmdRally(b, x, y, target) {
     b.rally = { x, y, target: target || null };
+  }
+
+  // A cheat code typed in the chat (CHEAT_CODES): only when this game allows cheats.
+  // Everyone hears about it (event 'cheat'), so nobody cheats in secret.
+  cmdCheat(pid, text) {
+    const code = cheatCode(text), p = this.players[pid];
+    if (!code || !p || p.neutral || p.defeated) return { error: 'That is not a cheat code' };
+    if (!this.cheats) return { error: 'Cheat codes are off in this game' };
+    const res = CHEAT_CODES[code];
+    p.res[res] += CHEAT_AMOUNT;
+    this.events.push({ type: 'cheat', owner: pid, code, res, amount: CHEAT_AMOUNT });
+    return { ok: true, res, amount: CHEAT_AMOUNT };
   }
 
   cmdDelete(e) {

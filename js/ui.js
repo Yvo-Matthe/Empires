@@ -56,6 +56,10 @@ class UI {
     } else if (ev.type === 'council') {
       const mine = ev.votes[this.player];
       this.message(`🗳️ The World Council of ${ev.year} has met: you have ${mine} of ${ev.total} votes, ${ev.need} are needed.`, ev.winTeam === null ? '' : 'good');
+    } else if (ev.type === 'cheat') {
+      const what = `+${ev.amount} ${RES_ICON[ev.res]} ${ev.res}`;
+      if (ev.owner === this.player) this.message(`🪄 Cheat code ${ev.code}: ${what}!`, 'good');
+      else this.message(`🪄 ${this.ownerName(ev.owner)} used a cheat code: ${what}.`, 'warn');
     } else if (ev.type === 'impact') {
       this.r.puffs.push({ x: ev.x, y: ev.y, t: performance.now() });
     } else if (ev.type === 'farm' && ev.owner === this.player && ev.what !== 'replanted') {
@@ -315,13 +319,17 @@ class UI {
 
   onKey(e) {
     if (document.activeElement && document.activeElement.tagName === 'INPUT') {
-      if (e.key === 'Enter' && document.activeElement.id === 'chat-input') this.sendChat();
-      if (e.key === 'Escape') document.activeElement.blur();
+      const inChat = document.activeElement.id === 'chat-input';
+      if (e.key === 'Enter' && inChat) this.sendChat();
+      // Tab switches the chat between everyone and your own team.
+      if (e.key === 'Tab' && inChat && this.multiplayer) { e.preventDefault(); $('chat-to').value = $('chat-to').value === 'team' ? 'all' : 'team'; }
+      if (e.key === 'Escape') { document.activeElement.blur(); if (inChat) this.closeChat(); }
       return;
     }
     const k = e.key;
     this.keys.add(k);
-    if (k === 'Enter' && this.multiplayer) { $('chat').classList.remove('hidden'); $('chat-input').focus(); e.preventDefault(); return; }
+    // Enter opens the chat: talk to the others, or type a cheat code (single player too).
+    if (k === 'Enter') { this.openChat(); e.preventDefault(); return; }
     if (k === 'Escape') { if (this.placing || this.mode) { this.placing = null; this.mode = null; } else this.select([]); return; }
     if ((k === 'p' || k === 'P' || k === 'F10') && this.onPause) { e.preventDefault(); this.onPause(); return; }
     if (k === 'Delete') { for (const s of this.selection) if (s.owner === this.player) this.cmd.del(s); this.select([]); return; }
@@ -382,13 +390,33 @@ class UI {
     this.r.centerOn(u.x, u.y);
   }
 
-  sendChat() {
-    const inp = $('chat-input');
-    const text = inp.value.trim();
-    if (text && this.cmd.chat) this.cmd.chat(text);
-    inp.value = '';
-    inp.blur();
+  openChat() {
+    $('chat-to').classList.toggle('hidden', !this.multiplayer);
+    $('chat-input').placeholder = this.multiplayer ? 'Say something… (Enter to send, Tab: everyone / team)'
+      : this.game.cheats ? 'Type a cheat code… (Enter)' : 'Type a message… (Enter)';
+    $('chat').classList.remove('hidden');
+    $('chat-input').focus();
+  }
+
+  closeChat() {
+    $('chat-input').value = '';
+    $('chat-input').blur();
     $('chat').classList.add('hidden');
+  }
+
+  sendChat() {
+    const text = $('chat-input').value.trim();
+    const team = this.multiplayer && $('chat-to').value === 'team';
+    this.closeChat();
+    if (!text) return;
+    // A cheat code is never sent as chat: the game checks it, and tells everyone when it works.
+    if (cheatCode(text)) {
+      const r = this.cmd.cheat ? this.cmd.cheat(text) : { error: 'Cheat codes are off in this game' };
+      if (r && r.error) this.message(`${r.error}.`, 'warn');
+      return;
+    }
+    if (this.multiplayer && this.cmd.chat) this.cmd.chat(text, team);
+    else this.message(`${this.game.leaderName(this.player)}: ${text}`, 'chat');
   }
 
   // ---------- per-frame ----------

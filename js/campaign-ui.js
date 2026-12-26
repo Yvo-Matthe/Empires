@@ -319,7 +319,7 @@ class CampaignUI {
       e.stopPropagation();
       if (e.key !== 'Enter') return;
       const text = e.target.value.trim();
-      if (text && this.net) this.net.send({ t: 'chat', text });
+      if (text && this.net) this.net.send({ t: 'chat', text, team: $('cmp-chat-to').value === 'team' });
       e.target.value = '';
     };
     this.bindNet();
@@ -331,7 +331,7 @@ class CampaignUI {
     this.net.on('chat', (m) => {
       this.chat.push(m);
       if (this.chat.length > 30) this.chat.shift();
-      this.toast(`${m.from}: ${m.text}`);
+      this.toast(`${m.team ? '[Country] ' : ''}${m.from}: ${m.text}`);
       this.refresh();
     });
   }
@@ -611,7 +611,7 @@ class CampaignUI {
         this.selArmy = id; this.refresh();
       };
     });
-    const chat = this.chat.slice(-6).map((m) => `<div><b>${escapeHtml(m.from)}:</b> ${escapeHtml(m.text)}</div>`).join('');
+    const chat = this.chat.slice(-6).map((m) => `<div>${m.team ? '<span class="muted">[Country]</span> ' : ''}<b>${escapeHtml(m.from)}:</b> ${escapeHtml(m.text)}</div>`).join('');
     $('cmp-log').innerHTML = chat + s.log.slice(-14).reverse().map((l) => `<div><span class="muted">${w.dateText(l.t).replace(/^(\w{3})\w*/, '$1')}</span> ${l.text}</div>`).join('');
   }
 

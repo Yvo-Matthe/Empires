@@ -444,9 +444,9 @@ function cleanFog(f) { return Object.hasOwn(FOG_MODES, f) ? f : 'explore'; }
 
 // Population limit chosen before the game starts, for everyone or for each player apart.
 // Houses, Town Centers and Castles still give the room; this is the most they can give.
-const POP_LIMITS = [10, 25, 50, 75, 100, 150, 200, 250, 300, 400, 500];
+const POP_LIMITS = [10, 25, 50, 75, 100, 150, 200, 250, 300, 400, 500, 750, 1000, 1500, 2000, 3000, 4000];
 const MIN_POP_LIMIT = 10;
-const MAX_POP_LIMIT = 500;
+const MAX_POP_LIMIT = 4000;
 function cleanMaxPop(n) {
   const v = Math.floor(Number(n));
   return Number.isFinite(v) && v > 0 ? Math.min(MAX_POP_LIMIT, Math.max(MIN_POP_LIMIT, v)) : MAX_POP;

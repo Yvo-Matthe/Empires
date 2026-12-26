@@ -96,7 +96,7 @@ class CampaignUI {
     this.img.width = WORLD_W; this.img.height = WORLD_H;
   }
 
-  ownerColor(owner) { return this.w.empireOf(owner).color; }
+  ownerColor(owner) { return this.w.colorOf(owner); }
 
   paintRegions() {
     const g = this.img.getContext('2d');
@@ -409,7 +409,7 @@ class CampaignUI {
       const units = Object.entries(army.units).filter(([, n]) => n > 0).map(([t, n]) => `${UNITS[t].icon} ${n} ${UNITS[t].name}`);
       if (army.general) units.unshift(`⭐ General ${army.general}`);
       if (army.leader) units.unshift(`👑 ${e.leader}`);
-      return `<div class="side" style="--pc:${e.color}"><h3>${e.name}</h3><ul>${units.map((u) => `<li>${u}</li>`).join('')}</ul></div>`;
+      return `<div class="side" style="--pc:${w.colorOf(army.owner)}"><h3>${e.name}</h3><ul>${units.map((u) => `<li>${u}</li>`).join('')}</ul></div>`;
     };
     const odds = Math.round(w.odds(b) * 100);
     const mine = a.owner === this.me ? a : d;
@@ -529,7 +529,7 @@ class CampaignUI {
   refresh() {
     const w = this.w, s = this.s, me = w.empireOf(this.me), now = this.now();
     const v = w.votes();
-    $('cmp-top-info').innerHTML = `<span class="crest" style="--pc:${me.color}"></span><b>${me.name}</b>
+    $('cmp-top-info').innerHTML = `<span class="crest" style="--pc:${this.ownerColor(this.me)}"></span><b>${me.name}</b>
       <span>📅 ${w.dateText(now)}</span><span>🪙 ${s.gold[this.me]} <small>(+${w.income(this.me)} per month)</small></span>
       <span>🏰 ${s.provinces.filter((p) => p.owner === this.me).length} provinces</span>
       <span>🗳️ ${v.counts[this.me]} / ${v.need} votes <small>(Council in ${fmtDuration(s.yearLen - (now % s.yearLen))})</small></span>
@@ -544,7 +544,7 @@ class CampaignUI {
       const p = w.province(this.selProv);
       const owner = w.empireOf(p.owner);
       const vote = v.byProv[p.id];
-      html += `<h2>${p.name}${p.capital ? ' 🏰' : ''}</h2><div class="muted">Held by <b style="color:${owner.color}">${owner.name}</b> · 🪙 ${w.provinceIncome(p.id)} per month ·
+      html += `<h2>${p.name}${p.capital ? ' 🏰' : ''}</h2><div class="muted">Held by <b style="color:${this.ownerColor(p.owner)}">${owner.name}</b> · 🪙 ${w.provinceIncome(p.id)} per month ·
         🗳️ ${p.capital ? CAPITAL_VOTES : 1} vote${p.capital ? 's' : ''} for ${vote === null ? 'nobody yet' : `<b style="color:${this.ownerColor(vote)}">${w.empireOf(vote).name}</b>`}</div>`;
       if (p.owner === REBELS) {
         html += `<h3>Favor of the free lords</h3>${COUNTRIES.map((o) => `<div class="favor"><span style="color:${this.ownerColor(o)}">${w.empireOf(o).name}</span>
@@ -567,10 +567,9 @@ class CampaignUI {
     const sel = this.selArmy && w.army(this.selArmy);
     if (sel && !shown.includes(sel)) shown.unshift(sel);
     for (const a of shown) {
-      const e = w.empireOf(a.owner);
       const list = Object.entries(a.units).filter(([, n]) => n > 0).map(([t, n]) => `<li>${UNITS[t].icon} ${n} × ${UNITS[t].name}</li>`).join('');
       const mine = a.owner === this.me, busy = !!w.battleOf(a.id);
-      html += `<div class="army ${a.id === this.selArmy ? 'sel' : ''}" data-id="${a.id}" style="--pc:${e.color}">
+      html += `<div class="army ${a.id === this.selArmy ? 'sel' : ''}" data-id="${a.id}" style="--pc:${this.ownerColor(a.owner)}">
         <div><b>${a.leader ? '👑 ' : a.general ? '⭐ ' : ''}${w.armyName(a)}</b> <span class="muted">strength ${Math.round(w.power(a))}</span></div>
         <div class="muted">${this.armyStatus(a)}</div>
         <ul>${list || '<li class="muted">No other troops</li>'}</ul>

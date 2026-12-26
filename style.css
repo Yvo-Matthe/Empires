@@ -27,6 +27,13 @@ h1 { font-size: 64px; letter-spacing: 12px; margin: 0; color: var(--gold); text-
 .subtitle { font-style: italic; color: var(--muted); font-size: 20px; margin-bottom: 18px; }
 h2 { color: var(--gold); font-weight: normal; letter-spacing: 2px; }
 .cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 16px; margin-bottom: 24px; }
+.color-row { display: flex; align-items: center; gap: 12px; margin: -8px 0 20px; color: var(--muted); }
+.color-picks { display: flex; gap: 8px; }
+.swatch { width: 30px; height: 30px; padding: 0; border-radius: 50%; background: var(--sw); border: 2px solid #1a140e; box-shadow: 0 0 0 1px #5a4630; cursor: pointer; }
+.swatch:hover { box-shadow: 0 0 0 2px #c9b48a; }
+.swatch.selected { box-shadow: 0 0 0 3px #fff, 0 0 12px var(--sw); }
+#color-name { color: var(--text); min-width: 60px; }
+.color-sel { border-left: 14px solid var(--sw); }
 .empire-card { text-align: left; padding: 18px; background: linear-gradient(#2e241a, #1f1912); border: 2px solid #5a4630; border-radius: 8px; position: relative; }
 .empire-card.selected { border-color: var(--pc); box-shadow: 0 0 0 2px var(--pc), 0 0 24px color-mix(in srgb, var(--pc) 50%, transparent); }
 .empire-card h3 { margin: 0 0 2px 54px; color: var(--text); }

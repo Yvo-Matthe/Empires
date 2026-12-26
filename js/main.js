@@ -4,6 +4,7 @@
 const App = {
   session: null, // { game, renderer, ui, mode: 'sp' | 'mp', net, paused }
   empire: 'aldermark',
+  color: null, // banner color picked in the menu (PLAYER_COLORS), null = the empire's own
   net: null,
   lobby: null,
 };
@@ -58,6 +59,11 @@ function buildMenu() {
     cards.appendChild(card);
   }
   selectEmpire(App.empire);
+  try { App.color = cleanColor(localStorage.getItem('empires.color')); } catch { /* storage unavailable */ }
+  $('color-picks').innerHTML = PLAYER_COLORS.map((c) =>
+    `<button class="swatch" data-c="${c}" style="--sw:${c}" title="${COLOR_NAMES[c]}"></button>`).join('');
+  $('color-picks').querySelectorAll('.swatch').forEach((b) => { b.onclick = () => selectColor(b.dataset.c); });
+  showColor();
 
   document.querySelectorAll('.tab').forEach((t) => {
     t.onclick = () => {
@@ -88,7 +94,7 @@ function buildMenu() {
   $('realm-year').value = 'hour';
   $('mp-year').value = 'long'; // multiplayer worlds run for hours: one Council vote every 4 hours
   $('cmp-new').onclick = () => openCampaign(new World({
-    empire: App.empire, seed: Math.floor(Math.random() * 1e6), yearLen: yearLength($('cmp-year').value), humans: [0], difficulty: $('cmp-difficulty').value,
+    empire: App.empire, colors: [App.color, null], seed: Math.floor(Math.random() * 1e6), yearLen: yearLength($('cmp-year').value), humans: [0], difficulty: $('cmp-difficulty').value,
   }), {});
   $('cmp-continue').onclick = () => { const st = loadCampaignSave(); if (st) openCampaign(new World({ state: st, humans: [0] }), {}); };
   $('cmp-over-menu').onclick = () => { $('cmp-over').classList.add('hidden'); leaveCampaign(); };
@@ -129,7 +135,7 @@ function openCampaign(world, { me = 0, net = null } = {}) {
   App.campaignUI = new CampaignUI(world, {
     me, net,
     onBattle: (setup) => {
-      const game = new Game({ seed: setup.seed, empires: setup.empires, ai: [false, true], battle: setup.battle, difficulty: 'normal' });
+      const game = new Game({ seed: setup.seed, empires: setup.empires, colors: setup.colors, ai: [false, true], battle: setup.battle, difficulty: 'normal' });
       game.battleName = setup.name;
       launch(game, 0, localCommands(game, 0), 'sp');
       App.session.campaign = true;
@@ -169,7 +175,21 @@ function returnToCampaign(retreat) {
 function selectEmpire(key) {
   App.empire = key;
   document.querySelectorAll('.empire-card').forEach((c) => c.classList.toggle('selected', c.dataset.key === key));
+  if ($('color-picks').firstChild) showColor();
   if (App.net && App.lobby) App.net.send({ t: 'empire', empire: key });
+}
+
+// Your banner color. Until you pick one it follows the empire you chose.
+function selectColor(c) {
+  App.color = cleanColor(c);
+  try { localStorage.setItem('empires.color', App.color || ''); } catch { /* storage unavailable */ }
+  showColor();
+  if (App.net && App.lobby) App.net.send({ t: 'color', color: App.color });
+}
+function showColor() {
+  const c = App.color || EMPIRES[App.empire].color;
+  document.querySelectorAll('#color-picks .swatch').forEach((b) => b.classList.toggle('selected', b.dataset.c === c));
+  $('color-name').textContent = COLOR_NAMES[c] || '';
 }
 
 function showScreen(id) {
@@ -184,6 +204,7 @@ function startSinglePlayer() {
   const game = new Game({
     seed: Math.floor(Math.random() * 1e9),
     empires: [App.empire, other],
+    colors: [App.color, null],
     difficulty: $('difficulty').value,
     ai: [false, true],
     ...gameSetup(2),
@@ -202,7 +223,7 @@ function startRealm() {
     try {
       const other = PLAYABLE_EMPIRES.find((k) => k !== App.empire) || App.empire;
       const game = new Game({
-        seed: Math.floor(Math.random() * 1e9), empires: [App.empire, other], difficulty: $('realm-difficulty').value, ai: [false, true],
+        seed: Math.floor(Math.random() * 1e9), empires: [App.empire, other], colors: [App.color, null], difficulty: $('realm-difficulty').value, ai: [false, true],
         realm: { size: realmSize($('realm-size').value), yearLen: yearLength($('realm-year').value) },
         ...gameSetup(2),
         fog: $('fog-mode').value,
@@ -381,7 +402,7 @@ async function mpConnect(first) {
       setMpStatus('Disconnected.', true);
     });
   }
-  App.net.send({ ...first, name, empire: App.empire, password: $('mp-pw').value, serverPassword: $('mp-server-pw').value });
+  App.net.send({ ...first, name, empire: App.empire, color: App.color, password: $('mp-pw').value, serverPassword: $('mp-server-pw').value });
   setMpStatus('');
 }
 
@@ -410,20 +431,25 @@ function renderLobby() {
   }
   $('mp-room-code').textContent = l.code;
   $('mp-room-lock').classList.toggle('hidden', !l.locked);
-  const used = [];
+  const colors = resolveColors(l.players.map((p) => p.empire), l.players.map((p) => p.color));
   const rows = [];
   for (let i = 0; i < l.max; i++) {
     const p = l.players[i];
-    if (!p) { rows.push(`<tr class="open"><td colspan="4">Open slot: share the code or add an AI player</td></tr>`); continue; }
+    if (!p) { rows.push(`<tr class="open"><td colspan="5">Open slot: share the code or add an AI player</td></tr>`); continue; }
     const editable = i === App.slot || (App.host && p.ai);
-    const color = pickColor(EMPIRES[p.empire].color, used);
+    const color = colors[i];
+    // Colors someone else already flies are left out, so no two players look alike.
+    const taken = colors.filter((c, j) => j !== i);
+    const colorSel = `<select class="color-sel" data-i="${i}" data-f="color" style="--sw:${color}" ${editable ? '' : 'disabled'}>${PLAYER_COLORS
+      .filter((c) => c === color || !taken.includes(c))
+      .map((c) => `<option value="${c}" style="background:${c}" ${c === color ? 'selected' : ''}>${COLOR_NAMES[c]}</option>`).join('')}</select>`;
     const empireSel = `<select data-i="${i}" data-f="empire" ${editable ? '' : 'disabled'}>${PLAYABLE_EMPIRES
       .map((k) => `<option value="${k}" ${k === p.empire ? 'selected' : ''}>${EMPIRES[k].name}</option>`).join('')}</select>`;
     const teamSel = `<select data-i="${i}" data-f="team" ${editable ? '' : 'disabled'}>${Array.from({ length: l.max }, (_, t) =>
       `<option value="${t + 1}" ${t + 1 === p.team ? 'selected' : ''}>Team ${t + 1}</option>`).join('')}</select>`;
-    const who = `<span class="dot" style="background:${color}"></span><b>${escapeHtml(p.name)}</b>${p.ai ? ' 🤖' : ''}${i === App.slot ? ' (you)' : ''}`;
+    const who = `<b>${escapeHtml(p.name)}</b>${p.ai ? ' 🤖' : ''}${i === App.slot ? ' (you)' : ''}`;
     const remove = App.host && p.ai ? `<button class="remove" data-i="${i}" title="Remove AI player">✕</button>` : '';
-    rows.push(`<tr><td>${who}</td><td>${empireSel}</td><td>${teamSel}</td><td>${remove}</td></tr>`);
+    rows.push(`<tr><td>${who}</td><td>${colorSel}</td><td>${empireSel}</td><td>${teamSel}</td><td>${remove}</td></tr>`);
   }
   $('mp-players').innerHTML = rows.join('');
   $('mp-players').querySelectorAll('select').forEach((sel) => {
@@ -431,6 +457,7 @@ function renderLobby() {
       const i = +sel.dataset.i, f = sel.dataset.f, v = f === 'team' ? +sel.value : sel.value;
       if (i === App.slot) {
         if (f === 'empire') selectEmpire(v);
+        else if (f === 'color') selectColor(v);
         else App.net.send({ t: 'team', team: v });
       } else App.net.send({ t: 'setAi', i, [f]: v });
     };
@@ -655,7 +682,7 @@ function showStartForces() {
 function escapeHtml(s) { return String(s).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`); }
 
 function mpStart(m) {
-  const game = new Game({ seed: m.seed, empires: m.empires, ai: m.ai, teams: m.teams, difficulty: m.difficulty, viewer: m.you, battle: m.battle, realm: m.realm, start: m.start, maxPop: m.maxPop, fog: m.fog });
+  const game = new Game({ seed: m.seed, empires: m.empires, ai: m.ai, teams: m.teams, difficulty: m.difficulty, viewer: m.you, battle: m.battle, realm: m.realm, start: m.start, maxPop: m.maxPop, fog: m.fog, colors: m.colors });
   game.ais = game.players.map(() => null); // the server plays the AI players
   game.battleName = m.battleName;
   $('cmp-battle').classList.add('hidden');

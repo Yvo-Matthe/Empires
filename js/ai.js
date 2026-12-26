@@ -487,7 +487,7 @@ class AIController {
       const options = g.trainable(b);
       let type = options[0];
       if (b.type === 'barracks') {
-        // Militia until Men-at-Arms are researched (and now and then after, they are cheap and quick).
+        // Militia until Swordsmen are researched (and now and then after, they are cheap and quick).
         const sword = g.unitUnlocked(this.pid, 'manatarms') && this.rng() < 0.8 ? 'manatarms' : 'militia';
         type = enemyCav > 3 && this.rng() < 0.6 ? 'spearman' : this.rng() < 0.65 ? sword : 'spearman';
       }
@@ -560,7 +560,7 @@ class AIController {
     for (const u of hands) peasants.splice(peasants.indexOf(u), 1);
   }
 
-  // Every catapult needs two men-at-arms to shoot (take the nearest ones not out fighting) and
+  // Every catapult needs two swordsmen to shoot (take the nearest ones not out fighting) and
   // a heavy horse to move (breed one at the Paddock if none is free).
   crewSiege() {
     const g = this.g, { p, army, blds } = this.ctx;

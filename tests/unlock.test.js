@@ -1,5 +1,5 @@
 'use strict';
-// Militia, and the research that unlocks men-at-arms, knights, horses, the Paddock, the Siege Workshop,
+// Militia, and the research that unlocks swordsmen, knights, horses, the Paddock, the Siege Workshop,
 // catapults and the Castle.
 const test = require('node:test');
 const assert = require('node:assert');
@@ -16,17 +16,17 @@ function place(g, pid, type) {
   return null;
 }
 
-test('militia is cheaper and quicker than a man-at-arms, who hits harder', () => {
+test('militia is cheaper and quicker than a swordsman, who hits harder', () => {
   const m = S.UNITS.militia, a = S.UNITS.manatarms;
   const total = (c) => Object.values(c).reduce((s, v) => s + v, 0);
   assert.ok(total(m.cost) < total(a.cost), 'cheaper');
   assert.ok(m.time < a.time, 'quicker to train');
-  assert.ok(a.atk > m.atk && a.atk >= 10, 'men-at-arms hit harder than before (8)');
+  assert.ok(a.atk > m.atk && a.atk >= 10, 'swordsmen hit harder than before (8)');
   assert.ok(!m.requiresTech, 'militia are there from the start');
   assert.strictEqual(S.UNITS.militiasgt.sergeant, 'militia', 'militia have a captain to lead them');
 });
 
-test('men-at-arms need the Men-at-Arms research at the Barracks; militia do not', () => {
+test('swordsmen need the Swordsmen research at the Barracks; militia do not', () => {
   const g = new S.Game({ seed: 4, ai: [false, false] });
   const p = g.players[0];
   for (const r in p.res) p.res[r] = 2000;
@@ -34,13 +34,13 @@ test('men-at-arms need the Men-at-Arms research at the Barracks; militia do not'
   assert.ok(g.trainable(b).includes('militia'));
   assert.ok(g.cmdTrain(b, 'militia').ok, 'militia right away');
   for (const t of ['manatarms', 'manatarmssgt']) {
-    assert.match(g.cmdTrain(b, t).error, /Men-at-Arms research at the Barracks/);
+    assert.match(g.cmdTrain(b, t).error, /Swordsmen research at the Barracks/);
   }
   assert.ok(g.researchable(b).includes('menatarms'));
   assert.ok(g.cmdResearch(b, 'menatarms').ok);
   run(g, S.TECHS.menatarms.time + 1);
   assert.ok(p.techs.menatarms);
-  assert.ok(g.cmdTrain(b, 'manatarms').ok, 'now men-at-arms');
+  assert.ok(g.cmdTrain(b, 'manatarms').ok, 'now swordsmen');
 });
 
 test('knights, medium and heavy horses and catapults are locked until researched', () => {
@@ -76,7 +76,7 @@ test('the Paddock, Siege Workshop and Castle need research before they can be bu
   assert.ok(g.buildingUnlocked(0, 'siegeworkshop') && g.buildingUnlocked(0, 'castle'));
 });
 
-test('the computer researches what it needs: men-at-arms, then knights and their horses', () => {
+test('the computer researches what it needs: swordsmen, then knights and their horses', () => {
   const g = new S.Game({ seed: 4, ai: [false, true], difficulty: 'hard' });
   const p = g.players[1], ai = g.ais[1];
   for (const r of S.RESOURCES) p.res[r] = 3000;
@@ -84,7 +84,7 @@ test('the computer researches what it needs: men-at-arms, then knights and their
   for (let i = 0; i < 10; i++) g.addUnitNear(1, 'peasant', tcOf(g, 1).x, tcOf(g, 1).y + 4 * S.TILE);
   const done = (t) => p.techs[t] || g.entities.some((e) => e.owner === 1 && e.research && e.research.tech === t);
   for (let i = 0; i < 20 && !(done('menatarms') && done('chivalry')); i++) { ai.think(); run(g, 1); }
-  assert.ok(done('menatarms'), 'Men-at-Arms researched');
+  assert.ok(done('menatarms'), 'Swordsmen researched');
   assert.ok(done('chivalry'), 'Chivalry researched');
   // Knights waiting for horses make it research Horse Breeding at its Paddock.
   run(g, 60);

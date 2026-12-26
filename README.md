@@ -144,7 +144,7 @@ example a reverse proxy) so passwords are not sent in plain text.
 
 | Empire | Leader | Strengths | Weaknesses | Unique unit |
 | --- | --- | --- | --- | --- |
-| **Kingdom of Aldermark** (blue) | King Edric | Knights and Paladins +20% HP · farmers +15% · Castles built 25% faster | Archers cost 25% more · Spearmen and Men-at-Arms 10% slower | **Royal Paladin**: elite heavy cavalry |
+| **Kingdom of Aldermark** (blue) | King Edric | Knights and Paladins +20% HP · farmers +15% · Castles built 25% faster | Archers cost 25% more · Spearmen and Swordsmen 10% slower | **Royal Paladin**: elite heavy cavalry |
 | **Duchy of Valmont** (red) | Duchess Isolde | Lumberjacks +15% · Towers and Castles cost 20% less stone · archers +1 range | Knights cost 25% more · farmers 10% slower | **Longbowman**: very long range archer |
 
 New empires are a single entry in `EMPIRES` in [`js/data.js`](js/data.js) (plus a unit in `UNITS`
@@ -155,7 +155,7 @@ if it has a unique unit).
 - **Start:** a Town Center, two men and two women villagers, and your leader.
 - **Economy:** five resources. Villagers gather **food** (berry bushes, hunting deer, fishing
   shoals from the shore, and farms, which never run out), **wood** (trees), **stone**, **gold** and
-  **iron** (iron veins pay for armoured troops: Men-at-Arms, Knights and Paladins), and carry it to
+  **iron** (iron veins pay for armoured troops: Swordsmen, Knights and Paladins), and carry it to
   a Town Center or a Mill / Lumber Camp / Mining Camp. Houses raise your population cap. The top bar
   shows how many villagers work each resource, and the 💤 button jumps to idle villagers.
 - **Economic upgrades:** Handcarts (Town Center: carry more, walk faster), Horse Collar and Heavy
@@ -183,12 +183,12 @@ if it has a unique unit).
   building cost. Short on them, the villagers wait until you have them. Selecting a damaged building
   shows what a full repair costs.
 - **Build menu:** villagers have an economy page and a military page; `X` flips between them.
-- **Army:** Barracks (Spearman, Man-at-Arms), Archery Range (Archer), Stable (Knight, on a medium horse) and the
+- **Army:** Barracks (Militia, Spearman, Swordsman after research), Archery Range (Archer), Stable (Knight, on a medium horse) and the
   Castle (your empire's unique unit). Spearmen counter cavalry, cavalry counters archers,
   archers counter infantry. Watch Towers, Town Centers and Castles shoot arrows.
 - **Catapults:** a Siege Workshop (needs a Barracks) builds catapults. A catapult only shoots while
-  **two men-at-arms** (on foot) crew it, and only moves while a **heavy horse** pulls it as well:
-  right-click it with the men-at-arms and with a riderless heavy horse. It has two modes:
+  **two swordsmen** (on foot) crew it, and only moves while a **heavy horse** pulls it as well:
+  right-click it with the swordsmen and with a riderless heavy horse. It has two modes:
   **Move mode** (`W`, packed up: can travel, cannot shoot) and **Attack mode** (`E`, set up: shoots
   at anything in range, cannot move). Switching takes 10 seconds and needs the crew; ordering it to
   move packs it up by itself, and ordering it to attack sets it up once it is in range. Move or

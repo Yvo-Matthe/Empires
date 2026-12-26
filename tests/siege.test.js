@@ -1,5 +1,5 @@
 'use strict';
-// Catapults: built at the Siege Workshop, crewed by two men-at-arms, pulled by a heavy horse,
+// Catapults: built at the Siege Workshop, crewed by two swordsmen, pulled by a heavy horse,
 // switched between Move mode and Attack mode, and used by the AI.
 const test = require('node:test');
 const assert = require('node:assert');
@@ -17,7 +17,7 @@ function field() {
   const cat = g.addUnit(0, 'catapult', x, y);
   return { g, cat, x, y };
 }
-// Two men-at-arms at the engine.
+// Two swordsmen at the engine.
 function crewUp(g, cat) {
   const crew = [g.addUnit(0, 'manatarms', cat.x - T, cat.y), g.addUnit(0, 'manatarms', cat.x - T, cat.y + T)];
   g.cmdCrew(crew, cat);
@@ -60,14 +60,14 @@ test('a catapult is built at a staffed Siege Workshop and takes no population', 
   assert.strictEqual(p.pop, pop, 'the engine itself takes no population');
 });
 
-test('a catapult needs two men-at-arms and a heavy horse to move', () => {
+test('a catapult needs two swordsmen and a heavy horse to move', () => {
   const { g, cat, x, y } = field();
   g.cmdMove([cat], x + 4 * T, y);
   run(g, 3);
   assert.ok(Math.abs(cat.x - x) < 1, 'nothing: it stays put');
   const crew = crewUp(g, cat);
   run(g, 3);
-  assert.ok(cat.manned, 'two men-at-arms man it');
+  assert.ok(cat.manned, 'two swordsmen man it');
   assert.ok(!cat.pulled && Math.abs(cat.x - x) < 1, 'but without a horse it cannot roll');
   const h = g.addUnit(0, 'heavyhorse', x - 3 * T, y);
   assert.strictEqual(g.cmdSmart(0, [h], cat.x, cat.y, cat), 'hitch');
@@ -86,7 +86,7 @@ test('a catapult needs two men-at-arms and a heavy horse to move', () => {
   assert.ok(!cat.pulled && Math.abs(cat.x - at) < 1, 'no horse, no moving');
 });
 
-test('only men-at-arms on foot crew it, two at most, and only a heavy horse pulls it', () => {
+test('only swordsmen on foot crew it, two at most, and only a heavy horse pulls it', () => {
   const { g, cat, x, y } = field();
   const others = ['spearman', 'peasant', 'knight', 'archer', 'longbowman'].map((t, i) => g.addUnit(0, t, x - T, y + i * 8));
   assert.strictEqual(g.cmdCrew(others, cat).length, 0);
@@ -235,7 +235,7 @@ test('snapshots carry crews, horse, mode and catapult stones', () => {
 
 test('the AI staffs its Siege Workshop and Paddock, crews and hitches catapults and throws stones', () => {
   // Units start with a little randomness; pin it so the game plays the same every run.
-  // Both AIs start with a Barracks, a Siege Workshop, a Paddock, twelve men-at-arms and some savings, so the
+  // Both AIs start with a Barracks, a Siege Workshop, a Paddock, twelve swordsmen and some savings, so the
   // test reaches siege play quickly. (A whole game from the start was too fragile: any change to
   // the economy moved the first catapult past the end of the test.)
   let seed = 2;
@@ -252,7 +252,7 @@ test('the AI staffs its Siege Workshop and Paddock, crews and hitches catapults 
     }
     for (let i = 0; i < 12; i++) g.addUnit(pid, 'manatarms', tc.x + (i % 4 - 2) * 20, tc.y1 + 40 + Math.floor(i / 4) * 20);
     for (const r in g.players[pid].res) g.players[pid].res[r] += 600;
-    // The research for men-at-arms, catapults and heavy horses is done too.
+    // The research for swordsmen, catapults and heavy horses is done too.
     for (const t of ['menatarms', 'siegecraft', 'catapults', 'horsebreeding', 'warhorses']) g.players[pid].techs[t] = true;
   }
   let crewed = 0, cats = 0, stones = 0, pulled = 0;

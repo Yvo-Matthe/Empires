@@ -224,7 +224,7 @@ test('a mounted hauler takes loads from gatherers so they work more', () => {
   assert.ok(hauled > alone * 1.15, `with a hauler ${hauled} wood, without ${alone}`);
 });
 
-test('knights leave the stable on foot, tougher than a man-at-arms, and ride once given a horse', () => {
+test('knights leave the stable on foot, tougher than a swordsman, and ride once given a horse', () => {
   const { g, tc } = paddockGame();
   const stable = g.addBuilding(0, 'stable', tc.tx - 6, tc.ty, true);
   g.addBuilding(0, 'house', tc.tx, tc.ty + 6, true);

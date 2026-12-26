@@ -128,8 +128,8 @@ for (const k in UNIVERSITY_TECHS) TECHS[k] = { ...UNIVERSITY_TECHS[k], at: 'univ
 // is done; a building with requiresTech can be placed only then. effect.unlocks lists what a tech
 // opens up (for its description and the AI).
 const UNLOCK_TECHS = {
-  menatarms: { name: 'Men-at-Arms', icon: '⚔️', at: 'barracks', cost: { food: 50, gold: 75, iron: 50 }, time: 35,
-    effect: { unlocks: ['manatarms'] }, desc: 'Sword drill and mail: the Barracks can train Men-at-Arms (and their Sergeant-at-Arms).' },
+  menatarms: { name: 'Swordsmen', icon: '⚔️', at: 'barracks', cost: { food: 50, gold: 75, iron: 50 }, time: 35,
+    effect: { unlocks: ['manatarms'] }, desc: 'Sword drill and mail: the Barracks can train Swordsmen (and their Sword Sergeant).' },
   siegecraft: { name: 'Siegecraft', icon: '🪵', at: 'barracks', cost: { wood: 150, gold: 75, iron: 50 }, time: 40,
     effect: { unlocks: ['siegeworkshop'] }, desc: 'Your villagers learn to build a Siege Workshop.' },
   catapults: { name: 'Catapults', icon: '☄️', at: 'siegeworkshop', cost: { wood: 200, gold: 150 }, time: 45,
@@ -176,15 +176,15 @@ const UNITS = {
     sight: 6, cost: { wood: 25 }, time: 12, tags: ['infantry'], bonus: { cavalry: 12 },
     desc: 'Cheap infantry. Deals heavy bonus damage to cavalry. Trained from a man who enlists at the Barracks.',
   },
-  // Militia: the cheapest soldier, quick to train and there from the start. Men-at-Arms are stronger
-  // but need the Men-at-Arms research at the Barracks first.
+  // Militia: the cheapest soldier, quick to train and there from the start. Swordsmen are stronger
+  // but need the Swordsmen research at the Barracks first.
   militia: {
     name: 'Militia', icon: '🪓', hp: 45, atk: 5, armor: 0, range: 0.4, cooldown: 1.7, speed: 56,
     sight: 6, cost: { wood: 15, gold: 5 }, time: 8, tags: ['infantry'], bonus: { civilian: 2 },
     desc: 'Farmhands with axes and clubs. Cheap and quick to train, but no match for real soldiers. Trained from a man who enlists at the Barracks.',
   },
   manatarms: {
-    name: 'Man-at-Arms', icon: '⚔️', hp: 75, atk: 10, armor: 2, range: 0.4, cooldown: 1.8, speed: 52,
+    name: 'Swordsman', icon: '⚔️', hp: 75, atk: 10, armor: 2, range: 0.4, cooldown: 1.8, speed: 52,
     sight: 6, cost: { gold: 10, iron: 20 }, time: 14, tags: ['infantry'], bonus: { civilian: 3 }, requiresTech: 'menatarms',
     desc: 'Armoured swordsman. Solid all-round infantry. Trained from a man who enlists at the Barracks.',
   },
@@ -198,7 +198,7 @@ const UNITS = {
   knight: {
     name: 'Knight', icon: '🗡️', hp: 95, atk: 11, armor: 3, range: 0.4, cooldown: 1.8, speed: 50,
     sight: 7, cost: { gold: 50, iron: 35 }, time: 18, tags: ['infantry'], bonus: { ranged: 4, infantry: 2 }, requiresTech: 'chivalry',
-    desc: 'A knight in full plate who leaves the Stable on foot, tougher than a Man-at-Arms. Give him a horse from the Paddock and he becomes cavalry that runs down archers.',
+    desc: 'A knight in full plate who leaves the Stable on foot, tougher than a Swordsman. Give him a horse from the Paddock and he becomes cavalry that runs down archers.',
   },
   // Horses are units of their own, bred at the Paddock. Each horse takes 1 population, with or
   // without a rider (a rider on a horse takes 2). Any villager or soldier can mount one
@@ -219,7 +219,7 @@ const UNITS = {
     cost: { food: 90, gold: 30, iron: 15 }, time: 30, tags: ['horse'], horse: true, haul: 70, requiresTech: 'warhorses',
     desc: 'Slowest, in heavy barding. A mounted villager hauls 70. The only horse strong enough to pull a catapult.',
   },
-  // Siege engines are built at the Siege Workshop. A catapult shoots only while two men-at-arms
+  // Siege engines are built at the Siege Workshop. A catapult shoots only while two swordsmen
   // crew it (see SIEGE_CREW: right-click it with them), and it moves only while a heavy horse
   // pulls it as well (right-click it with a riderless heavy horse). It has two modes: Move mode
   // (packed up, can travel, cannot shoot) and Attack mode (set up, can shoot, cannot move).
@@ -230,7 +230,7 @@ const UNITS = {
     name: 'Catapult', icon: '☄️', hp: 160, atk: 22, armor: 2, range: 10, minRange: 3, cooldown: 5, speed: 30,
     sight: 6, cost: { wood: 180, gold: 90 }, time: 30, tags: ['siege'], bonus: { building: 80, siege: 20 },
     siege: true, crew: 2, splash: 1, projectile: true, requiresTech: 'catapults',
-    desc: 'Hurls stones over walls. Two men-at-arms must crew it to shoot, and a heavy horse must pull it to move. Switch between Move mode and Attack mode: setting up or packing takes a while. Wrecks buildings and packed troops, but cannot hit enemies right next to it.',
+    desc: 'Hurls stones over walls. Two swordsmen must crew it to shoot, and a heavy horse must pull it to move. Switch between Move mode and Attack mode: setting up or packing takes a while. Wrecks buildings and packed troops, but cannot hit enemies right next to it.',
   },
   // Unique units, trained at the Castle by their empire only.
   paladin: {
@@ -258,7 +258,7 @@ const LEADER_AURA = { radius: 5, atk: 0.3, armor: 2 };
 // u.boost is 0 (none), 1 (a sergeant's) or 2 (the leader's).
 const AURAS = [null, SERGEANT_AURA, LEADER_AURA];
 const SERGEANTS = {};
-for (const [t, name, men] of [['spearman', 'Spear Sergeant', 'spearmen'], ['militia', 'Militia Captain', 'militia'], ['manatarms', 'Sergeant-at-Arms', 'men-at-arms'],
+for (const [t, name, men] of [['spearman', 'Spear Sergeant', 'spearmen'], ['militia', 'Militia Captain', 'militia'], ['manatarms', 'Sword Sergeant', 'swordsmen'],
   ['archer', 'Archer Sergeant', 'archers'], ['knight', 'Knight Sergeant', 'knights'], ['paladin', 'Paladin Sergeant', 'royal paladins'],
   ['longbowman', 'Longbow Sergeant', 'longbowmen']]) {
   const b = UNITS[t], k = t + 'sgt';
@@ -328,7 +328,7 @@ const BUILDINGS = {
     requires: 'mill', desc: 'Buy and sell food, wood, stone and iron for gold. Prices move with every trade.' },
   barracks: { name: 'Barracks', icon: '⚔️', size: 3, hp: 1200, armor: 2, cost: { wood: 175 }, time: 35, sight: 5,
     trains: ['militia', 'spearman', 'manatarms', 'militiasgt', 'spearmansgt', 'manatarmssgt'], enlist: true,
-    desc: 'Turns men into militia, spearmen and (after research) men-at-arms. Also researches Siegecraft for the Siege Workshop. Queue a soldier (you pay only his gear), then right-click the Barracks with a male villager: he goes in and comes out a soldier.' },
+    desc: 'Turns men into militia, spearmen and (after research) swordsmen. Also researches Siegecraft for the Siege Workshop. Queue a soldier (you pay only his gear), then right-click the Barracks with a male villager: he goes in and comes out a soldier.' },
   archeryrange: { name: 'Archery Range', icon: '🏹', size: 3, hp: 1200, armor: 2, cost: { wood: 175, gold: 25 },
     time: 35, sight: 5, trains: ['archer', 'archersgt'], requires: 'barracks', enlist: true,
     desc: 'Turns men into archers. Queue an archer (you pay only his bow), then right-click it with a male villager or press Call men.' },
@@ -340,7 +340,7 @@ const BUILDINGS = {
     desc: 'Needs a Mill and the Animal Husbandry research there. Breeds light horses, and medium and heavy horses after research here. Needs two villagers (men or women) working inside: right-click it with them or press Call workers. Each horse takes 1 population. Right-click a horse with a villager or soldier to mount it.' },
   siegeworkshop: { name: 'Siege Workshop', icon: '🛠️', size: 3, hp: 1200, armor: 2, cost: { wood: 200, iron: 50 }, time: 40,
     sight: 5, trains: ['catapult'], requires: 'barracks', requiresTech: 'siegecraft', staff: 2,
-    desc: 'Needs a Barracks and the Siegecraft research there. Builds catapults after the Catapults research here. Needs two villagers (men or women) working inside: right-click it with them or press Call workers. A catapult needs two men-at-arms to shoot and a heavy horse to move.' },
+    desc: 'Needs a Barracks and the Siegecraft research there. Builds catapults after the Catapults research here. Needs two villagers (men or women) working inside: right-click it with them or press Call workers. A catapult needs two swordsmen to shoot and a heavy horse to move.' },
   blacksmith: { name: 'Blacksmith', icon: '⚒️', size: 3, hp: 1200, armor: 2, cost: { wood: 150 }, time: 35, sight: 5, requires: 'barracks',
     desc: 'Forge of your realm. Researches better weapons and armour for melee soldiers, better arrows and armour for archers, and horseshoes and barding for horses. Every empire has its own research here and pays more or less for some.' },
   university: { name: 'University', icon: '🎓', size: 3, hp: 1500, armor: 2, cost: { wood: 200, stone: 50 }, time: 45, sight: 5,
@@ -384,7 +384,7 @@ const EMPIRES = {
     ],
     weaknesses: [
       'Poor Bowyers: Archers cost 25% more',
-      'Heavy Plate: Spearmen and Men-at-Arms move 10% slower',
+      'Heavy Plate: Spearmen and Swordsmen move 10% slower',
       'No Bodkins: cannot research Bodkin Arrows; archer research costs 20% more',
     ],
     mods: {
@@ -524,9 +524,9 @@ const START_PRESETS = {
   nothing: { name: 'Almost nothing', hint: 'Only your king, one man and one woman.', forces: { men: 1, women: 1, army: {} } },
   standard: { name: 'Standard', hint: '2 men and 2 women. In a Realm also 4 spearmen and 2 archers.', forces: null },
   village: { name: 'Big village', hint: '6 men and 6 women, no soldiers.', forces: { men: 6, women: 6, army: {} } },
-  warband: { name: 'Small army', hint: '4 men, 4 women, 6 spearmen, 4 men-at-arms and 4 archers.',
+  warband: { name: 'Small army', hint: '4 men, 4 women, 6 spearmen, 4 swordsmen and 4 archers.',
     forces: { men: 4, women: 4, army: { spearman: 6, manatarms: 4, archer: 4 } } },
-  bigarmy: { name: 'Big army', hint: '8 men, 8 women, 12 spearmen, 10 men-at-arms, 10 archers, 6 knights and 4 unique units.',
+  bigarmy: { name: 'Big army', hint: '8 men, 8 women, 12 spearmen, 10 swordsmen, 10 archers, 6 knights and 4 unique units.',
     forces: { men: 8, women: 8, army: { spearman: 12, manatarms: 10, archer: 10, knight: 6, '@unique': 4 } } },
 };
 

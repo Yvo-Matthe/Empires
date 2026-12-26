@@ -656,7 +656,7 @@ class Game {
   canMount(u) { return u.entity === 'unit' && !u.dead && !u.mount && !u.def.horse && !u.def.siege && u.type !== 'leader'; }
 
   // ---------- siege engines, their crews and horses ----------
-  // Two men-at-arms on foot crew a catapult: without them it cannot shoot or switch modes.
+  // Two swordsmen on foot crew a catapult: without them it cannot shoot or switch modes.
   // A riderless heavy horse pulls it: without one it cannot move. Riders must dismount first.
   canCrew(u) { return u.entity === 'unit' && !u.dead && !u.mount && SIEGE_CREW.includes(u.type); }
   isCrewOf(u, cat) { return !!u && !u.dead && u.order && u.order.type === 'crew' && u.order.target === cat; }
@@ -1454,7 +1454,7 @@ class Game {
       if (rest.length) this.cmdMove(rest, x, y);
       return 'mount';
     }
-    // Right-click your own siege engine with men-at-arms to crew it, or with a heavy horse to pull it.
+    // Right-click your own siege engine with swordsmen to crew it, or with a heavy horse to pull it.
     if (target && target.entity === 'unit' && target.owner === pid && target.def.siege && units.some((u) => this.canCrew(u) || this.canHitch(u))) {
       const crew = this.cmdCrew(units, target);
       const h = this.cmdHitch(units, target);

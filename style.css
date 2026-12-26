@@ -187,13 +187,4 @@ label.inline { display: inline; }
 .forces-grid { display: flex; flex-wrap: wrap; gap: 8px 16px; justify-content: center; width: 100%; }
 .forces-grid input { width: 4.5em; }
 .forces-grid .hint { width: 100%; text-align: center; }
-
-/* Saved realms list (Realm tab) */
-.saves { width: 100%; border-top: 1px solid var(--edge); padding-top: 10px; display: flex; flex-direction: column; align-items: center; gap: 8px; }
-.saves h3 { margin: 0; }
-.saves table { border-collapse: collapse; }
-.saves td { padding: 4px 8px; text-align: left; }
-.saves td.when { color: var(--muted); font-size: 0.9em; }
-.saves td button { padding: 4px 10px; }
-.saves-tools { display: flex; gap: 10px; align-items: center; }
-.saves .hint.bad { color: var(--bad); }
+.fog-row { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; justify-content: center; width: 100%; }

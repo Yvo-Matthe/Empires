@@ -179,7 +179,7 @@ class UI {
         u.x + u.radius >= a.x && u.x - u.radius <= b.x && u.y + 6 >= a.y && u.y - 14 <= b.y);
       // Prefer soldiers over peasants when both are boxed.
       const army = inBox.filter((u) => !u.def.worker);
-      const pick = army.length && !d.shift ? army : inBox;
+      const pick = this.withSquads(army.length && !d.shift ? army : inBox);
       this.select(d.shift ? [...new Set([...this.selection, ...pick])] : pick);
       return;
     }
@@ -189,12 +189,12 @@ class UI {
     if (t && t.owner === this.player && t.entity === 'unit' && now - this.lastClick.t < 350 && this.lastClick.id === t.id) {
       // Double click: everything of that type on screen.
       const same = this.game.entities.filter((u) => u.owner === this.player && u.type === t.type && !u.inside && this.onScreen(u));
-      this.select(same);
+      this.select(this.withSquads(same));
     } else if (!t) {
       if (!d.shift) this.select([]);
     } else if (d.shift && t.owner === this.player && t.entity === 'unit') {
-      this.select(this.selection.includes(t) ? this.selection.filter((s) => s !== t) : [...this.selection, t]);
-    } else this.select([t]);
+      this.select(this.selection.includes(t) ? this.selection.filter((s) => s !== t) : [...new Set([...this.selection, ...this.withSquads([t])])]);
+    } else this.select(t.owner === this.player && t.entity === 'unit' ? this.withSquads([t]) : [t]);
     this.lastClick = { t: now, id: t && t.id };
   }
 
@@ -224,6 +224,14 @@ class UI {
     if (below && g.byId.get(below) && g.explored[i + this.game.map.w] && !g.byId.get(below).def.walkable) return g.byId.get(below);
     if (g.explored[i] && g.map.nodeAt[i]) return g.map.nodeAt[i];
     return null;
+  }
+
+  // Clicking one soldier of a squad selects the whole squad with its sergeant.
+  withSquads(list) {
+    const g = this.game;
+    const sgts = list.map((u) => (u.def && u.def.sergeant ? u : u.sgt && g.byId.get(u.sgt))).filter((s) => s && !s.dead && s.owner === this.player);
+    if (!sgts.length) return list;
+    return [...new Set([...sgts, ...list, ...g.withSquads(sgts)])];
   }
 
   myUnits() { return this.selection.filter((e) => e.entity === 'unit' && e.owner === this.player && !e.dead); }
@@ -482,6 +490,38 @@ class UI {
       } else if (units.some((u) => !u.def.horse)) {
         out.push({ icon: '⚔️', name: 'Attack-move', desc: 'Move and fight anything on the way.', action: () => { this.mode = 'attackMove'; this.placing = null; } });
       }
+      const soldiers = units.filter((u) => g.isSoldier(u));
+      if (soldiers.length && !units.some((u) => u.def.worker)) {
+        // Formations on A S D: the one this group marches in now is marked.
+        const now = g.groupFormation(soldiers);
+        Object.entries(FORMATIONS).forEach(([key, f], i) => {
+          out[4 + i] = {
+            icon: f.icon, name: `${f.name} formation${key === now ? ' (current)' : ''}`, label: key === now ? '✓' : '',
+            desc: `${f.desc} The soldiers form up now and keep this formation every time you move them.`,
+            action: () => this.cmd.formation(soldiers, key),
+          };
+        });
+        const sgts = soldiers.filter((u) => u.def.sergeant);
+        if (sgts.length) {
+          out[3] = {
+            icon: '📯', name: 'Fill squad', disabled: sgts.every((s) => g.squadOf(s).length >= SQUAD_SIZE),
+            desc: `Each sergeant calls the nearest soldiers of his kind who have no sergeant yet, up to ${SQUAD_SIZE}. You can also right-click a sergeant with soldiers.`,
+            action: () => this.cmd.fillSquad(sgts),
+          };
+        }
+        const inSquad = soldiers.filter((u) => (u.def.sergeant && g.squadOf(u).length) || u.sgt);
+        if (inSquad.length) {
+          out[7] = {
+            icon: '🏳️', name: sgts.length ? 'Disband squad' : 'Leave squad',
+            desc: 'Soldiers leave their squad and take orders on their own again. The sergeant still boosts soldiers around him.',
+            action: () => {
+              // Only the sergeants selected let their squads go: otherwise every selected soldier leaves.
+              this.cmd.leaveSquad(sgts.length ? sgts : inSquad);
+              this.select(this.selection.slice());
+            },
+          };
+        }
+      }
       const leader = units.find((u) => u.type === 'leader');
       if (leader && !units.some((u) => u.def.worker)) {
         out[9] = {
@@ -729,6 +769,12 @@ class UI {
       <div class="hpbar"><i style="width:${hpPct}%"></i><span>${Math.ceil(e.hp)} / ${e.maxHp}</span></div>`;
     if (e.entity === 'unit') {
       html += `<div class="stats">⚔️ ${e.def.atk} &nbsp; 🛡️ ${e.def.armor}${e.def.range > 1 ? ` &nbsp; 🎯 ${e.def.range}` : ''} &nbsp; 👁️ ${e.def.sight}</div>`;
+      if (e.def.sergeant) {
+        const n = g.squadOf(e).length;
+        html += `<div class="status">🚩 Squad: ${n} / ${SQUAD_SIZE} ${escapeHtml(UNITS[e.def.sergeant].name.toLowerCase())}${e.owner === this.player && n < SQUAD_SIZE ? ' · right-click him with more, or press Fill squad (R)' : ''}</div>`;
+      } else if (e.sgt && g.byId.get(e.sgt)) html += `<div class="status">🚩 In the squad of a ${escapeHtml(g.byId.get(e.sgt).def.name)}</div>`;
+      if (e.boost) html += `<div class="status">💪 Near a sergeant: +${Math.round(SERGEANT_AURA.atk * 100)}% attack, +${SERGEANT_AURA.armor} armour</div>`;
+      if (g.isSoldier(e) && e.owner === this.player) html += `<div class="status">Formation: ${FORMATIONS[e.formation || 'square'].name}</div>`;
       if (e.mount) html += `<div class="status">🐎 Riding a ${UNITS[e.mount].name.toLowerCase()}${e.def.worker ? ` · hauls up to ${UNITS[e.mount].haul}` : ''}</div>`;
       if (e.type === 'leader' && e.owner === this.player && e.order && e.order.type === 'shelter') html += `<div class="status">🏰 Riding to take shelter</div>`;
       if (e.def.horse && e.owner === this.player) {

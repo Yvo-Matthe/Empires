@@ -374,6 +374,14 @@ class Renderer {
       if (e.entity === 'building' && e.def.walkable) this.drawBuilding(c, e);
       else list.push(e);
     }
+    // A selected sergeant shows how far his boost reaches.
+    for (const e of sel) {
+      if (e.dead || !e.def || !e.def.sergeant || e.inside) continue;
+      c.strokeStyle = 'rgba(242,201,76,0.35)'; c.fillStyle = 'rgba(242,201,76,0.06)'; c.lineWidth = 1.5;
+      c.setLineDash([6, 6]);
+      c.beginPath(); c.ellipse(e.x, e.y + 4, SERGEANT_AURA.radius * TILE, SERGEANT_AURA.radius * TILE, 0, 0, Math.PI * 2); c.fill(); c.stroke();
+      c.setLineDash([]);
+    }
     // Selection rings under units.
     for (const e of sel) if (!e.dead) this.drawSelection(c, e, e.owner === ui.player ? '#7CFC6A' : e.owner === undefined ? '#ffe680' : g.isAlly(e.owner, ui.player) ? '#6ab0ff' : '#ff5a5a');
     if (ui.hover && !sel.includes(ui.hover) && !ui.hover.dead) this.drawSelection(c, ui.hover, 'rgba(255,255,255,0.5)');
@@ -968,6 +976,8 @@ class Renderer {
     const col = p.color, trim = p.trim;
     if (u.def.siege) { this.drawCatapult(c, u, col, trim); return; }
     const cav = u.def.tags.includes('cavalry') || u.def.horse;
+    // A sergeant looks like his soldiers, with a banner on his back.
+    const look = u.def.sergeant || u.type;
     const bob = u.moving ? Math.sin(u.anim * 14) * 1.5 : 0;
     const swing = u.attackAnim > 0 ? Math.sin((u.attackAnim / 0.25) * Math.PI) : (u.working ? Math.abs(Math.sin(u.anim * 6)) : 0);
     c.save();
@@ -988,7 +998,7 @@ class Renderer {
       // The breed shows: light horses are slim and bare, heavy ones bulky and barded in steel.
       const ride = u.def.horse ? u.type : u.mount;
       const breed = ride === 'lighthorse' ? 'light' : ride === 'heavyhorse' ? 'heavy' : 'medium';
-      const horse = u.type === 'paladin' ? '#ece6da' : leader ? '#2b2420' : breed === 'light' ? '#a8754a' : breed === 'heavy' ? '#4a3020' : '#6b4226';
+      const horse = look === 'paladin' ? '#ece6da' : leader ? '#2b2420' : breed === 'light' ? '#a8754a' : breed === 'heavy' ? '#4a3020' : '#6b4226';
       const bulk = breed === 'light' ? 0.85 : breed === 'heavy' ? 1.15 : 1;
       c.strokeStyle = shade(horse === '#ece6da' ? '#a8a090' : horse, -0.1);
       c.lineWidth = 2.5 * bulk;
@@ -1026,8 +1036,17 @@ class Renderer {
       c.translate(0, bob);
     }
 
+    if (u.def.sergeant) {
+      // A banner pole over the shoulder, in the owner's colours.
+      const wave = Math.sin(u.anim * 5) * 1.5;
+      c.strokeStyle = '#5b3a1e'; c.lineWidth = 1.5;
+      c.beginPath(); c.moveTo(-6, 2); c.lineTo(-6, -30); c.stroke();
+      c.fillStyle = col;
+      c.beginPath(); c.moveTo(-6, -30); c.lineTo(5, -28 + wave); c.lineTo(5, -21 + wave); c.lineTo(-6, -22); c.closePath(); c.fill();
+      c.fillStyle = trim; c.fillRect(-4, -27, 2, 3);
+    }
     // Body / tabard
-    const peasant = u.type === 'peasant';
+    const peasant = look === 'peasant';
     if (leader) {
       // Royal cape
       c.fillStyle = col;
@@ -1065,15 +1084,15 @@ class Renderer {
       c.fillStyle = '#d8c070';
       c.beginPath(); c.ellipse(0, -16.5, 6, 1.8, 0, 0, Math.PI * 2); c.fill();
       c.fillRect(-3, -19, 6, 3);
-    } else if (u.type === 'archer' || u.type === 'longbowman') {
-      c.fillStyle = u.type === 'longbowman' ? '#2e5d34' : '#5b6b3a';
+    } else if (look === 'archer' || look === 'longbowman') {
+      c.fillStyle = look === 'longbowman' ? '#2e5d34' : '#5b6b3a';
       c.beginPath(); c.arc(0, -15, 4.2, Math.PI, 0); c.lineTo(4, -12); c.lineTo(-4, -12); c.fill();
     } else {
-      c.fillStyle = u.type === 'paladin' ? '#e6c25a' : '#8e969e';
+      c.fillStyle = look === 'paladin' ? '#e6c25a' : '#8e969e';
       c.beginPath(); c.arc(0, -15, 4.2, Math.PI, 0); c.fill();
       c.fillRect(-4.2, -15, 8.4, 2);
-      if (u.type === 'knight' || u.type === 'paladin') {
-        c.fillStyle = u.type === 'paladin' ? '#fff' : col;
+      if (look === 'knight' || look === 'paladin') {
+        c.fillStyle = look === 'paladin' ? '#fff' : col;
         c.fillRect(-0.8, -22, 1.6, 4);
       }
     }
@@ -1082,7 +1101,7 @@ class Renderer {
     c.save();
     c.translate(4, -8);
     c.lineCap = 'round';
-    switch (u.type === 'knight' && u.mount ? 'knight-lance' : u.type) {
+    switch (look === 'knight' && u.mount ? 'knight-lance' : look) {
       case 'peasant': {
         c.rotate(-0.6 + swing * 1.2);
         const carry = u.carry.res, building = u.order && u.order.type === 'build';
@@ -1119,7 +1138,7 @@ class Renderer {
         c.rotate(-0.8 + swing * 1.8);
         c.strokeStyle = '#ddd'; c.lineWidth = 2;
         c.beginPath(); c.moveTo(0, 0); c.lineTo(0, -13); c.stroke();
-        c.strokeStyle = u.type === 'manatarms' ? '#6b4a2b' : u.type === 'knight' ? '#9aa1a8' : '#e6c25a';
+        c.strokeStyle = look === 'manatarms' ? '#6b4a2b' : look === 'knight' ? '#9aa1a8' : '#e6c25a';
         c.beginPath(); c.moveTo(-3, -1); c.lineTo(3, -1); c.stroke();
         c.restore();
         c.fillStyle = col;
@@ -1128,7 +1147,7 @@ class Renderer {
         break;
       case 'archer':
       case 'longbowman': {
-        const big = u.type === 'longbowman' ? 1.4 : 1;
+        const big = look === 'longbowman' ? 1.4 : 1;
         c.translate(1, 0);
         c.strokeStyle = '#6b4a2b'; c.lineWidth = 1.6;
         c.beginPath(); c.arc(0, -2, 8 * big, -1.2, 1.2); c.stroke();

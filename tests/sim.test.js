@@ -23,8 +23,8 @@ test('empires apply their bonuses', () => {
   assert.strictEqual(g.unitDef(1, 'knight', 'mediumhorse').hp, S.UNITS.knight.hp + S.UNITS.mediumhorse.hp);
   assert.strictEqual(g.unitDef(1, 'archer').range, S.UNITS.archer.range + 1);
   assert.strictEqual(g.buildingCost(1, 'castle').stone, 480);
-  assert.strictEqual(JSON.stringify(g.trainable({ def: S.BUILDINGS.castle, owner: 0 })), JSON.stringify(['paladin']));
-  assert.strictEqual(JSON.stringify(g.trainable({ def: S.BUILDINGS.castle, owner: 1 })), JSON.stringify(['longbowman']));
+  assert.strictEqual(JSON.stringify(g.trainable({ def: S.BUILDINGS.castle, owner: 0 })), JSON.stringify(['paladin', 'paladinsgt']));
+  assert.strictEqual(JSON.stringify(g.trainable({ def: S.BUILDINGS.castle, owner: 1 })), JSON.stringify(['longbowman', 'longbowmansgt']));
 });
 
 test('a peasant gathers and drops off wood', () => {

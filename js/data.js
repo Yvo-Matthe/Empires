@@ -6,7 +6,7 @@ const TILE = 32;
 const MAP_W = 96;
 const MAP_H = 96;
 const TICK = 1 / 20; // fixed simulation step (seconds)
-const MAX_POP = 200;
+const MAX_POP = 200; // usual population limit; each player's own limit can be set in the menu (POP_LIMITS)
 const CARRY_CAP = 10;
 const RESOURCES = ['food', 'wood', 'stone', 'gold', 'iron'];
 const RES_ICON = { food: '🍖', wood: '🪵', stone: '🪨', gold: '🪙', iron: '⚙️' };
@@ -167,7 +167,11 @@ const BUILDINGS = {
     desc: 'Heart of your empire. Trains villagers and accepts every resource. Your leader can take shelter inside.',
   },
   house: { name: 'House', icon: '🏠', size: 2, hp: 500, armor: 1, cost: { wood: 30 }, time: 15, pop: 5, sight: 3,
-    desc: 'Supports 5 population.' },
+    upgrade: { to: 'bighouse', workers: 5, time: 15 },
+    desc: 'Supports 5 population. Send 5 villagers (men or women) inside and it becomes a Big House: the 5 villagers are used up.' },
+  bighouse: { name: 'Big House', icon: '🏘️', size: 2, hp: 900, armor: 2, cost: { wood: 30 }, time: 15, pop: 10, sight: 4,
+    upgrade: { to: 'towncenter', workers: 10, time: 40 },
+    desc: 'An upgraded House that supports 10 population. Send 10 more villagers inside and it becomes a Town Center: the 10 villagers are used up. The Town Center needs room for its 4x4 tiles around the house.' },
   farm: { name: 'Farm', icon: '🌾', size: 3, hp: 300, armor: 0, cost: { wood: 60 }, time: 12, sight: 2, farm: true, requires: 'mill', requiresTech: 'farming',
     walkable: true, desc: 'Needs a Mill and the Farming research. Worked by one villager. Holds 100 food (more with farm upgrades at the Mill), then it is used up. Turn on Auto-replant to replant it for half its wood cost when it runs out.' },
   mill: { name: 'Mill', icon: '🌀', size: 2, hp: 600, armor: 1, cost: { wood: 100 }, time: 20, sight: 4,
@@ -201,6 +205,9 @@ const BUILDINGS = {
     desc: 'Mighty fortress. Turns men into your empire\'s unique unit: queue one, then send in a male villager. Your leader can take shelter inside.',
   },
 };
+
+// A House or Big House (BUILDINGS.x.upgrade) grows into the next building once `workers`
+// villagers have gone inside; they are used up when it is done, `time` seconds later.
 
 // The villager build menu has two pages (grid slots Q W E R / A S D F / Z X C V; X flips
 // the page and V is Stop).
@@ -312,7 +319,7 @@ const CAMPAIGN_DIFFICULTY = {
 // forces null keeps the game's usual start (2 men, 2 women, and in a Realm a small royal guard).
 const START_SOLDIERS = ['spearman', 'manatarms', 'archer', 'knight', '@unique'];
 const START_MAX_EACH = 60; // most men, women or soldiers of one type
-const START_MAX_TOTAL = 150; // most men + women + soldiers together (population limit is 200)
+const START_MAX_TOTAL = 150; // most men + women + soldiers together (and never above the player's population limit)
 const START_PRESETS = {
   nothing: { name: 'Almost nothing', hint: 'Only your king, one man and one woman.', forces: { men: 1, women: 1, army: {} } },
   standard: { name: 'Standard', hint: '2 men and 2 women. In a Realm also 4 spearmen and 2 archers.', forces: null },
@@ -333,10 +340,32 @@ const FOG_MODES = {
 };
 function cleanFog(f) { return Object.hasOwn(FOG_MODES, f) ? f : 'explore'; }
 
+// Population limit chosen before the game starts, for everyone or for each player apart.
+// Houses, Town Centers and Castles still give the room; this is the most they can give.
+const POP_LIMITS = [10, 25, 50, 75, 100, 150, 200, 250, 300, 400, 500];
+const MIN_POP_LIMIT = 10;
+const MAX_POP_LIMIT = 500;
+function cleanMaxPop(n) {
+  const v = Math.floor(Number(n));
+  return Number.isFinite(v) && v > 0 ? Math.min(MAX_POP_LIMIT, Math.max(MIN_POP_LIMIT, v)) : MAX_POP;
+}
+
+// One player's setup from the menu: population limit and starting forces (null = the usual start).
+// Starting forces never fill more than the player's own limit (the king and his horse take 2).
+function cleanPlayerSetup(s) {
+  s = s && typeof s === 'object' ? s : {};
+  const maxPop = cleanMaxPop(s.maxPop);
+  let preset = s.preset === 'custom' || Object.hasOwn(START_PRESETS, s.preset) ? s.preset : 'standard';
+  const start = preset === 'custom' ? cleanStartForces(s.start, maxPop - 2) || { men: 2, women: 2, army: {} }
+    : cleanStartForces(START_PRESETS[preset].forces, maxPop - 2);
+  return { maxPop, preset, start };
+}
+
 // Turns any input (from the menu or the network) into valid starting forces, or null for the usual start.
-function cleanStartForces(f) {
+// limit: most people in all (never more than START_MAX_TOTAL).
+function cleanStartForces(f, limit = START_MAX_TOTAL) {
   if (!f || typeof f !== 'object') return null;
-  let left = START_MAX_TOTAL;
+  let left = Math.max(0, Math.min(START_MAX_TOTAL, Math.floor(Number(limit)) || 0));
   const take = (v) => { const n = Math.min(left, START_MAX_EACH, Math.max(0, Math.floor(Number(v)) || 0)); left -= n; return n; };
   const out = { men: take(f.men), women: take(f.women), army: {} };
   const army = f.army && typeof f.army === 'object' ? f.army : {};

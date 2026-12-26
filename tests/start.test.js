@@ -50,3 +50,36 @@ test('starting forces from the network are cleaned up', () => {
   assert.strictEqual(S.cleanStartForces(null), null);
   assert.strictEqual(S.cleanStartForces('lots'), null);
 });
+
+test('max population: 200 as usual, or chosen for everyone or for each player', () => {
+  const usual = new S.Game({ seed: 4 });
+  usual.updatePop();
+  assert.deepStrictEqual(Array.from(usual.players, (p) => p.maxPop), [200, 200]);
+  const each = new S.Game({ seed: 4, maxPop: [50, 400] });
+  assert.deepStrictEqual(Array.from(each.players, (p) => p.maxPop), [50, 400]);
+  // Houses still give the room, but never past the player's own limit.
+  for (const p of each.players) for (let i = 0; i < 60; i++) {
+    const tc = each.entities.find((e) => e.entity === 'building' && e.owner === p.id && e.type === 'towncenter');
+    each.addBuilding(p.id, 'house', tc.tx + 4 + (i % 20) * 2, tc.ty + 20 + Math.floor(i / 20) * 2, true);
+  }
+  each.updatePop();
+  assert.strictEqual(each.players[0].popCap, 50);
+  assert.ok(each.players[1].popCap > 200);
+  assert.strictEqual(S.cleanMaxPop('9000'), 500);
+  assert.strictEqual(S.cleanMaxPop(3), 10);
+  assert.strictEqual(S.cleanMaxPop('lots'), 200);
+});
+
+test('each player can start with their own men, women and soldiers', () => {
+  const g = new S.Game({ seed: 5, start: [{ men: 1, women: 2, army: {} }, { men: 6, women: 0, army: { archer: 3 } }] });
+  assert.deepStrictEqual(count(g, 0), { men: 1, women: 2, leader: 1 });
+  assert.deepStrictEqual(count(g, 1), { men: 6, archer: 3, leader: 1 });
+  // A start bigger than the player's limit is cut down to fit (the king and his horse take 2).
+  const small = new S.Game({ seed: 5, maxPop: [10, 200], start: S.START_PRESETS.bigarmy.forces });
+  const c = count(small, 0);
+  assert.strictEqual(Object.values(c).reduce((a, b) => a + b, 0) - 1, 8);
+  assert.deepStrictEqual(count(small, 1).spearman, 12);
+  const s = S.cleanPlayerSetup({ maxPop: 25, preset: 'custom', start: { men: 30, women: 30, army: {} } });
+  assert.strictEqual(s.maxPop, 25);
+  assert.strictEqual(s.start.men + s.start.women, 23);
+});

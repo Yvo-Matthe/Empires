@@ -30,7 +30,7 @@ function makeSnapshot(game) {
     return {
       i: en.id, k: 1, t: en.type, o: en.owner, tx: en.tx, ty: en.ty, h: Math.ceil(en.hp), lh,
       c: en.complete ? 1 : 0, p: r2(en.progress), q: en.queue.map((q) => [q.type, r2(q.progress), q.female === undefined ? 0 : q.female ? 2 : 1]),
-      ry: en.rally ? [Math.round(en.rally.x), Math.round(en.rally.y)] : 0, b: en.blocked === 'staff' ? 3 : en.blocked === 'men' ? 2 : en.blocked ? 1 : 0, sf: en.staff ? en.staff.length : 0, rc: en.recruits ? en.recruits.length : 0, wk: en.worker ? 1 : 0,
+      ry: en.rally ? [Math.round(en.rally.x), Math.round(en.rally.y)] : 0, b: en.blocked === 'room' ? 4 : en.blocked === 'staff' ? 3 : en.blocked === 'men' ? 2 : en.blocked ? 1 : 0, sf: en.staff ? en.staff.length : 0, ug: en.upgrading ? r2(en.upgrading) : 0, rc: en.recruits ? en.recruits.length : 0, wk: en.worker ? 1 : 0,
       rs: en.research ? [en.research.tech, r2(en.research.progress)] : 0,
       sg: en.siege ? r2(en.siege) : 0, gs: en.guest || 0,
       fd: en.def.farm ? [Math.ceil(en.food), en.replant ? 1 : 0, en.waiting ? 1 : 0] : 0,
@@ -56,7 +56,7 @@ function makeSnapshot(game) {
       tk: Object.keys(p.techs),
     })),
     mk: Object.fromEntries(Object.entries(game.market).map(([k, v]) => [k, r2(v)])),
-    ev: game.events.filter((ev) => ev.type === 'alert' || ev.type === 'built' || ev.type === 'defeated' || ev.type === 'researched' || ev.type === 'captured' || ev.type === 'council' || ev.type === 'siege' || ev.type === 'impact' || ev.type === 'sheltered' || ev.type === 'unsheltered' || ev.type === 'farm')
+    ev: game.events.filter((ev) => ev.type === 'alert' || ev.type === 'built' || ev.type === 'upgraded' || ev.type === 'defeated' || ev.type === 'researched' || ev.type === 'captured' || ev.type === 'council' || ev.type === 'siege' || ev.type === 'impact' || ev.type === 'sheltered' || ev.type === 'unsheltered' || ev.type === 'farm')
       .map((ev) => ({ ...ev, x: ev.x && Math.round(ev.x), y: ev.y && Math.round(ev.y) })),
     over: game.over,
   };
@@ -99,11 +99,13 @@ function applySnapshot(game, s) {
         en.switching = d.cw[4] ? { to: d.cw[4][0] ? 'attack' : 'move', t: d.cw[4][1] } : null;
       }
     } else {
+      if (en.type !== d.t) game.reshapeBuilding(en, d.t, d.tx, d.ty); // a House grew
+      en.upgrading = d.ug || 0;
       en.complete = !!d.c;
       en.progress = d.p;
       en.queue = d.q.map(([type, progress, f]) => (f ? { type, progress, female: f === 2 } : { type, progress }));
       en.rally = d.ry ? { x: d.ry[0], y: d.ry[1] } : null;
-      en.blocked = d.b === 3 ? 'staff' : d.b === 2 ? 'men' : !!d.b;
+      en.blocked = d.b === 4 ? 'room' : d.b === 3 ? 'staff' : d.b === 2 ? 'men' : !!d.b;
       en.staff = Array(d.sf || 0).fill(0); // only the count is shown
       en.recruits = Array(d.rc || 0).fill(0); // only the count is shown
       en.worker = d.wk ? 1 : null;
@@ -182,7 +184,7 @@ function netCommands(net, game, pid) {
   return {
     smart(units, x, y, target) {
       send('smart', { u: ids(units), x, y, tg: target ? target.id : null });
-      return target ? (target.entity === 'node' ? 'gather' : game.isEnemy(pid, target.owner) ? 'attack' : target.def && target.def.horse ? 'mount' : target.def && target.def.siege ? 'crew' : target.def && target.def.staff && target.complete ? 'staff' : target.def && target.def.enlist ? 'enlist' : target.entity === 'unit' ? 'haul' : 'build') : 'move';
+      return target ? (target.entity === 'node' ? 'gather' : game.isEnemy(pid, target.owner) ? 'attack' : target.def && target.def.horse ? 'mount' : target.def && target.def.siege ? 'crew' : target.def && (target.def.staff || (target.def.upgrade && target.hp >= target.maxHp && game.upgradeSpot(target))) && target.complete ? 'staff' : target.def && target.def.enlist ? 'enlist' : target.entity === 'unit' ? 'haul' : 'build') : 'move';
     },
     move(units, x, y, attackMove) { send('move', { u: ids(units), x, y, am: !!attackMove }); },
     stop(units) { send('stop', { u: ids(units) }); },

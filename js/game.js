@@ -362,7 +362,7 @@ class Game {
       if (d.worker) d.speed *= this.techEffect(pid, 'speed');
       // Blacksmith research: soldiers and horses by class, plus an empire's own research by unit type.
       const own = this.unitTech(pid, type);
-      d.atk += own.atk; d.armor += own.armor; d.range += own.range; d.speed *= own.speed;
+      d.atk += own.atk; d.armor += own.armor; d.range += own.range; d.speed *= own.speed; d.sight += own.sight;
       if (mount) {
         // The rider adds the horse's hp and armour and moves at the horse's pace.
         const h = UNITS[mount], ht = this.unitTech(pid, mount);
@@ -428,18 +428,49 @@ class Game {
   }
   // What a player's Blacksmith research adds to a unit type: atk, armor and range add, speed multiplies.
   unitTech(pid, type) {
-    const out = { atk: 0, armor: 0, range: 0, speed: 1 };
-    const keys = [type, UNITS[type] && UNITS[type].sergeant, this.unitClass(type)].filter(Boolean);
+    const out = { atk: 0, armor: 0, range: 0, speed: 1, sight: 0 };
+    const keys = [type, UNITS[type] && UNITS[type].sergeant, this.unitClass(type), 'all'].filter(Boolean);
     for (const t in this.players[pid].techs) {
       const u = TECHS[t].effect.unit;
       if (!u) continue;
       for (const k of keys) {
         const e = u[k];
         if (!e) continue;
-        out.atk += e.atk || 0; out.armor += e.armor || 0; out.range += e.range || 0; out.speed *= e.speed || 1;
+        out.atk += e.atk || 0; out.armor += e.armor || 0; out.range += e.range || 0; out.speed *= e.speed || 1; out.sight += e.sight || 0;
       }
     }
     return out;
+  }
+  // What a player's University research adds to buildings: hp multiplies, armor/atk/range add,
+  // buildSpeed multiplies.
+  buildingTech(pid) {
+    const out = { hp: 1, armor: 0, atk: 0, range: 0, buildSpeed: 1 };
+    const p = this.players[pid];
+    if (!p) return out;
+    for (const t in p.techs) {
+      const e = TECHS[t].effect;
+      if (e.building) { out.hp *= e.building.hp || 1; out.armor += e.building.armor || 0; }
+      if (e.defense) { out.atk += e.defense.atk || 0; out.range += e.defense.range || 0; }
+      if (e.buildSpeed) out.buildSpeed *= e.buildSpeed;
+    }
+    return out;
+  }
+  buildingMaxHp(pid, type) { return Math.round(BUILDINGS[type].hp * this.buildingTech(pid).hp); }
+  buildingArmor(b) { return (b.def.armor || 0) + this.buildingTech(b.owner).armor; }
+  // A shooting building's attack with the owner's University research.
+  buildingAttack(b) {
+    const a = b.def.attack, bt = this.buildingTech(b.owner);
+    return bt.atk || bt.range ? { ...a, atk: a.atk + bt.atk, range: a.range + bt.range } : a;
+  }
+  // Give a player's buildings their (new) health limit, keeping each one's share of health.
+  refreshBuildingHp(pid) {
+    for (const b of this.entities) {
+      if (b.entity !== 'building' || b.owner !== pid || b.dead) continue;
+      const max = this.buildingMaxHp(pid, b.type);
+      if (max === b.maxHp) continue;
+      b.hp = Math.max(1, (b.hp * max) / b.maxHp);
+      b.maxHp = max;
+    }
   }
   // A tech's cost for this player's empire (some empires pay less or more for some research).
   techCost(pid, tech) {
@@ -477,10 +508,18 @@ class Game {
   buildingUnlocked(pid, type) { return !this.lockReason(pid, type); }
   // Why a player can't build this yet ('' when they can): a building first, then a research.
   lockReason(pid, type) {
-    const def = BUILDINGS[type];
-    if (def.requires && !this.hasBuilding(pid, def.requires)) return `Requires ${BUILDINGS[def.requires].name}` + (def.requiresTech ? ` and ${TECHS[def.requiresTech].name} research there` : '');
+    const def = BUILDINGS[type], rr = def.requiresResearch;
+    const done = rr ? this.researchDone(pid, rr.at) : 0;
+    const some = rr ? `${rr.count} researches done at the ${BUILDINGS[rr.at].name}` : '';
+    if (def.requires && !this.hasBuilding(pid, def.requires)) return `Requires ${BUILDINGS[def.requires].name}` + (def.requiresTech ? ` and ${TECHS[def.requiresTech].name} research there` : '') + (rr ? ` with ${some}` : '');
     if (def.requiresTech && !this.players[pid].techs[def.requiresTech]) return `Requires ${TECHS[def.requiresTech].name} research at the ${BUILDINGS[TECHS[def.requiresTech].at].name}`;
+    if (rr && done < rr.count) return `Requires ${some} (${done} of ${rr.count} done)`;
     return '';
+  }
+  // How many researches a player has finished at one kind of building.
+  researchDone(pid, at) {
+    const techs = this.players[pid].techs;
+    return Object.keys(techs).filter((t) => techs[t] && TECHS[t].at === at).length;
   }
 
   // ---------- entity creation ----------
@@ -508,9 +547,10 @@ class Game {
       id, entity: 'building', type, def, owner: pid, tx, ty, size: def.size,
       x: (tx + def.size / 2) * TILE, y: (ty + def.size / 2) * TILE,
       x0: tx * TILE, y0: ty * TILE, x1: (tx + def.size) * TILE, y1: (ty + def.size) * TILE,
-      maxHp: def.hp, hp: complete ? def.hp : Math.max(1, def.hp * 0.1), complete, progress: complete ? 1 : 0,
+      maxHp: this.buildingMaxHp(pid, type), hp: 0, complete, progress: complete ? 1 : 0,
       queue: [], research: null, rally: null, cooldown: 0, worker: null, lastHit: -99, blocked: false, guest: 0, recruits: [], staff: [],
     };
+    b.hp = complete ? b.maxHp : Math.max(1, b.maxHp * 0.1);
     for (let y = ty; y < ty + def.size; y++) for (let x = tx; x < tx + def.size; x++) {
       const i = y * this.map.w + x;
       this.occupied[i] = b.id;
@@ -897,8 +937,9 @@ class Game {
       type, def, tx, ty, size: def.size,
       x: (tx + def.size / 2) * TILE, y: (ty + def.size / 2) * TILE,
       x0: tx * TILE, y0: ty * TILE, x1: (tx + def.size) * TILE, y1: (ty + def.size) * TILE,
-      maxHp: def.hp, hp: Math.max(1, def.hp * frac),
+      maxHp: this.buildingMaxHp(b.owner, type), hp: 0,
     });
+    b.hp = Math.max(1, b.maxHp * frac);
     for (let y = ty; y < ty + def.size; y++) for (let x = tx; x < tx + def.size; x++) {
       const i = y * this.map.w + x;
       this.occupied[i] = b.id;
@@ -1903,7 +1944,8 @@ class Game {
     if (def.bonus) for (const tag of tags) dmg += def.bonus[tag] || 0;
     // Not rounded, so a small boost still counts on a weak blow (health is shown rounded up).
     if (attacker && attacker.boost) dmg += Math.max(1, dmg * AURAS[attacker.boost].atk);
-    return Math.max(1, dmg - (target.def.armor || 0) - (target.boost ? AURAS[target.boost].armor : 0));
+    const armor = target.entity === 'building' ? this.buildingArmor(target) : target.def.armor || 0;
+    return Math.max(1, dmg - armor - (target.boost ? AURAS[target.boost].armor : 0));
   }
 
   fireArrow(src, target, dmg, owner) {
@@ -2345,7 +2387,7 @@ class Game {
       u.working = true;
       u.facing = b.x < u.x ? -1 : 1;
       if (!b.complete) {
-        const t = this.buildTime(b.owner, b.type);
+        const t = this.buildTime(b.owner, b.type) / this.buildingTech(b.owner).buildSpeed;
         b.progress += dt / t;
         b.hp = Math.min(b.maxHp, b.hp + (b.maxHp * 0.9 * dt) / t);
         if (b.progress >= 1) {
@@ -2443,7 +2485,7 @@ class Game {
         }
       }
     }
-    const atk = b.def.attack;
+    const atk = b.def.attack && this.buildingAttack(b);
     if (atk) {
       b.cooldown -= dt;
       if (b.cooldown <= 0) {
@@ -2472,6 +2514,7 @@ class Game {
     // Speed techs change unit stats: rebuild this player's cached definitions.
     for (const k of [...this.defCache.keys()]) if (k.startsWith(pid + ':')) this.defCache.delete(k);
     for (const u of this.entities) if (u.entity === 'unit' && u.owner === pid) u.def = this.unitDef(pid, u.type, u.mount);
+    this.refreshBuildingHp(pid);
     this.events.push({ type: 'researched', owner: pid, tech });
   }
 

@@ -215,6 +215,8 @@ class AIController {
     // The workshop goes before the castle: saving up for a castle would hold it back for ages.
     if (t > 660 && !this.count('siegeworkshop')) want.push('siegeworkshop');
     if (t > 780 && !this.count('castle')) want.push('castle');
+    // The University opens once the Blacksmith has done its first researches.
+    if (t > 840 && this.count('blacksmith') && !this.count('university') && g.buildingUnlocked(this.pid, 'university')) want.push('university');
     if (t > 720 && this.count('barracks') < 2 && p.res.wood > 350) want.push('barracks');
     if (t > 900 && this.count('lumbercamp') < 2) want.push('lumbercamp');
     // Hard opponents build a second and third set of production buildings to field bigger armies.
@@ -363,7 +365,7 @@ class AIController {
       if (!b.complete || b.research) continue;
       for (const tech of g.researchable(b)) {
         // Blacksmith research waits until there is an army worth arming.
-        if (b.type === 'blacksmith' && this.ctx.army.length < 6) break;
+        if ((b.type === 'blacksmith' || b.type === 'university') && this.ctx.army.length < 6) break;
         const cost = g.techCost(this.pid, tech);
         // Bigger farms mean fewer replants, so those come first and need no spare food or wood.
         const spare = TECHS[tech].effect.farmFood ? 0 : 120;

@@ -99,6 +99,30 @@ const BLACKSMITH_TECHS = {
 };
 for (const k in BLACKSMITH_TECHS) TECHS[k] = { ...BLACKSMITH_TECHS[k], at: 'blacksmith' };
 
+// Learned research at the University (it needs a Blacksmith and UNIVERSITY_NEEDS research done
+// there first). effect.building raises your buildings: hp multiplies, armor adds. effect.defense
+// strengthens buildings that shoot (towers, Castles, Town Centers): atk and range add.
+// effect.buildSpeed makes villagers build faster. effect.unit works as at the Blacksmith; its
+// key 'all' means every unit, villagers too.
+const UNIVERSITY_NEEDS = 2;
+const UNIVERSITY_TECHS = {
+  masonry: { name: 'Masonry', icon: '🧱', cost: { food: 150, stone: 100 }, time: 40,
+    effect: { building: { hp: 1.1, armor: 1 } }, desc: 'All your buildings get +10% health and +1 armour.' },
+  architecture: { name: 'Architecture', icon: '📐', cost: { food: 300, wood: 150, stone: 200 }, time: 60, requires: 'masonry',
+    effect: { building: { hp: 1.1, armor: 1 } }, desc: 'Another +10% health and +1 armour for all your buildings.' },
+  treadmillcrane: { name: 'Treadmill Crane', icon: '🏗️', cost: { food: 200, wood: 150 }, time: 40,
+    effect: { buildSpeed: 1.2 }, desc: 'Villagers build 20% faster.' },
+  arrowslits: { name: 'Arrow Slits', icon: '🎯', cost: { food: 200, wood: 100 }, time: 40,
+    effect: { defense: { atk: 2 } }, desc: 'Towers, Castles and Town Centers shoot +2 attack arrows.' },
+  ballistics: { name: 'Ballistics', icon: '🧮', cost: { food: 250, wood: 100, gold: 100 }, time: 50, requires: 'arrowslits',
+    effect: { defense: { range: 1 } }, desc: 'Towers, Castles and Town Centers shoot +1 tile farther.' },
+  siegeengineers: { name: 'Siege Engineers', icon: '⚙️', cost: { food: 250, wood: 200, gold: 100 }, time: 50,
+    effect: { unit: { catapult: { atk: 4, range: 1 } } }, desc: 'Catapults hit +4 harder and shoot +1 tile farther.' },
+  cartography: { name: 'Cartography', icon: '🗺️', cost: { food: 150, gold: 75 }, time: 35,
+    effect: { unit: { all: { sight: 1 } } }, desc: 'All your units see +1 tile farther.' },
+};
+for (const k in UNIVERSITY_TECHS) TECHS[k] = { ...UNIVERSITY_TECHS[k], at: 'university' };
+
 // The market trades in lots of 100. Prices are in gold per lot, shared by every player:
 // buying pushes a price up, selling pushes it down, and prices drift back over time.
 const MARKET = {
@@ -288,6 +312,9 @@ const BUILDINGS = {
     desc: 'Builds catapults. Needs two villagers (men or women) working inside: right-click it with them or press Call workers. A catapult needs two men-at-arms to shoot and a heavy horse to move.' },
   blacksmith: { name: 'Blacksmith', icon: '⚒️', size: 3, hp: 1200, armor: 2, cost: { wood: 150 }, time: 35, sight: 5, requires: 'barracks',
     desc: 'Forge of your realm. Researches better weapons and armour for melee soldiers, better arrows and armour for archers, and horseshoes and barding for horses. Every empire has its own research here and pays more or less for some.' },
+  university: { name: 'University', icon: '🎓', size: 3, hp: 1500, armor: 2, cost: { wood: 200, stone: 50 }, time: 45, sight: 5,
+    requires: 'blacksmith', requiresResearch: { at: 'blacksmith', count: UNIVERSITY_NEEDS },
+    desc: 'House of learning. Researches stronger buildings, faster building, better tower and castle arrows, siege engineering and maps.' },
   tower: { name: 'Watch Tower', icon: '🗼', size: 2, hp: 900, armor: 3, cost: { wood: 25, stone: 125 }, time: 40,
     sight: 9, attack: { atk: 6, range: 7, cooldown: 2, arrows: 1 }, desc: 'Defensive tower that shoots arrows.' },
   castle: {
@@ -304,7 +331,7 @@ const BUILDINGS = {
 // the page and V is Stop).
 const BUILD_MENU = {
   economy: ['house', 'farm', 'mill', 'lumbercamp', 'miningcamp', 'market', 'paddock', 'towncenter'],
-  military: ['barracks', 'archeryrange', 'stable', 'blacksmith', 'siegeworkshop', 'tower', 'castle'],
+  military: ['barracks', 'archeryrange', 'stable', 'blacksmith', 'university', 'siegeworkshop', 'tower', 'castle'],
 };
 
 const EMPIRES = {
@@ -322,6 +349,7 @@ const EMPIRES = {
       'Crown Masons: Castles are built 25% faster',
       'Royal Armourers: melee weapon and armour research at the Blacksmith costs 20% less',
       'Lance and Crest: own Blacksmith research, knights and paladins +2 attack, +1 armour',
+      'Royal Engineers: Treadmill Crane and Siege Engineers at the University cost 20% less',
     ],
     weaknesses: [
       'Poor Bowyers: Archers cost 25% more',
@@ -335,7 +363,7 @@ const EMPIRES = {
       unitCost: { archer: 1.25 },
       unitSpeed: { spearman: 0.9, manatarms: 0.9 },
       techCost: { forging: 0.8, ironcasting: 0.8, blastfurnace: 0.8, scalemail: 0.8, chainmail: 0.8, platemail: 0.8,
-        fletching: 1.2, paddedjacket: 1.2, leathercoat: 1.2 },
+        fletching: 1.2, paddedjacket: 1.2, leathercoat: 1.2, treadmillcrane: 0.8, siegeengineers: 0.8 },
       noTech: ['bodkin'],
     },
   },
@@ -353,6 +381,7 @@ const EMPIRES = {
       'Yeomanry: archers have +1 range',
       'Fletchers\' Guild: archer research at the Blacksmith costs 20% less',
       'Yew Longbows: own Blacksmith research, archers and longbowmen +1 range, +1 attack',
+      'Stonewrights: Masonry, Architecture, Arrow Slits and Ballistics at the University cost 20% less',
     ],
     weaknesses: [
       'Few Horses: horses cost 25% more',
@@ -364,7 +393,8 @@ const EMPIRES = {
       buildCost: { tower: { stone: 0.8 }, castle: { stone: 0.8 } },
       unitRange: { archer: 1 },
       unitCost: { lighthorse: 1.25, mediumhorse: 1.25, heavyhorse: 1.25 },
-      techCost: { fletching: 0.8, bodkin: 0.8, paddedjacket: 0.8, leathercoat: 0.8, blastfurnace: 1.2 },
+      techCost: { fletching: 0.8, bodkin: 0.8, paddedjacket: 0.8, leathercoat: 0.8, blastfurnace: 1.2,
+        masonry: 0.8, architecture: 0.8, arrowslits: 0.8, ballistics: 0.8 },
       noTech: ['platebarding'],
     },
   },

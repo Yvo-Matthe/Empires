@@ -8,14 +8,14 @@ const vm = require('vm');
 const SIM_FILES = ['util.js', 'data.js', 'map.js', 'realm.js', 'pathfinding.js', 'game.js', 'ai.js', 'net.js', 'campaign.js', 'save.js'];
 
 function loadSim() {
-  const ctx = vm.createContext({ console, Math, Date });
+  const ctx = vm.createContext({ console, Math, Date, performance });
   for (const f of SIM_FILES) {
     const src = fs.readFileSync(path.join(__dirname, '..', 'js', f), 'utf8');
     vm.runInContext(src, ctx, { filename: f });
   }
   // Script-level const/class declarations are not properties of the context, so collect them.
-  return vm.runInContext(`({ Game, Pathfinder, generateMap, generateRealm, REALM_SIZES, REALM_TAX, realmSize, mapConnected, makeSnapshot, EMPIRES, UNITS, BUILDINGS,
-    DIFFICULTY, CAMPAIGN_DIFFICULTY, UNIT_SPEED, TECHS, MARKET, RESOURCES, NODE_RES, TILE, MAP_W, MAP_H, TICK, START_POS, MAX_PLAYERS, PLAYABLE_EMPIRES, World, PROVINCES, armySize, yearLength,
+  return vm.runInContext(`({ Game, Pathfinder, generateMap, generateRealm, REALM_SIZES, REALM_TAX, realmSize, mapConnected, makeSnapshot, applySnapshot, EMPIRES, UNITS, BUILDINGS,
+    DIFFICULTY, CAMPAIGN_DIFFICULTY, UNIT_SPEED, TECHS, MARKET, RESOURCES, NODE_RES, DEER, NODE_AMOUNT, TILE, MAP_W, MAP_H, TICK, START_POS, MAX_PLAYERS, PLAYABLE_EMPIRES, World, PROVINCES, armySize, yearLength,
     YEAR_LENGTHS, VOTES_TO_WIN, TOTAL_VOTES, SHELTER_ARROWS, SHELTER_HEAL, MAN_COST, SIEGE_CREW, SIEGE_HORSE, SIEGE_PACK_TIME,
     START_PRESETS, cleanStartForces, SERGEANTS, SQUAD_SIZE, SERGEANT_AURA, FORMATIONS, FOG_MODES, cleanFog, encodeGame, decodeGame, describeSave,
     POP_LIMITS, MAX_POP_LIMIT, cleanMaxPop, cleanPlayerSetup })`, ctx);

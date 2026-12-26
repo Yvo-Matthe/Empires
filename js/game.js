@@ -1117,7 +1117,7 @@ class Game {
     }
     fx /= fl; fy /= fl;
     const rx = -fy, ry = fx; // to the right of the way it faces
-    const gap = Math.max(...units.map((u) => u.radius)) * 2 + 8;
+    const gap = Math.max(...units.map((u) => u.radius)) * 2 + 16;
     // Front spots go to melee soldiers (and anyone else), back spots to archers.
     const rank = (u) => (u.def.tags.includes('ranged') ? 1 : 0);
     // Spots as (side, back) in rows of tiles; row 0 is the front.
@@ -1193,12 +1193,12 @@ class Game {
     for (const u of units) u.formation = formation;
     const idle = units.filter((u) => !u.order || u.order.type === 'move');
     if (!idle.length) return;
-    // Moving soldiers form up where they were going; the others where they stand.
-    const going = idle.find((u) => u.order);
-    const n = idle.length;
-    const at = going ? { x: going.order.x, y: going.order.y } : this.commanderOf(idle) || { x: idle.reduce((s, u) => s + u.x, 0) / n, y: idle.reduce((s, u) => s + u.y, 0) / n };
-    const c = this.commanderOf(idle) || idle[0];
-    const spots = this.formationSpots(idle, at.x, at.y, formation, going ? null : c.fdir || { x: 0, y: 1 });
+    // A group on the move forms up where it was going; otherwise where it stands. With a
+    // commander, he decides: around his spot (or where he is heading).
+    const n = idle.length, c = this.commanderOf(idle);
+    const going = c ? (c.order ? c : null) : idle.find((u) => u.order);
+    const at = going ? { x: going.order.x, y: going.order.y } : c || { x: idle.reduce((s, u) => s + u.x, 0) / n, y: idle.reduce((s, u) => s + u.y, 0) / n };
+    const spots = this.formationSpots(idle, at.x, at.y, formation, going ? null : (c || idle[0]).fdir || { x: 0, y: 1 });
     idle.forEach((u, i) => this.setOrder(u, { type: 'move', x: clamp(spots[i].x, 4, this.map.w * TILE - 4), y: clamp(spots[i].y, 4, this.map.h * TILE - 4) }));
   }
 
@@ -1563,7 +1563,10 @@ class Game {
       u.moving = true;
       return false;
     }
-    if (d <= step) u.path.shift();
+    // A waypoint on the way counts as passed close to its middle: when several units of a group
+    // crowd onto the same waypoint they push each other off it, and none would ever reach it.
+    if (d <= step || (u.path.length > 1 && d < TILE * 0.5 && u.crowdT > 0.5)) { u.path.shift(); u.crowdT = 0; }
+    else if (d < TILE * 0.5) u.crowdT = (u.crowdT || 0) + dt;
     u.x = nx; u.y = ny;
     if (Math.abs(dx) > 0.5) u.facing = dx < 0 ? -1 : 1;
     u.moving = true;

@@ -580,6 +580,14 @@ class Renderer {
     }
   }
 
+  // Has the player seen this town's square? Only seen places get a name on the map.
+  townSeen(s) {
+    const g = this.game;
+    if (!g.explored || !g.visible) return true;
+    const i = Math.floor(s.y) * this.W + Math.floor(s.x);
+    return !!(g.explored[i] || g.visible[i]);
+  }
+
   // Town names on banners in their holder's colour (screen space).
   drawTownLabels(c, far) {
     const g = this.game, map = g.map;
@@ -591,6 +599,7 @@ class Renderer {
       const wx = (s.x) * TILE, wy = (s.y - (far ? 0 : 3)) * TILE;
       const sx = (wx - this.cam.x) * z, sy = (wy - this.cam.y) * z;
       if (sx < -100 || sy < -40 || sx > this.canvas.width + 100 || sy > this.canvas.height + 40) continue;
+      if (!this.townSeen(s)) continue; // no name over land the player has never seen (or can't see in total darkness)
       const known = g.knownOwner(s.id), o = known < 0 ? g.neutral : known, p = g.players[o];
       const label = (s.capital >= 0 && known >= 0 ? '♛ ' : '') + s.name;
       c.font = `bold ${far ? 13 : 12}px Georgia, serif`;

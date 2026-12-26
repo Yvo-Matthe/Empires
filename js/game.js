@@ -702,7 +702,8 @@ class Game {
   walkInto(u, b, dt) {
     if (this.edgeDist(u, b) <= INTERACT) return true;
     u.repathT -= dt;
-    if (this.edgeDist(u, b) < 1.5 * TILE) { this.stepToward(u, b.x, b.y, dt); return false; }
+    // Close by: straight at the door, unless something is in the way (then take the path).
+    if (this.edgeDist(u, b) < 1.5 * TILE && this.stepToward(u, b.x, b.y, dt)) return false;
     if (!u.path.length && u.repathT <= 0) {
       u.repathT = 0.8;
       this.pathToEntity(u, b);
@@ -712,19 +713,23 @@ class Game {
     return false;
   }
 
-  // ---------- workers in a Paddock or Siege Workshop ----------
+  // ---------- workers in a Paddock or Siege Workshop, villagers upgrading a House ----------
   // These buildings (BUILDINGS.x.staff) only produce while that many villagers, men or women,
   // work inside. The workers stay villagers: they count as population and can be sent out again.
+  // A House or Big House (BUILDINGS.x.upgrade) takes villagers the same way, but once all its
+  // seats are full it grows into the next building and the villagers inside are used up.
+  seats(b) { return b.def.staff || (b.def.upgrade ? b.def.upgrade.workers : 0); }
   canStaff(u, b) {
     return !!u && !!b && u.entity === 'unit' && !u.dead && !!u.def.worker && !u.mount && !u.inside &&
-      b.entity === 'building' && !b.dead && b.owner === u.owner && b.complete && !!b.def.staff;
+      b.entity === 'building' && !b.dead && b.owner === u.owner && b.complete && this.seats(b) > 0;
   }
   // Seats still free in b, less the villagers on their way.
   staffWanted(b) {
-    if (!b.def.staff) return 0;
+    const seats = this.seats(b);
+    if (!seats) return 0;
     this.pruneStaff(b);
     const coming = this.entities.filter((u) => u.entity === 'unit' && !u.dead && u.order && u.order.type === 'staff' && u.order.target === b).length;
-    return b.def.staff - b.staff.length - coming;
+    return seats - b.staff.length - coming;
   }
   pruneStaff(b) { b.staff = b.staff.filter((id) => { const u = this.byId.get(id); return u && !u.dead && u.inside === b.id; }); }
 
@@ -740,8 +745,9 @@ class Game {
 
   // Call workers: the nearest villagers, idle ones first, women before men (men can enlist).
   cmdCallStaff(b) {
-    if (!b || !b.def.staff) return { error: 'This building needs no workers' };
-    if (this.staffWanted(b) <= 0) return { error: 'Enough workers are already there or on their way' };
+    if (!b || !this.seats(b)) return { error: 'This building needs no workers' };
+    if (b.def.upgrade && !this.upgradeSpot(b)) return { error: `There is no room for a ${BUILDINGS[b.def.upgrade.to].name} here` };
+    if (this.staffWanted(b) <= 0) return { error: b.def.upgrade ? 'Enough villagers are already there or on their way' : 'Enough workers are already there or on their way' };
     const pool = this.entities.filter((u) => this.canStaff(u, b) && !(u.order && (u.order.type === 'staff' || u.order.type === 'enlist')))
       .sort((x, y) => (x.order ? 1 : 0) - (y.order ? 1 : 0) || (x.female ? 0 : 1) - (y.female ? 0 : 1) || dist(x.x, x.y, b.x, b.y) - dist(y.x, y.y, b.x, b.y));
     if (!pool.length) return { error: 'You have no villagers on foot to send' };
@@ -754,7 +760,7 @@ class Game {
     if (!this.canStaff(u, b)) { u.order = null; return; }
     if (!this.walkInto(u, b, dt)) return;
     this.pruneStaff(b);
-    if (b.staff.length >= b.def.staff) { this.setOrder(u, null); return; } // somebody else was quicker
+    if (b.staff.length >= this.seats(b)) { this.setOrder(u, null); return; } // somebody else was quicker
     u.inside = b.id;
     b.staff.push(u.id);
     u.x = b.x; u.y = b.y;
@@ -773,6 +779,70 @@ class Game {
       const u = this.byId.get(id);
       if (u && !u.dead && u.inside === b.id) { u.inside = 0; this.putOutside(b, u); }
     }
+  }
+
+  // Where the upgraded building of b would stand: [tx, ty], or null when there is no room. A
+  // bigger building grows around the old one, centred if it can, else shifted to a side.
+  upgradeSpot(b) {
+    const up = b.def.upgrade && BUILDINGS[b.def.upgrade.to];
+    if (!up) return null;
+    const grow = up.size - b.size;
+    if (grow <= 0) return [b.tx, b.ty];
+    const offs = [];
+    for (let oy = -grow; oy <= 0; oy++) for (let ox = -grow; ox <= 0; ox++) offs.push([ox, oy]);
+    offs.sort((p, q) => Math.abs(p[0] + grow / 2) + Math.abs(p[1] + grow / 2) - Math.abs(q[0] + grow / 2) - Math.abs(q[1] + grow / 2));
+    for (const [ox, oy] of offs) {
+      const tx = b.tx + ox, ty = b.ty + oy;
+      if (tx < 1 || ty < 1 || tx + up.size > this.map.w - 1 || ty + up.size > this.map.h - 1) continue;
+      let ok = true;
+      for (let y = ty; y < ty + up.size && ok; y++) for (let x = tx; x < tx + up.size && ok; x++) {
+        const i = y * this.map.w + x;
+        if (this.occupied[i] !== b.id && (this.map.block[i] !== B_FREE || this.occupied[i])) ok = false;
+      }
+      if (ok) return [tx, ty];
+    }
+    return null;
+  }
+
+  // All the villagers are inside: the House grows (after BUILDINGS.x.upgrade.time seconds).
+  updateUpgrade(b, dt) {
+    const up = b.def.upgrade;
+    this.pruneStaff(b);
+    if (b.staff.length < up.workers) { b.blocked = false; return; }
+    const spot = this.upgradeSpot(b);
+    if (!spot) { b.blocked = 'room'; return; }
+    b.blocked = false;
+    b.upgrading = (b.upgrading || 0) + dt / up.time;
+    if (b.upgrading < 1) return;
+    // The villagers inside are used up by the upgrade: not a loss.
+    for (const id of b.staff) { const u = this.byId.get(id); if (u) { u.dead = true; u.hp = 0; } }
+    b.staff = [];
+    b.upgrading = 0;
+    this.reshapeBuilding(b, up.to, spot[0], spot[1]);
+    this.events.push({ type: 'upgraded', owner: b.owner, btype: b.type, id: b.id, x: b.x, y: b.y });
+  }
+
+  // Turn building b into another type in place (also used by multiplayer clients).
+  reshapeBuilding(b, type, tx, ty) {
+    const def = BUILDINGS[type];
+    for (let y = b.ty; y < b.ty + b.size; y++) for (let x = b.tx; x < b.tx + b.size; x++) {
+      const i = y * this.map.w + x;
+      if (this.occupied[i] === b.id) { this.occupied[i] = 0; if (!b.def.walkable) this.map.block[i] = B_FREE; }
+    }
+    const frac = b.maxHp ? b.hp / b.maxHp : 1;
+    Object.assign(b, {
+      type, def, tx, ty, size: def.size,
+      x: (tx + def.size / 2) * TILE, y: (ty + def.size / 2) * TILE,
+      x0: tx * TILE, y0: ty * TILE, x1: (tx + def.size) * TILE, y1: (ty + def.size) * TILE,
+      maxHp: def.hp, hp: Math.max(1, def.hp * frac),
+    });
+    for (let y = ty; y < ty + def.size; y++) for (let x = tx; x < tx + def.size; x++) {
+      const i = y * this.map.w + x;
+      this.occupied[i] = b.id;
+      if (!def.walkable) this.map.block[i] = B_BUILDING;
+    }
+    if (this.pathCache) this.pathCache.clear();
+    if (!def.walkable) this.ejectUnits(b);
   }
 
   // ---------- enlisting ----------
@@ -1054,8 +1124,10 @@ class Game {
       if (rest.length) this.cmdMove(rest, x, y);
       return h && crew.length === 1 ? 'hitch' : 'crew';
     }
-    // Right-click your own Paddock or Siege Workshop with villagers to work there.
-    if (target && target.entity === 'building' && target.owner === pid && target.def.staff && target.complete) {
+    // Right-click your own Paddock or Siege Workshop with villagers to work there, or your own
+    // undamaged House or Big House to go in and upgrade it (a damaged one is repaired first).
+    if (target && target.entity === 'building' && target.owner === pid && target.complete &&
+        (target.def.staff || (target.def.upgrade && target.hp >= target.maxHp && this.upgradeSpot(target)))) {
       const hands = this.cmdStaff(units, target);
       units = units.filter((u) => !hands.includes(u));
       if (!units.length) return 'staff';
@@ -1951,6 +2023,7 @@ class Game {
   // ---------- buildings ----------
   updateBuilding(b, dt) {
     if (!b.complete) return;
+    if (b.def.upgrade) this.updateUpgrade(b, dt);
     if (b.def.farm && b.waiting) this.farmEmpty(b);
     if (b.research) {
       const r = b.research;

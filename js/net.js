@@ -23,7 +23,7 @@ function makeSnapshot(game) {
         f: en.facing, g: en.female ? 1 : 0, mt: en.mount || 0, m: en.moving ? 1 : 0, a: en.attackAnim > 0 ? 1 : 0, w: en.working ? 1 : 0, lh, in: en.inside || 0,
         c: en.carry.amount > 0 ? [en.carry.res, Math.floor(en.carry.amount)] : 0,
         r: o ? [o.type, t && t.entity === 'node' ? t.res : t && t.def && t.def.farm ? 'food' : 0] : 0,
-        sq: en.sgt || 0, fm: en.formation || 0, bs: en.boost ? 1 : 0,
+        sq: en.sgt || 0, fm: en.formation || 0, bs: en.boost || 0,
         cw: en.def.siege ? [en.crew.length, en.manned ? 1 : 0, en.pulled ? 1 : 0, en.mode === 'attack' ? 1 : 0,
           en.switching ? [en.switching.to === 'attack' ? 1 : 0, r2(en.switching.t)] : 0] : 0,
       };
@@ -99,7 +99,7 @@ function applySnapshot(game, s) {
       en.inside = d.in || 0;
       en.carry = d.c ? { res: d.c[0], amount: d.c[1] } : { res: null, amount: 0 };
       en.order = d.r ? { type: d.r[0], target: d.r[1] ? { res: d.r[1] } : null } : null;
-      en.sgt = d.sq || 0; en.formation = d.fm || undefined; en.boost = !!d.bs;
+      en.sgt = d.sq || 0; en.formation = d.fm || undefined; en.boost = d.bs || 0;
       if (d.cw) {
         en.crew = Array(d.cw[0]).fill(0); en.manned = !!d.cw[1]; en.pulled = !!d.cw[2]; en.mode = d.cw[3] ? 'attack' : 'move';
         en.switching = d.cw[4] ? { to: d.cw[4][0] ? 'attack' : 'move', t: d.cw[4][1] } : null;

@@ -77,7 +77,7 @@ const UNITS = {
   leader: {
     name: 'Leader', icon: '👑', hp: 320, atk: 14, armor: 3, range: 0.4, cooldown: 1.6, speed: 72,
     sight: 9, cost: {}, time: 0, tags: ['cavalry', 'leader'], bonus: { infantry: 3 }, regen: 1.5,
-    desc: 'You, in the field, on an elite heavy horse. Strong, and slowly heals out of combat, but if your leader falls, your reign ends.',
+    desc: 'You, in the field, on an elite heavy horse. Strong, and slowly heals out of combat, but if your leader falls, your reign ends. Your soldiers within 5 tiles fight harder: +30% attack and +2 armour (more than a sergeant gives).',
   },
   spearman: {
     name: 'Spearman', icon: '🔱', hp: 55, atk: 4, armor: 0, range: 0.5, cooldown: 1.8, speed: 54,
@@ -153,6 +153,11 @@ const UNITS = {
 // side within SERGEANT_AURA.radius tiles of him (his squad or not) hits harder and has more armour.
 const SQUAD_SIZE = 10;
 const SERGEANT_AURA = { radius: 4, atk: 0.2, armor: 1 };
+// The leader (king or queen) inspires soldiers even more, a little further out. Boosts don't add up:
+// a soldier near both the leader and a sergeant gets the leader's boost.
+const LEADER_AURA = { radius: 5, atk: 0.3, armor: 2 };
+// u.boost is 0 (none), 1 (a sergeant's) or 2 (the leader's).
+const AURAS = [null, SERGEANT_AURA, LEADER_AURA];
 const SERGEANTS = {};
 for (const [t, name, men] of [['spearman', 'Spear Sergeant', 'spearmen'], ['manatarms', 'Sergeant-at-Arms', 'men-at-arms'],
   ['archer', 'Archer Sergeant', 'archers'], ['knight', 'Knight Sergeant', 'knights'], ['paladin', 'Paladin Sergeant', 'royal paladins'],

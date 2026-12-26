@@ -807,7 +807,8 @@ class UI {
         const n = g.squadOf(e).length;
         html += `<div class="status">🚩 Squad: ${n} / ${SQUAD_SIZE} ${escapeHtml(UNITS[e.def.sergeant].name.toLowerCase())}${e.owner === this.player && n < SQUAD_SIZE ? ' · right-click him with more, or press Fill squad (R)' : ''}</div>`;
       } else if (e.sgt && g.byId.get(e.sgt)) html += `<div class="status">🚩 In the squad of a ${escapeHtml(g.byId.get(e.sgt).def.name)}</div>`;
-      if (e.boost) html += `<div class="status">💪 Near a sergeant: +${Math.round(SERGEANT_AURA.atk * 100)}% attack, +${SERGEANT_AURA.armor} armour</div>`;
+      if (e.boost) html += `<div class="status">💪 Near ${e.boost === 2 ? 'your leader' : 'a sergeant'}: +${Math.round(AURAS[e.boost].atk * 100)}% attack, +${AURAS[e.boost].armor} armour</div>`;
+      if (e.type === 'leader' && e.owner === this.player) html += `<div class="status">👑 Soldiers within ${LEADER_AURA.radius} tiles: +${Math.round(LEADER_AURA.atk * 100)}% attack, +${LEADER_AURA.armor} armour</div>`;
       if (g.isSoldier(e) && e.owner === this.player) html += `<div class="status">Formation: ${FORMATIONS[e.formation || 'square'].name}</div>`;
       if (e.mount) html += `<div class="status">🐎 Riding a ${UNITS[e.mount].name.toLowerCase()}${e.def.worker ? ` · hauls up to ${UNITS[e.mount].haul}` : ''}</div>`;
       if (e.type === 'leader' && e.owner === this.player && e.order && e.order.type === 'shelter') html += `<div class="status">🏰 Riding to take shelter</div>`;

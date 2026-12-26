@@ -204,6 +204,7 @@ class AIController {
     if (this.needFarm()) want.push('farm');
     if (n >= 13 && !this.count('archeryrange')) want.push('archeryrange');
     if (n >= 16 && !this.count('stable')) want.push('stable');
+    if (n >= 16 && t > 480 && !this.count('blacksmith')) want.push('blacksmith');
     if (n >= 12 && this.count('miningcamp') < 2) want.push('miningcamp');
     if (t > 540 && this.count('miningcamp') < 3) want.push('miningcamp');
     if (t > 660 && !this.count('market')) want.push('market');
@@ -359,7 +360,9 @@ class AIController {
     for (const b of blds) {
       if (!b.complete || b.research) continue;
       for (const tech of g.researchable(b)) {
-        const cost = TECHS[tech].cost;
+        // Blacksmith research waits until there is an army worth arming.
+        if (b.type === 'blacksmith' && this.ctx.army.length < 6) break;
+        const cost = g.techCost(this.pid, tech);
         // Bigger farms mean fewer replants, so those come first and need no spare food or wood.
         const spare = TECHS[tech].effect.farmFood ? 0 : 120;
         if (RESOURCES.every((r) => p.res[r] - (cost[r] || 0) >= (r === 'food' || r === 'wood' ? spare : 0))) { g.cmdResearch(b, tech); return; }

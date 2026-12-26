@@ -55,6 +55,50 @@ const TECHS = {
     effect: { gather: { stone: 1.15, gold: 1.15, iron: 1.15 } }, desc: 'Miners dig another 15% faster.' },
 };
 
+// Military technologies at the Blacksmith. effect.unit raises soldier stats: its keys are a unit
+// type (its sergeant counts too) or a class: 'melee' (soldiers who fight hand to hand, the leader
+// too), 'ranged' (archers) or 'horse' (horses, and the horse under a rider). Per class it adds
+// atk, armor and range, and multiplies speed. A tech with empire is only for that empire; an
+// empire can also pay less for some (mods.techCost) or miss one (mods.noTech).
+const BLACKSMITH_TECHS = {
+  // Melee attack
+  forging: { name: 'Forging', icon: '🔨', cost: { food: 100, iron: 50 }, time: 30,
+    effect: { unit: { melee: { atk: 1 } } }, desc: 'Swords, spears and lances: +1 attack for melee soldiers.' },
+  ironcasting: { name: 'Iron Casting', icon: '⚒️', cost: { food: 200, iron: 100 }, time: 45, requires: 'forging',
+    effect: { unit: { melee: { atk: 1 } } }, desc: 'Another +1 attack for melee soldiers.' },
+  blastfurnace: { name: 'Blast Furnace', icon: '🔥', cost: { food: 300, gold: 100, iron: 150 }, time: 60, requires: 'ironcasting',
+    effect: { unit: { melee: { atk: 2 } } }, desc: 'Another +2 attack for melee soldiers.' },
+  // Melee armour
+  scalemail: { name: 'Scale Mail', icon: '🪖', cost: { food: 100, iron: 50 }, time: 30,
+    effect: { unit: { melee: { armor: 1 } } }, desc: '+1 armour for melee soldiers.' },
+  chainmail: { name: 'Chain Mail', icon: '⛓️', cost: { food: 200, iron: 100 }, time: 45, requires: 'scalemail',
+    effect: { unit: { melee: { armor: 1 } } }, desc: 'Another +1 armour for melee soldiers.' },
+  platemail: { name: 'Plate Mail', icon: '🛡️', cost: { food: 300, gold: 100, iron: 150 }, time: 60, requires: 'chainmail',
+    effect: { unit: { melee: { armor: 1 } } }, desc: 'Another +1 armour for melee soldiers.' },
+  // Archers
+  fletching: { name: 'Fletching', icon: '🪶', cost: { food: 100, wood: 50, gold: 25 }, time: 30,
+    effect: { unit: { ranged: { atk: 1 } } }, desc: 'Better arrows: +1 attack for archers.' },
+  bodkin: { name: 'Bodkin Arrows', icon: '🏹', cost: { food: 200, wood: 100, gold: 75 }, time: 45, requires: 'fletching',
+    effect: { unit: { ranged: { atk: 1, range: 1 } } }, desc: 'Armour-piercing heads: another +1 attack and +1 range for archers.' },
+  paddedjacket: { name: 'Padded Jackets', icon: '🧥', cost: { food: 100, wood: 50 }, time: 30,
+    effect: { unit: { ranged: { armor: 1 } } }, desc: '+1 armour for archers.' },
+  leathercoat: { name: 'Leather Coats', icon: '🥋', cost: { food: 200, gold: 75 }, time: 45, requires: 'paddedjacket',
+    effect: { unit: { ranged: { armor: 1 } } }, desc: 'Another +1 armour for archers.' },
+  // Horses
+  horseshoes: { name: 'Horseshoes', icon: '🧲', cost: { food: 100, iron: 50 }, time: 30,
+    effect: { unit: { horse: { speed: 1.1 } } }, desc: 'Horses and riders move 10% faster.' },
+  barding: { name: 'Leather Barding', icon: '🐎', cost: { food: 150, gold: 50 }, time: 40,
+    effect: { unit: { horse: { armor: 1 } } }, desc: '+1 armour for horses (the rider gets it too).' },
+  platebarding: { name: 'Plate Barding', icon: '🏇', cost: { food: 250, gold: 100, iron: 100 }, time: 55, requires: 'barding',
+    effect: { unit: { horse: { armor: 2 } } }, desc: 'Another +2 armour for horses (the rider gets it too).' },
+  // Each empire's own
+  knightlyorders: { name: 'Lance and Crest', icon: '⚜️', cost: { food: 200, gold: 150, iron: 100 }, time: 50, empire: 'aldermark', requires: 'forging',
+    effect: { unit: { knight: { atk: 2, armor: 1 }, paladin: { atk: 2, armor: 1 } } }, desc: 'Aldermark only. Knights and Royal Paladins: +2 attack and +1 armour.' },
+  yewbows: { name: 'Yew Longbows', icon: '🌳', cost: { wood: 200, gold: 150 }, time: 50, empire: 'valmont', requires: 'fletching',
+    effect: { unit: { archer: { range: 1, atk: 1 }, longbowman: { range: 1, atk: 1 } } }, desc: 'Valmont only. Archers and Longbowmen: +1 range and +1 attack.' },
+};
+for (const k in BLACKSMITH_TECHS) TECHS[k] = { ...BLACKSMITH_TECHS[k], at: 'blacksmith' };
+
 // The market trades in lots of 100. Prices are in gold per lot, shared by every player:
 // buying pushes a price up, selling pushes it down, and prices drift back over time.
 const MARKET = {
@@ -237,6 +281,8 @@ const BUILDINGS = {
   siegeworkshop: { name: 'Siege Workshop', icon: '🛠️', size: 3, hp: 1200, armor: 2, cost: { wood: 200, iron: 50 }, time: 40,
     sight: 5, trains: ['catapult'], requires: 'barracks', staff: 2,
     desc: 'Builds catapults. Needs two villagers (men or women) working inside: right-click it with them or press Call workers. A catapult needs two men-at-arms to shoot and a heavy horse to move.' },
+  blacksmith: { name: 'Blacksmith', icon: '⚒️', size: 3, hp: 1200, armor: 2, cost: { wood: 150 }, time: 35, sight: 5, requires: 'barracks',
+    desc: 'Forge of your realm. Researches better weapons and armour for melee soldiers, better arrows and armour for archers, and horseshoes and barding for horses. Every empire has its own research here and pays more or less for some.' },
   tower: { name: 'Watch Tower', icon: '🗼', size: 2, hp: 900, armor: 3, cost: { wood: 25, stone: 125 }, time: 40,
     sight: 9, attack: { atk: 6, range: 7, cooldown: 2, arrows: 1 }, desc: 'Defensive tower that shoots arrows.' },
   castle: {
@@ -253,7 +299,7 @@ const BUILDINGS = {
 // the page and V is Stop).
 const BUILD_MENU = {
   economy: ['house', 'farm', 'mill', 'lumbercamp', 'miningcamp', 'market', 'paddock', 'towncenter'],
-  military: ['barracks', 'archeryrange', 'stable', 'siegeworkshop', 'tower', 'castle'],
+  military: ['barracks', 'archeryrange', 'stable', 'blacksmith', 'siegeworkshop', 'tower', 'castle'],
 };
 
 const EMPIRES = {
@@ -269,10 +315,13 @@ const EMPIRES = {
       'Chivalric Orders: Knights and Royal Paladins have +20% HP',
       'Royal Granaries: farmers gather 15% faster',
       'Crown Masons: Castles are built 25% faster',
+      'Royal Armourers: melee weapon and armour research at the Blacksmith costs 20% less',
+      'Lance and Crest: own Blacksmith research, knights and paladins +2 attack, +1 armour',
     ],
     weaknesses: [
       'Poor Bowyers: Archers cost 25% more',
       'Heavy Plate: Spearmen and Men-at-Arms move 10% slower',
+      'No Bodkins: cannot research Bodkin Arrows; archer research costs 20% more',
     ],
     mods: {
       unitHp: { knight: 1.2, paladin: 1.2 },
@@ -280,6 +329,9 @@ const EMPIRES = {
       buildTime: { castle: 0.75 },
       unitCost: { archer: 1.25 },
       unitSpeed: { spearman: 0.9, manatarms: 0.9 },
+      techCost: { forging: 0.8, ironcasting: 0.8, blastfurnace: 0.8, scalemail: 0.8, chainmail: 0.8, platemail: 0.8,
+        fletching: 1.2, paddedjacket: 1.2, leathercoat: 1.2 },
+      noTech: ['bodkin'],
     },
   },
   valmont: {
@@ -294,16 +346,21 @@ const EMPIRES = {
       'Forest Wardens: lumberjacks gather 15% faster',
       'Patient Stone: Towers and Castles cost 20% less stone',
       'Yeomanry: archers have +1 range',
+      'Fletchers\' Guild: archer research at the Blacksmith costs 20% less',
+      'Yew Longbows: own Blacksmith research, archers and longbowmen +1 range, +1 attack',
     ],
     weaknesses: [
       'Few Horses: horses cost 25% more',
       'Stony Soil: farmers gather 10% slower',
+      'No Plate Barding: cannot research Plate Barding; Blast Furnace costs 20% more',
     ],
     mods: {
       gather: { tree: 1.15, farm: 0.9 },
       buildCost: { tower: { stone: 0.8 }, castle: { stone: 0.8 } },
       unitRange: { archer: 1 },
       unitCost: { lighthorse: 1.25, mediumhorse: 1.25, heavyhorse: 1.25 },
+      techCost: { fletching: 0.8, bodkin: 0.8, paddedjacket: 0.8, leathercoat: 0.8, blastfurnace: 1.2 },
+      noTech: ['platebarding'],
     },
   },
 };

@@ -898,6 +898,35 @@ class Renderer {
         banner(x + w / 2, y + 22, 16);
         break;
       }
+      case 'blacksmith': {
+        // A stone forge under a dark roof, with a smoking chimney, the fire glowing in the open front
+        // and an anvil in the yard.
+        shadow();
+        walls(x + 6, y + 26, w - 12, h - 30, stoneD);
+        c.fillStyle = stone;
+        for (let k = 0; k < 6; k++) c.fillRect(x + 10 + (k % 3) * 24, y + 34 + Math.floor(k / 3) * 16, 14, 3);
+        c.fillStyle = '#6b6259'; c.fillRect(x + w - 30, y - 14, 14, 30);
+        roof(x + 4, y + 6, w - 8, 24, '#4a3f38');
+        for (let k = 0; k < 3; k++) {
+          const r = ((t * 0.6 + k / 3) % 1);
+          c.fillStyle = `rgba(90,90,90,${0.45 * (1 - r)})`;
+          c.beginPath(); c.arc(x + w - 23 + Math.sin(t + k) * 3 + r * 6, y - 18 - r * 26, 4 + r * 6, 0, Math.PI * 2); c.fill();
+        }
+        // Open forge front with the fire.
+        c.fillStyle = '#2a1d14'; c.fillRect(x + 14, y + h - 30, 30, 24);
+        const glow = 0.75 + Math.sin(t * 6 + b.id) * 0.25;
+        c.fillStyle = `rgba(255,${Math.round(120 + glow * 60)},40,${glow})`;
+        c.beginPath(); c.ellipse(x + 29, y + h - 11, 11, 6, 0, 0, Math.PI * 2); c.fill();
+        c.fillStyle = '#ffe08a'; c.beginPath(); c.ellipse(x + 29, y + h - 11, 5, 3, 0, 0, Math.PI * 2); c.fill();
+        // Anvil on a stump.
+        c.fillStyle = '#6b4a2b'; c.fillRect(x + w - 30, y + h - 14, 10, 10);
+        c.fillStyle = '#3a3d42';
+        c.beginPath(); c.moveTo(x + w - 36, y + h - 20); c.lineTo(x + w - 14, y + h - 20); c.lineTo(x + w - 18, y + h - 14);
+        c.lineTo(x + w - 32, y + h - 14); c.closePath(); c.fill();
+        c.fillStyle = col; c.fillRect(x + 10, y + 26, w - 20, 4);
+        banner(x + 12, y + 8, 18);
+        break;
+      }
       case 'barracks':
       case 'archeryrange':
       case 'siegeworkshop':

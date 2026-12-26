@@ -645,10 +645,10 @@ class UI {
       });
     }
     for (const tech of g.researchable(b)) {
-      const def = TECHS[tech];
+      const def = TECHS[tech], cost = g.techCost(b.owner, tech);
       out.push({
-        icon: def.icon, name: def.name, cost: def.cost, desc: `${def.desc} Research takes ${def.time} seconds.`,
-        disabled: !!b.research, poor: !canAfford(this.me.res, def.cost), action: () => {
+        icon: def.icon, name: def.name, cost, desc: `${def.desc} Research takes ${def.time} seconds.`,
+        disabled: !!b.research, poor: !canAfford(this.me.res, cost), action: () => {
           const r = this.cmd.research(b, tech);
           if (r && r.error) this.message(r.error + '.', 'warn');
         },

@@ -64,6 +64,11 @@ function buildMenu() {
     `<button class="swatch" data-c="${c}" style="--sw:${c}" title="${COLOR_NAMES[c]}"></button>`).join('');
   $('color-picks').querySelectorAll('.swatch').forEach((b) => { b.onclick = () => selectColor(b.dataset.c); });
   showColor();
+  try { App.leader = cleanLeaderName(localStorage.getItem('empires.leader')); } catch { /* storage unavailable */ }
+  $('leader-name').maxLength = LEADER_NAME_MAX;
+  $('leader-name').value = App.leader || '';
+  $('leader-name').oninput = () => selectLeaderName($('leader-name').value);
+  showLeaderName();
 
   document.querySelectorAll('.tab').forEach((t) => {
     t.onclick = () => {
@@ -94,7 +99,7 @@ function buildMenu() {
   $('realm-year').value = 'hour';
   $('mp-year').value = 'long'; // multiplayer worlds run for hours: one Council vote every 4 hours
   $('cmp-new').onclick = () => openCampaign(new World({
-    empire: App.empire, colors: [App.color, null], seed: Math.floor(Math.random() * 1e6), yearLen: yearLength($('cmp-year').value), humans: [0], difficulty: $('cmp-difficulty').value,
+    empire: App.empire, colors: [App.color, null], leaders: [App.leader, null], seed: Math.floor(Math.random() * 1e6), yearLen: yearLength($('cmp-year').value), humans: [0], difficulty: $('cmp-difficulty').value,
   }), {});
   $('cmp-continue').onclick = () => { const st = loadCampaignSave(); if (st) openCampaign(new World({ state: st, humans: [0] }), {}); };
   $('cmp-over-menu').onclick = () => { $('cmp-over').classList.add('hidden'); leaveCampaign(); };
@@ -135,7 +140,7 @@ function openCampaign(world, { me = 0, net = null } = {}) {
   App.campaignUI = new CampaignUI(world, {
     me, net,
     onBattle: (setup) => {
-      const game = new Game({ seed: setup.seed, empires: setup.empires, colors: setup.colors, ai: [false, true], battle: setup.battle, difficulty: 'normal' });
+      const game = new Game({ seed: setup.seed, empires: setup.empires, colors: setup.colors, leaders: setup.leaders, ai: [false, true], battle: setup.battle, difficulty: 'normal' });
       game.battleName = setup.name;
       launch(game, 0, localCommands(game, 0), 'sp');
       App.session.campaign = true;
@@ -176,6 +181,7 @@ function selectEmpire(key) {
   App.empire = key;
   document.querySelectorAll('.empire-card').forEach((c) => c.classList.toggle('selected', c.dataset.key === key));
   if ($('color-picks').firstChild) showColor();
+  showLeaderName();
   if (App.net && App.lobby) App.net.send({ t: 'empire', empire: key });
 }
 
@@ -185,6 +191,15 @@ function selectColor(c) {
   try { localStorage.setItem('empires.color', App.color || ''); } catch { /* storage unavailable */ }
   showColor();
   if (App.net && App.lobby) App.net.send({ t: 'color', color: App.color });
+}
+// Your leader's name. Left empty, it is your empire's own leader (King Edric, Duchess Isolde...).
+function selectLeaderName(name) {
+  App.leader = cleanLeaderName(name);
+  try { localStorage.setItem('empires.leader', App.leader || ''); } catch { /* storage unavailable */ }
+  if (App.net && App.lobby) App.net.send({ t: 'leader', leader: App.leader });
+}
+function showLeaderName() {
+  if ($('leader-name')) $('leader-name').placeholder = EMPIRES[App.empire].leader;
 }
 function showColor() {
   const c = App.color || EMPIRES[App.empire].color;
@@ -205,6 +220,7 @@ function startSinglePlayer() {
     seed: Math.floor(Math.random() * 1e9),
     empires: [App.empire, other],
     colors: [App.color, null],
+    leaders: [App.leader, null],
     difficulty: $('difficulty').value,
     ai: [false, true],
     ...gameSetup(2),
@@ -223,7 +239,7 @@ function startRealm() {
     try {
       const other = PLAYABLE_EMPIRES.find((k) => k !== App.empire) || App.empire;
       const game = new Game({
-        seed: Math.floor(Math.random() * 1e9), empires: [App.empire, other], colors: [App.color, null], difficulty: $('realm-difficulty').value, ai: [false, true],
+        seed: Math.floor(Math.random() * 1e9), empires: [App.empire, other], colors: [App.color, null], leaders: [App.leader, null], difficulty: $('realm-difficulty').value, ai: [false, true],
         realm: { size: realmSize($('realm-size').value), yearLen: yearLength($('realm-year').value) },
         ...gameSetup(2),
         fog: $('fog-mode').value,
@@ -402,7 +418,7 @@ async function mpConnect(first) {
       setMpStatus('Disconnected.', true);
     });
   }
-  App.net.send({ ...first, name, empire: App.empire, color: App.color, password: $('mp-pw').value, serverPassword: $('mp-server-pw').value });
+  App.net.send({ ...first, name, empire: App.empire, color: App.color, leader: App.leader, password: $('mp-pw').value, serverPassword: $('mp-server-pw').value });
   setMpStatus('');
 }
 
@@ -447,7 +463,7 @@ function renderLobby() {
       .map((k) => `<option value="${k}" ${k === p.empire ? 'selected' : ''}>${EMPIRES[k].name}</option>`).join('')}</select>`;
     const teamSel = `<select data-i="${i}" data-f="team" ${editable ? '' : 'disabled'}>${Array.from({ length: l.max }, (_, t) =>
       `<option value="${t + 1}" ${t + 1 === p.team ? 'selected' : ''}>Team ${t + 1}</option>`).join('')}</select>`;
-    const who = `<b>${escapeHtml(p.name)}</b>${p.ai ? ' 🤖' : ''}${i === App.slot ? ' (you)' : ''}`;
+    const who = `<b>${escapeHtml(p.name)}</b>${p.ai ? ' 🤖' : ''}${i === App.slot ? ' (you)' : ''}${p.leader ? ` <span class="hint">👑 ${escapeHtml(p.leader)}</span>` : ''}`;
     const remove = App.host && p.ai ? `<button class="remove" data-i="${i}" title="Remove AI player">✕</button>` : '';
     rows.push(`<tr><td>${who}</td><td>${colorSel}</td><td>${empireSel}</td><td>${teamSel}</td><td>${remove}</td></tr>`);
   }
@@ -682,7 +698,7 @@ function showStartForces() {
 function escapeHtml(s) { return String(s).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`); }
 
 function mpStart(m) {
-  const game = new Game({ seed: m.seed, empires: m.empires, ai: m.ai, teams: m.teams, difficulty: m.difficulty, viewer: m.you, battle: m.battle, realm: m.realm, start: m.start, maxPop: m.maxPop, fog: m.fog, colors: m.colors });
+  const game = new Game({ seed: m.seed, empires: m.empires, ai: m.ai, teams: m.teams, difficulty: m.difficulty, viewer: m.you, battle: m.battle, realm: m.realm, start: m.start, maxPop: m.maxPop, fog: m.fog, colors: m.colors, leaders: m.leaders });
   game.ais = game.players.map(() => null); // the server plays the AI players
   game.battleName = m.battleName;
   $('cmp-battle').classList.add('hidden');
@@ -718,11 +734,11 @@ function launch(game, player, cmd, mode, { loaded = false } = {}) {
   ui.select(game.entities.filter((e) => e.owner === player && e.entity === 'unit'));
   $('chat').classList.add('hidden');
   if (loaded) ui.message(`Welcome back! The ${game.players[player].empire.name} carries on in ${game.realmDate().text}.`);
-  else if (game.battle) ui.message(`${game.battleName}! Lead your army and keep ${game.players[player].empire.leader} alive.`);
+  else if (game.battle) ui.message(`${game.battleName}! Lead your army and keep ${game.leaderName(player)} alive.`);
   else if (game.realm) {
     const cap = game.map.sites.find((s) => s.capital === player);
     ui.message(`Long live the ${game.players[player].empire.name}! ${cap.name} is your capital. Take the towns of the Free Lords and win the World Council, or slay the enemy leader.`);
-  } else if (mode === 'sp') ui.message(`Long live the ${game.players[player].empire.name}! Keep ${game.players[player].empire.leader} alive and defeat the enemy leader.`);
+  } else if (mode === 'sp') ui.message(`Long live the ${game.players[player].empire.name}! Keep ${game.leaderName(player)} alive and defeat the enemy leader.`);
 }
 
 function togglePause() {

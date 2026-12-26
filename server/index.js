@@ -210,7 +210,7 @@ function roomState(room) {
   broadcast(room, {
     t: 'lobby', code: room.code, difficulty: room.difficulty, max: MAX_PLAYERS, locked: !!room.password, map: room.map, year: room.year,
     startPreset: room.startPreset, start: room.start, maxPop: room.maxPop, separate: !!room.separate, fog: room.fog,
-    players: room.players.map((p) => ({ name: p.name, empire: p.empire, team: p.team, ai: !!p.ai, color: p.color || null, setup: playerSetup(room, p) })),
+    players: room.players.map((p) => ({ name: p.name, empire: p.empire, team: p.team, ai: !!p.ai, color: p.color || null, leader: p.leader || null, setup: playerSetup(room, p) })),
   });
   room.players.forEach((p, i) => send(p.ws, { t: 'you', slot: i, host: p.ws === room.host }));
 }
@@ -254,6 +254,7 @@ function startRoom(room) {
   const teams = room.players.map((p) => p.team);
   const ai = room.players.map((p) => !!p.ai);
   const colors = room.players.map((p) => p.color || null);
+  const leaders = room.players.map((p) => p.leader || null);
   // A realm (one big seamless map) or a classic skirmish map.
   const realm = room.map === 'skirmish' ? null : { size: S.realmSize(room.map), yearLen: S.yearLength(room.year) };
   // The same start and population limit for everyone, or each player's own.
@@ -261,13 +262,13 @@ function startRoom(room) {
   const start = room.separate ? setups.map((x) => x.start) : room.start;
   const maxPop = room.separate ? setups.map((x) => x.maxPop) : room.maxPop;
   const fog = room.fog;
-  const game = new S.Game({ seed, empires, teams, ai, difficulty: room.difficulty, viewer: -1, realm, start, maxPop, fog, colors });
+  const game = new S.Game({ seed, empires, teams, ai, difficulty: room.difficulty, viewer: -1, realm, start, maxPop, fog, colors, leaders });
   game.players.forEach((p, i) => { p.name = names[i]; });
   room.match = new Match(game);
   room.players.forEach((p, i) => {
     p.slot = i;
     if (p.ws) room.match.seat(p.ws, i);
-    send(p.ws, { t: 'start', seed, empires, names, teams, ai, difficulty: room.difficulty, you: i, realm, start, maxPop, fog, colors });
+    send(p.ws, { t: 'start', seed, empires, names, teams, ai, difficulty: room.difficulty, you: i, realm, start, maxPop, fog, colors, leaders });
   });
   room.match.start();
 }
@@ -295,6 +296,9 @@ function roomMessage(ws, room, m) {
       break;
     case 'team':
       if (me && !room.match) { me.team = cleanTeam(m.team); roomState(room); }
+      break;
+    case 'leader':
+      if (me && !room.match) { me.leader = S.cleanLeaderName(m.leader); roomState(room); }
       break;
     case 'color':
       if (me && !room.match) { me.color = freeColor(room, S.cleanColor(m.color), me); roomState(room); }
@@ -442,7 +446,7 @@ function startWorldBattle(wr, battleId) {
   const seats = wr.players.filter((p) => p.ws && !p.ws.match && setup.owners.includes(p.country));
   if (!seats.length) { w.autoResolve(b); return; }
   const ai = setup.owners.map((o) => !seats.some((p) => p.country === o));
-  const game = new S.Game({ seed: setup.seed, empires: setup.empires, ai, battle: setup.battle, difficulty: 'normal', viewer: -1, colors: setup.colors });
+  const game = new S.Game({ seed: setup.seed, empires: setup.empires, ai, battle: setup.battle, difficulty: 'normal', viewer: -1, colors: setup.colors, leaders: setup.leaders });
   const names = setup.owners.map((o) => {
     const rulers = wr.players.filter((p) => p.country === o).map((p) => p.name);
     return rulers.length ? rulers.join(' & ') : S.EMPIRES[w.s.empires[o]].name;
@@ -463,7 +467,7 @@ function startWorldBattle(wr, battleId) {
     match.seat(p.ws, pid);
     send(p.ws, {
       t: 'start', seed: setup.seed, empires: setup.empires, names, teams: [1, 2], ai, difficulty: 'normal', you: pid,
-      battle: setup.battle, battleName: setup.name, world: true, colors: setup.colors,
+      battle: setup.battle, battleName: setup.name, world: true, colors: setup.colors, leaders: setup.leaders,
     });
   }
   match.start();
@@ -561,7 +565,7 @@ wss.on('connection', (ws, req) => {
         setForces(r, m.startPreset, m.start);
         r.maxPop = S.cleanMaxPop(m.maxPop);
         rooms.set(r.code, r);
-        r.players.push({ team: 1, ws, name: cleanName(m.name), empire: cleanEmpire(m.empire), color: S.cleanColor(m.color) });
+        r.players.push({ team: 1, ws, name: cleanName(m.name), empire: cleanEmpire(m.empire), color: S.cleanColor(m.color), leader: S.cleanLeaderName(m.leader) });
         ws.room = r;
         roomState(r);
         return;
@@ -569,7 +573,7 @@ wss.on('connection', (ws, req) => {
       case 'createWorld': {
         leaveAll(ws);
         const empire = cleanEmpire(m.empire);
-        const w = new S.World({ empire, seed: Math.floor(Math.random() * 1e6), yearLen: S.yearLength(m.year), humans: [], difficulty: String(m.difficulty || 'normal'), colors: [S.cleanColor(m.color), null] });
+        const w = new S.World({ empire, seed: Math.floor(Math.random() * 1e6), yearLen: S.yearLength(m.year), humans: [], difficulty: String(m.difficulty || 'normal'), colors: [S.cleanColor(m.color), null], leaders: [S.cleanLeaderName(m.leader), null] });
         joinWorld(ws, makeWorldRoom(newCode(), w, hashPassword(cleanPassword(m.password))), cleanName(m.name), empire);
         return;
       }
@@ -591,7 +595,7 @@ wss.on('connection', (ws, req) => {
         if (r.match) { send(ws, { t: 'error', text: 'That game has already started.' }); return; }
         if (r.players.length >= MAX_PLAYERS) { send(ws, { t: 'error', text: 'That room is full.' }); return; }
         leaveAll(ws);
-        r.players.push({ team: freeTeam(r), ws, name: cleanName(m.name), empire: cleanEmpire(m.empire), color: freeColor(r, S.cleanColor(m.color)) });
+        r.players.push({ team: freeTeam(r), ws, name: cleanName(m.name), empire: cleanEmpire(m.empire), color: freeColor(r, S.cleanColor(m.color)), leader: S.cleanLeaderName(m.leader) });
         ws.room = r;
         roomState(r);
         return;

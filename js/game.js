@@ -6,7 +6,7 @@ const GRID_CELL = 8; // tiles per side of an entity bucket
 const CREW_REACH = 3 * TILE; // how close a crew member must stand for a siege engine to work
 
 class Game {
-  constructor({ seed = 1, empires = ['aldermark', 'valmont'], difficulty = 'normal', ai = [false, true], teams, viewer, battle, realm, start, maxPop, fog, colors } = {}) {
+  constructor({ seed = 1, empires = ['aldermark', 'valmont'], difficulty = 'normal', ai = [false, true], teams, viewer, battle, realm, start, maxPop, fog, colors, leaders } = {}) {
     if (empires.length < 2 || empires.length > MAX_PLAYERS) throw new Error(`A game needs 2-${MAX_PLAYERS} players`);
     // Players on the same team are allies; by default everyone fights alone.
     teams = teams || empires.map((_, i) => i + 1);
@@ -51,6 +51,8 @@ class Game {
     this.players = empires.map((key, id) => ({
       id, empireKey: key, empire: EMPIRES[key], trim: trimFor(banner[id], EMPIRES[key].trim), team: teams[id],
       color: banner[id],
+      // The leader's name picked in the menu, or the empire's own leader.
+      leader: cleanLeaderName((leaders || [])[id]) || EMPIRES[key].leader,
       res: { ...START_RES }, techs: {},
       pop: 0, popCap: 0, maxPop: limitOf(id), start: startOf(id), defeated: false, ai: ai[id],
       stats: { trained: 0, killed: 0, lost: 0, gathered: 0, built: 0 },
@@ -253,7 +255,7 @@ class Game {
     if (winTeam !== null && !this.over) {
       const winner = this.players.find((p) => p.team === winTeam && !p.defeated);
       this.over = { winner: winner.id, team: winTeam, time: this.time,
-        reason: `The World Council of ${year} elects ${winner.name || winner.empire.leader} World Leader (${v.byTeam.get(winTeam)} of ${v.total} votes)` };
+        reason: `The World Council of ${year} elects ${winner.name || this.leaderName(winner.id)} World Leader (${v.byTeam.get(winTeam)} of ${v.total} votes)` };
     }
   }
   realmStep(dt) {
@@ -377,11 +379,13 @@ class Game {
       d.range += mod(mods.unitRange);
       const cm = mod(mods.unitCost) || 1;
       d.cost = Object.fromEntries(Object.entries(d.cost).map(([k, v]) => [k, Math.round(v * cm)]));
-      if (type === 'leader') d.name = this.players[pid].empire.leader;
+      if (type === 'leader') d.name = this.leaderName(pid);
       this.defCache.set(key, d);
     }
     return d;
   }
+  // The name of a player's leader (older saves have none stored: the empire's own leader).
+  leaderName(pid) { const p = this.players[pid]; return p.leader || p.empire.leader; }
   buildingCost(pid, type) {
     const mods = (this.players[pid].empire.mods.buildCost || {})[type] || {};
     const cost = {};

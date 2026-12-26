@@ -405,6 +405,15 @@ const PLAYER_COLORS = ['#2f6fd6', '#c0392b', '#27ae60', '#f1c40f', '#8e44ad', '#
 const COLOR_NAMES = { '#2f6fd6': 'Blue', '#c0392b': 'Red', '#27ae60': 'Green', '#f1c40f': 'Yellow',
   '#8e44ad': 'Purple', '#16a085': 'Teal', '#e67e22': 'Orange', '#e84393': 'Pink' };
 
+// The leader's name typed in the menu: trimmed, at most LEADER_NAME_MAX letters, no control
+// characters. An empty name gives null: the empire's own leader (King Edric, Duchess Isolde...).
+const LEADER_NAME_MAX = 24;
+function cleanLeaderName(s) {
+  if (typeof s !== 'string') return null;
+  const n = s.replace(/[\u0000-\u001f\u007f<>]/g, '').replace(/\s+/g, ' ').trim().slice(0, LEADER_NAME_MAX).trim();
+  return n || null;
+}
+
 // A picked color, or null for "the empire's own color".
 function cleanColor(c) { return PLAYER_COLORS.includes(c) ? c : null; }
 

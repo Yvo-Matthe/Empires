@@ -63,9 +63,9 @@ class UI {
         : `🌾 A farm is used up and waits for ${this.game.replantCost(this.player).wood} wood to replant.`, 'warn');
       this.r.pings.push({ x: ev.x, y: ev.y, t: performance.now() });
     } else if (ev.type === 'sheltered' && ev.owner === this.player) {
-      this.message(`👑 ${this.me.empire.leader} has taken shelter. Select the building and press C to come out.`);
+      this.message(`👑 ${this.game.leaderName(this.player)} has taken shelter. Select the building and press C to come out.`);
     } else if (ev.type === 'unsheltered' && ev.owner === this.player && ev.forced) {
-      this.message(`👑 The walls have fallen: ${this.me.empire.leader} is out in the open!`, 'warn');
+      this.message(`👑 The walls have fallen: ${this.game.leaderName(this.player)} is out in the open!`, 'warn');
       this.r.pings.push({ x: ev.x, y: ev.y, t: performance.now() });
     } else if (ev.type === 'defeated') {
       const p = this.game.players[ev.player];
@@ -861,7 +861,7 @@ class UI {
           html += `<div class="status">🎓 University: ${done.length} of ${UNIVERSITY_NEEDS} researches done here to unlock it.</div>`;
         }
         if (e.def.market) html += `<div class="status">Market prices (gold per ${MARKET.lot}): ${Object.keys(MARKET.base).map((r) => `${RES_ICON[r]} ${Math.round(g.market[r])}`).join(' ')}</div>`;
-        if (e.def.shelter) html += e.guest ? `<div class="status">👑 ${escapeHtml(this.me.empire.leader)} shelters here: out of reach, healing fast, +${SHELTER_ARROWS} arrows. Press C to come out.</div>`
+        if (e.def.shelter) html += e.guest ? `<div class="status">👑 ${escapeHtml(this.game.leaderName(this.player))} shelters here: out of reach, healing fast, +${SHELTER_ARROWS} arrows. Press C to come out.</div>`
           : `<div class="status">Right-click it with your leader to take shelter.</div>`;
         if (e.def.staff) {
           const n = e.staff ? e.staff.length : 0;

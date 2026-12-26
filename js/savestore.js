@@ -1,7 +1,8 @@
 'use strict';
 // Saved Realm games in the browser (IndexedDB, which holds far more than localStorage).
 // Each save is a gzip-compressed encodeGame() result; the list shows only small descriptions.
-// Every realm has one save slot that "Save Game" overwrites, plus one shared autosave slot.
+// A realm can have any number of named save slots (save as a new slot, or overwrite one),
+// plus one shared autosave slot.
 
 const SaveStore = {
   DB: 'empires-saves',
@@ -37,11 +38,13 @@ const SaveStore = {
     const all = await this.tx(['meta'], 'readonly', (t) => t.objectStore('meta').getAll());
     return all.sort((a, b) => b.savedAt - a.savedAt);
   },
-  async save(game, { auto = false } = {}) {
-    if (!game.saveId) game.saveId = `realm-${Date.now().toString(36)}-${Math.floor(Math.random() * 1e6).toString(36)}`;
-    const id = auto ? this.AUTO_ID : game.saveId;
+  newId(kind) { return `${kind}-${Date.now().toString(36)}-${Math.floor(Math.random() * 1e6).toString(36)}`; },
+  // slot: the id of a save to overwrite; none makes a new slot. name: what the player called it.
+  async save(game, { auto = false, slot = null, name = '' } = {}) {
+    if (!game.saveId) game.saveId = this.newId('realm');
+    const id = auto ? this.AUTO_ID : slot || this.newId('save');
     const blob = await packSave(encodeGame(game));
-    const meta = { id, realm: game.saveId, auto, savedAt: Date.now(), bytes: blob.size, ...describeSave(game, 0) };
+    const meta = { id, realm: game.saveId, auto, name: String(name).trim().slice(0, 60), savedAt: Date.now(), bytes: blob.size, ...describeSave(game, 0) };
     await this.tx(['meta', 'data'], 'readwrite', (t) => { t.objectStore('meta').put(meta); t.objectStore('data').put(blob, id); });
     return meta;
   },

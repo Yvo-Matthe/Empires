@@ -66,6 +66,7 @@ class AIController {
     this.trainPeasants();
     this.ensureBuilders();
     this.staffBuildings();
+    this.upgradeHouses();
     this.planBuildings();
     this.assignIdle();
     this.research();
@@ -194,7 +195,7 @@ class AIController {
     const n = peasants.length, t = g.time;
     const want = [];
     const houseBuilding = blds.some((b) => b.type === 'house' && !b.complete);
-    if (p.popCap - p.pop <= 4 && p.popCap < MAX_POP && !houseBuilding) want.push('house');
+    if (p.popCap - p.pop <= 4 && p.popCap < (p.maxPop || MAX_POP) && !houseBuilding) want.push('house');
     if (n >= 5 && !this.count('lumbercamp')) want.push('lumbercamp');
     // The Mill also unlocks farms, so build one even with no wild food nearby.
     if (n >= 7 && !this.count('mill') && (n >= 8 || this.nearest('food', home, 14))) want.push('mill');
@@ -488,6 +489,24 @@ class AIController {
       g.cmdStaff(hands, b);
       for (const u of hands) peasants.splice(peasants.indexOf(u), 1);
     }
+  }
+
+  // A full workforce with food to spare grows a second Town Center out of a House: 5 villagers
+  // make it a Big House, 10 more a Town Center (they are used up; the Town Center trains more).
+  upgradeHouses() {
+    const g = this.g, { p, blds, peasants, home } = this.ctx;
+    if (blds.filter((b) => b.type === 'towncenter').length >= 2 || peasants.length < this.diff.workers || p.res.food < 500) return;
+    const ok = (b) => b.complete && b.def.upgrade && b.hp >= b.maxHp && g.upgradeSpot(b);
+    const b = blds.find((e) => ok(e) && e.staff.length) || blds.find((e) => ok(e) && e.type === 'bighouse') ||
+      blds.filter((e) => ok(e) && g.upgradeSpot({ ...e, def: BUILDINGS.bighouse }))
+        .sort((x, y) => dist(x.x, x.y, home.x, home.y) - dist(y.x, y.y, home.x, home.y))[0];
+    if (!b) return;
+    const n = g.staffWanted(b);
+    if (n <= 0) return;
+    const score = (u) => (!u.order ? -1e9 : u.order.type === 'build' ? 1e9 : 0) + (u.female ? 0 : 40) + dist(u.x, u.y, b.x, b.y) / TILE;
+    const hands = peasants.filter((u) => g.canStaff(u, b)).sort((x, y) => score(x) - score(y)).slice(0, n);
+    g.cmdStaff(hands, b);
+    for (const u of hands) peasants.splice(peasants.indexOf(u), 1);
   }
 
   // Every catapult needs two men-at-arms to shoot (take the nearest ones not out fighting) and

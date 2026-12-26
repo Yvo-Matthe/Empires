@@ -38,6 +38,8 @@ class UI {
     if (ev.type === 'alert' && ev.owner === this.player) {
       this.message('⚠️ We are under attack!', 'warn');
       this.r.pings.push({ x: ev.x, y: ev.y, t: performance.now() });
+    } else if (ev.type === 'upgraded' && ev.owner === this.player) {
+      this.message(`${BUILDINGS[ev.btype].icon} A house has become a ${BUILDINGS[ev.btype].name}!`, 'good');
     } else if (ev.type === 'built' && ev.owner === this.player) {
       this.message(`${BUILDINGS[ev.btype].name} completed.`);
     } else if (ev.type === 'captured') {
@@ -596,6 +598,22 @@ class UI {
         };
       }
     }
+    if (b.def.upgrade) {
+      const up = b.def.upgrade, next = BUILDINGS[up.to];
+      out[8] = {
+        icon: next.icon, name: `Upgrade to ${next.name}`, desc: `Send your nearest villagers (idle ones first, women before men) inside. When ${up.workers} villagers are in, it becomes a ${next.name} after ${up.time} seconds and the ${up.workers} villagers are used up. You can also right-click it with villagers.`,
+        action: () => {
+          const r = this.cmd.callStaff(b);
+          if (r && r.error) this.message(r.error + '.', 'warn');
+        },
+      };
+      if (b.staff && b.staff.length) {
+        out[9] = {
+          icon: '🚪', name: 'Send villagers out', desc: 'The villagers inside come back out and the upgrade stops.',
+          action: () => this.cmd.releaseStaff(b),
+        };
+      }
+    }
     if (b.def.staff) {
       out[8] = {
         icon: '📯', name: 'Call workers', desc: `Send your nearest villagers (idle ones first, women before men) to work inside. It needs ${b.def.staff} workers to produce anything. You can also right-click it with villagers.`,
@@ -760,6 +778,12 @@ class UI {
           const n = e.staff ? e.staff.length : 0;
           html += n >= e.def.staff ? `<div class="status">👷 Workers ${n} / ${e.def.staff}: at work</div>`
             : `<div class="warn">👷 Workers ${n} / ${e.def.staff}: it produces nothing until ${e.def.staff} villagers work inside. Right-click it with villagers or press Call workers.</div>`;
+        }
+        if (e.def.upgrade) {
+          const up = e.def.upgrade, next = BUILDINGS[up.to], n = e.staff ? e.staff.length : 0;
+          if (e.blocked === 'room') html += `<div class="warn">No room for a ${next.name}: it needs ${next.size}x${next.size} free tiles around this ${e.def.name}.</div>`;
+          else if (n >= up.workers) html += `<div class="queue"><button class="q" disabled>${next.icon}<i style="width:${Math.floor((e.upgrading || 0) * 100)}%"></i></button> Becoming a ${next.name}</div>`;
+          else html += `<div class="status">🧑 Villagers inside: ${n} / ${up.workers}. With ${up.workers} it becomes a ${next.name} (the villagers are used up). Right-click it with villagers or press Upgrade.</div>`;
         }
         if (e.def.enlist) {
           const n = e.recruits ? e.recruits.length : 0;

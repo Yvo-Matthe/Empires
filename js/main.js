@@ -90,7 +90,7 @@ function buildMenu() {
   $('cmp-continue').onclick = () => { const st = loadCampaignSave(); if (st) openCampaign(new World({ state: st, humans: [0] }), {}); };
   $('cmp-over-menu').onclick = () => { $('cmp-over').classList.add('hidden'); leaveCampaign(); };
   refreshContinue();
-  $('mp-create').onclick = () => mpConnect({ t: 'create', startPreset: readStartForces().preset, start: readStartForces().start, fog: $('fog-mode').value });
+  $('mp-create').onclick = () => mpConnect({ t: 'create', startPreset: readStartForces().preset, start: readStartForces().start, maxPop: $('max-pop').value, fog: $('fog-mode').value });
   $('mp-create-world').onclick = () => mpConnect({ t: 'createWorld', year: $('mp-year').value, difficulty: $('mp-world-difficulty').value });
   $('mp-join').onclick = () => mpConnect({ t: 'join', code: $('mp-code').value });
   $('mp-start').onclick = () => App.net && App.net.send({ t: 'start' });
@@ -183,7 +183,7 @@ function startSinglePlayer() {
     empires: [App.empire, other],
     difficulty: $('difficulty').value,
     ai: [false, true],
-    start: readStartForces().start,
+    ...gameSetup(2),
     fog: $('fog-mode').value,
   });
   launch(game, 0, localCommands(game, 0), 'sp');
@@ -201,7 +201,7 @@ function startRealm() {
       const game = new Game({
         seed: Math.floor(Math.random() * 1e9), empires: [App.empire, other], difficulty: $('realm-difficulty').value, ai: [false, true],
         realm: { size: realmSize($('realm-size').value), yearLen: yearLength($('realm-year').value) },
-        start: readStartForces().start,
+        ...gameSetup(2),
         fog: $('fog-mode').value,
       });
       launch(game, 0, localCommands(game, 0), 'sp');
@@ -228,7 +228,7 @@ async function refreshSaves() {
   const rows = saves.map((m) => {
     const emp = EMPIRES[m.empire];
     return `<tr data-id="${escapeHtml(m.id)}">
-      <td><span class="dot" style="background:${emp ? emp.color : '#888'}"></span> <b>${m.auto ? '⏱ Autosave: ' : ''}${escapeHtml(m.title)}</b></td>
+      <td><span class="dot" style="background:${emp ? emp.color : '#888'}"></span> <b>${m.auto ? '⏱ Autosave: ' : m.name ? `${escapeHtml(m.name)}: ` : ''}${escapeHtml(m.title)}</b></td>
       <td>${escapeHtml(m.date)}</td><td>${m.provinces} province${m.provinces === 1 ? '' : 's'}</td>
       <td class="when">saved ${when(m.savedAt)}</td>
       <td><button class="primary" data-act="load">Load</button></td>
@@ -276,33 +276,67 @@ async function openSavedRealm(read, name) {
 // Saving is offered in single player Realm games.
 function canSave(s) { return !!s && s.mode === 'sp' && !!s.game.realm && !s.campaign; }
 
-async function saveSession(s, auto) {
+async function saveSession(s, auto, opts = {}) {
   if (!canSave(s) || s.saving || s.game.over) return null;
   s.saving = true;
   // Remember where the player was looking, to come back to the same spot.
   const r = s.renderer;
   s.game.cam = { x: r.cam.x + r.viewW / 2, y: r.cam.y + r.viewH / 2 };
   try {
-    const meta = await SaveStore.save(s.game, { auto });
+    const meta = await SaveStore.save(s.game, { auto, ...opts });
     s.autoT = AUTOSAVE_EVERY;
     s.savedTime = s.game.time;
     return meta;
   } finally { s.saving = false; }
 }
 
-async function saveFromPause() {
+// The save panel in the pause menu: save in a new slot, or overwrite one of this realm's saves.
+function openSavePanel(show = true) {
+  $('save-panel').classList.toggle('hidden', !show);
+  $('save-game').classList.toggle('hidden', show);
+  for (const id of ['resume', 'quit']) $(id).classList.toggle('hidden', show);
+  if (!show) return;
+  const g = App.session.game;
+  $('save-name').value = g.realmDate().text;
+  $('save-status').classList.add('hidden');
+  refreshSaveSlots();
+}
+
+async function refreshSaveSlots() {
   const s = App.session;
-  const btn = $('save-game'), st = $('save-status');
-  btn.disabled = true;
+  let saves = [];
+  try { saves = (await SaveStore.list()).filter((m) => !m.auto && m.realm && m.realm === s.game.saveId); } catch { /* listed as empty */ }
+  const when = (t) => new Date(t).toLocaleString([], { dateStyle: 'short', timeStyle: 'short' });
+  $('save-slots').innerHTML = saves.length ? saves.map((m) => `<tr data-id="${escapeHtml(m.id)}">
+    <td><b>${escapeHtml(m.name || m.date)}</b></td><td>${escapeHtml(m.date)}</td><td class="when">${when(m.savedAt)}</td>
+    <td><button data-act="over" title="Replace this save with the game as it is now">Overwrite</button></td></tr>`).join('')
+    : '<tr><td class="when">This realm has no saves yet.</td></tr>';
+  $('save-slots').querySelectorAll('button').forEach((btn) => {
+    const id = btn.closest('tr').dataset.id;
+    btn.onclick = () => {
+      if (btn.dataset.sure !== '1') { btn.dataset.sure = '1'; btn.textContent = 'Overwrite?'; return; }
+      const meta = saves.find((m) => m.id === id);
+      saveFromPause({ slot: id, name: meta.name });
+    };
+  });
+}
+
+async function saveFromPause(opts) {
+  const s = App.session;
+  const st = $('save-status');
+  $('save-new').disabled = true;
   st.classList.remove('hidden', 'bad');
   st.textContent = 'Saving…';
   try {
-    const meta = await saveSession(s, false);
-    st.textContent = meta ? `Saved: ${meta.title}, ${meta.date}.` : 'Nothing to save.';
+    const meta = await saveSession(s, false, opts);
+    st.textContent = meta ? `Saved: ${meta.name || meta.title}, ${meta.date}.` : 'Nothing to save.';
   } catch (err) {
     st.textContent = `Could not save: ${err.message}`;
     st.classList.add('bad');
-  } finally { btn.disabled = false; }
+  } finally {
+    $('save-new').disabled = false;
+    refreshSaveSlots();
+  }
 }
 
 // ---------- multiplayer ----------
@@ -365,7 +399,12 @@ function renderLobby() {
   $('mp-form').classList.toggle('hidden', !!l || location.protocol === 'file:');
   $('mp-lobby').classList.toggle('hidden', !l);
   showStartForces();
-  if (!l) { setStartForces($('start-preset').value, readStartForces().start, false); setFog($('fog-mode').value, false); return; }
+  if (!l) {
+    setStartForces($('start-preset').value, readStartForces().start, false);
+    setFog($('fog-mode').value, false);
+    setPopLimit(App.local.maxPop, App.local.separate, false);
+    return;
+  }
   $('mp-room-code').textContent = l.code;
   $('mp-room-lock').classList.toggle('hidden', !l.locked);
   const used = [];
@@ -400,6 +439,7 @@ function renderLobby() {
   $('mp-map').disabled = $('mp-room-year').disabled = !App.host;
   $('mp-room-year-wrap').classList.toggle('hidden', (l.map || 'skirmish') === 'skirmish');
   setStartForces(l.startPreset || 'standard', l.start, !App.host);
+  setPopLimit(l.maxPop, l.separate, !App.host);
   setFog(l.fog, !App.host);
   $('mp-host-tools').classList.toggle('hidden', !App.host);
   $('mp-add-ai').disabled = l.players.length >= l.max;
@@ -428,7 +468,7 @@ function initStartForces() {
     const f = readStartForces();
     setStartForces(f.preset, f.start, false);
     try { localStorage.setItem('empires.start', JSON.stringify(f)); } catch { /* storage unavailable */ }
-    if (App.net && App.lobby && App.host) App.net.send({ t: 'forces', ...f });
+    if (App.net && App.lobby && App.host) App.net.send({ t: 'forces', ...f, maxPop: $('max-pop').value });
   };
   $('start-preset').onchange = () => {
     // Custom starts from what the last preset gave.
@@ -436,9 +476,123 @@ function initStartForces() {
     changed();
   };
   $('start-custom').querySelectorAll('input').forEach((inp) => { inp.onchange = changed; });
+  initPopLimit();
   initFog();
   App.tab = 'realm';
   showStartForces();
+}
+
+// ---------- population limit, and start for each player apart ----------
+// App.local holds the single player choice: { maxPop, separate, per: [setup for you, for the computer] }.
+// In a multiplayer lobby the host's choice (sent by the server) is shown instead.
+function popOptions(selected) {
+  const list = POP_LIMITS.includes(selected) ? POP_LIMITS : [...POP_LIMITS, selected].sort((a, b) => a - b);
+  return list.map((n) => `<option value="${n}" ${n === selected ? 'selected' : ''}>${n}${n === MAX_POP ? ' (usual)' : ''}</option>`).join('');
+}
+function presetOptions(selected) {
+  return Object.entries(START_PRESETS).map(([k, p]) => `<option value="${k}" ${k === selected ? 'selected' : ''}>${p.name}</option>`).join('') +
+    `<option value="custom" ${selected === 'custom' ? 'selected' : ''}>Custom…</option>`;
+}
+function saveLocalSetup() {
+  try { localStorage.setItem('empires.setup', JSON.stringify(App.local)); } catch { /* storage unavailable */ }
+}
+// The shared choice (Start with + Max population) as one player's setup.
+function sharedSetup() {
+  const f = readStartForces();
+  return cleanPlayerSetup({ maxPop: $('max-pop').value, preset: f.preset, start: f.start });
+}
+function initPopLimit() {
+  let saved = null;
+  try { saved = JSON.parse(localStorage.getItem('empires.setup') || 'null'); } catch { /* storage unavailable */ }
+  saved = saved && typeof saved === 'object' ? saved : {};
+  App.local = {
+    maxPop: cleanMaxPop(saved.maxPop), separate: !!saved.separate,
+    per: Array.isArray(saved.per) ? saved.per.slice(0, 2).map(cleanPlayerSetup) : [],
+  };
+  setPopLimit(App.local.maxPop, App.local.separate, false);
+  $('max-pop').onchange = () => {
+    const n = cleanMaxPop($('max-pop').value);
+    if (App.net && App.lobby) {
+      if (App.host) App.net.send({ t: 'forces', ...readStartForces(), maxPop: n });
+      return;
+    }
+    App.local.maxPop = n;
+    saveLocalSetup();
+  };
+  $('setup-separate').onchange = () => {
+    const on = $('setup-separate').checked;
+    if (App.net && App.lobby) {
+      if (App.host) App.net.send({ t: 'separate', on });
+      return;
+    }
+    App.local.separate = on;
+    // Each player starts from the shared choice.
+    if (on) for (let i = 0; i < 2; i++) if (!App.local.per[i]) App.local.per[i] = sharedSetup();
+    saveLocalSetup();
+    setPopLimit(App.local.maxPop, on, false);
+  };
+}
+function setPopLimit(maxPop, separate, locked) {
+  maxPop = cleanMaxPop(maxPop);
+  $('max-pop').innerHTML = popOptions(maxPop);
+  $('max-pop').disabled = locked;
+  $('setup-separate').checked = !!separate;
+  $('setup-separate').disabled = locked;
+  // With a setup for each player the shared choice is hidden.
+  for (const el of [$('start-preset').parentElement, $('start-hint'), $('pop-row')]) el.classList.toggle('hidden', !!separate);
+  if (separate) $('start-custom').classList.add('hidden');
+  else $('start-custom').classList.toggle('hidden', $('start-preset').value !== 'custom');
+  $('setup-players').classList.toggle('hidden', !separate);
+  if (separate) renderSetupPlayers(locked);
+}
+// One row per player: max population, Start with, and the numbers when Custom.
+function setupRows() {
+  const l = App.lobby;
+  if (l) return l.players.map((p, i) => ({ name: `${p.name}${p.ai ? ' 🤖' : ''}${i === App.slot ? ' (you)' : ''}`, setup: cleanPlayerSetup(p.setup) }));
+  return ['You', 'Computer 🤖'].map((name, i) => ({ name, setup: App.local.per[i] || sharedSetup() }));
+}
+function renderSetupPlayers(locked) {
+  const dis = locked ? 'disabled' : '';
+  const rows = setupRows().map(({ name, setup }, i) => {
+    let html = `<tr data-i="${i}"><td><b>${escapeHtml(name)}</b></td>
+      <td><label>Max population <select data-f="maxPop" ${dis}>${popOptions(setup.maxPop)}</select></label></td>
+      <td><label>Start with <select data-f="preset" ${dis}>${presetOptions(setup.preset)}</select></label></td></tr>`;
+    if (setup.preset === 'custom') {
+      const f = setup.start;
+      const field = (key, label, v) => `<label>${label} <input type="number" min="0" max="${START_MAX_EACH}" step="1" data-k="${key}" value="${v}" ${dis}></label>`;
+      html += `<tr data-i="${i}" class="custom-row"><td></td><td colspan="2"><div class="forces-grid">` +
+        field('men', `${VILLAGER_ICON.man} Men`, f.men) + field('women', `${VILLAGER_ICON.woman} Women`, f.women) +
+        START_SOLDIERS.map((t) => field(t, startSoldierName(t), f.army[t] || 0)).join('') + `</div></td></tr>`;
+    }
+    return html;
+  });
+  $('setup-players').innerHTML = rows.join('');
+  $('setup-players').querySelectorAll('select, input').forEach((el) => {
+    el.onchange = () => {
+      const i = +el.closest('tr').dataset.i;
+      const old = setupRows()[i].setup;
+      const raw = { maxPop: old.maxPop, preset: old.preset, start: old.start };
+      if (el.dataset.f) raw[el.dataset.f] = el.value;
+      // Custom starts from what the last preset gave.
+      if (raw.preset === 'custom' && old.preset !== 'custom') raw.start = old.start || { men: 2, women: 2, army: {} };
+      if (el.dataset.k) {
+        raw.start = { men: old.start.men, women: old.start.women, army: { ...old.start.army } };
+        if (el.dataset.k === 'men' || el.dataset.k === 'women') raw.start[el.dataset.k] = el.value; else raw.start.army[el.dataset.k] = el.value;
+      }
+      const setup = cleanPlayerSetup(raw);
+      if (App.net && App.lobby) { if (App.host) App.net.send({ t: 'playerSetup', i, setup }); return; }
+      App.local.per[i] = setup;
+      saveLocalSetup();
+      // Typed numbers are already on screen; a new preset or Custom needs a new table.
+      if (!el.dataset.k) renderSetupPlayers(false);
+    };
+  });
+}
+// What a new single player game gets: the same for both players, or each player's own.
+function gameSetup(n) {
+  if (!App.local.separate) return { start: readStartForces().start, maxPop: cleanMaxPop($('max-pop').value) };
+  const per = Array.from({ length: n }, (_, i) => cleanPlayerSetup(App.local.per[i] || sharedSetup()));
+  return { start: per.map((x) => x.start), maxPop: per.map((x) => x.maxPop) };
 }
 
 // Fog of war (FOG_MODES): explore, see everything, or total darkness.
@@ -498,7 +652,7 @@ function showStartForces() {
 function escapeHtml(s) { return String(s).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`); }
 
 function mpStart(m) {
-  const game = new Game({ seed: m.seed, empires: m.empires, ai: m.ai, teams: m.teams, difficulty: m.difficulty, viewer: m.you, battle: m.battle, realm: m.realm, start: m.start, fog: m.fog });
+  const game = new Game({ seed: m.seed, empires: m.empires, ai: m.ai, teams: m.teams, difficulty: m.difficulty, viewer: m.you, battle: m.battle, realm: m.realm, start: m.start, maxPop: m.maxPop, fog: m.fog });
   game.ais = game.players.map(() => null); // the server plays the AI players
   game.battleName = m.battleName;
   $('cmp-battle').classList.add('hidden');
@@ -548,8 +702,8 @@ function togglePause() {
   if (showing) { $('pause').classList.add('hidden'); s.paused = false; return; }
   s.paused = s.mode === 'sp';
   $('pause-title').textContent = s.mode === 'sp' ? 'Paused' : 'Menu';
+  openSavePanel(false);
   $('save-game').classList.toggle('hidden', !canSave(s));
-  $('save-status').classList.add('hidden');
   $('quit').textContent = s.campaign ? 'Retreat (auto-resolve the battle)'
     : s.worldBattle ? 'Leave the battle (the computer commands your troops)' : 'Quit to Main Menu';
   $('pause').classList.remove('hidden');
@@ -636,7 +790,10 @@ window.addEventListener('resize', resize);
 window.addEventListener('load', () => {
   buildMenu();
   $('resume').onclick = () => togglePause();
-  $('save-game').onclick = () => saveFromPause();
+  $('save-game').onclick = () => openSavePanel(true);
+  $('save-close').onclick = () => openSavePanel(false);
+  $('save-new').onclick = () => saveFromPause({ name: $('save-name').value });
+  $('save-name').onkeydown = (e) => { e.stopPropagation(); if (e.key === 'Enter') $('save-new').click(); };
   $('quit').onclick = () => quitToMenu();
   $('end-menu').onclick = () => quitToMenu();
   showScreen('menu');

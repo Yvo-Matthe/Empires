@@ -657,6 +657,14 @@ class Renderer {
     }
     this.drawBuildingArt(c, b, x, y, w, h, col, trim);
     if (b.guest) this.drawRoyalStandard(c, b.x, y - 26);
+    if (b.def.upgrade && b.owner === this.viewer && b.staff && b.staff.length) {
+      // Villagers gone in to upgrade a House: how many of how many.
+      c.save();
+      c.fillStyle = '#f1c40f';
+      c.font = 'bold 11px sans-serif'; c.textAlign = 'center';
+      c.fillText(`🧑 ${b.staff.length}/${b.def.upgrade.workers}`, b.x, y - 20);
+      c.restore();
+    }
     if (b.def.staff && b.owner === this.viewer) {
       // A Paddock or Siege Workshop short of workers: how many work inside.
       const n = b.staff ? b.staff.length : 0;
@@ -756,6 +764,20 @@ class Renderer {
         window_(x + 12, y + 20, 8, 7); window_(x + w - 20, y + 20, 8, 7);
         door(x + w / 2, y + h - 4, 14, 26);
         c.fillStyle = col; c.fillRect(x + w / 2 - 6, y - 10, 12, 3);
+        break;
+      case 'bighouse':
+        // Two storeys under a steep roof, with a chimney.
+        shadow();
+        walls(x + 3, y + 4, w - 6, h - 8, '#e3d3ad');
+        c.fillStyle = woodD;
+        c.fillRect(x + 3, y + 4, 3, h - 8); c.fillRect(x + w - 6, y + 4, 3, h - 8); c.fillRect(x + w / 2 - 1, y + 4, 3, h - 8);
+        c.fillRect(x + 3, y + 22, w - 6, 2); c.fillRect(x + 3, y + 40, w - 6, 2);
+        c.fillStyle = '#6b5a4a'; c.fillRect(x + w - 18, y - 26, 8, 18);
+        roof(x, y - 20, w, 26, '#7a3f22');
+        window_(x + 10, y + 10, 8, 7); window_(x + w - 18, y + 10, 8, 7);
+        window_(x + 10, y + 28, 8, 7); window_(x + w - 18, y + 28, 8, 7);
+        door(x + w / 2, y + h - 4, 14, 24);
+        c.fillStyle = col; c.fillRect(x + w / 2 - 8, y - 20, 16, 3);
         break;
       case 'mill': {
         shadow();

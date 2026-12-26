@@ -206,8 +206,8 @@ function broadcast(room, msg) { const s = JSON.stringify(msg); for (const p of r
 function roomState(room) {
   broadcast(room, {
     t: 'lobby', code: room.code, difficulty: room.difficulty, max: MAX_PLAYERS, locked: !!room.password, map: room.map, year: room.year,
-    startPreset: room.startPreset, start: room.start, fog: room.fog,
-    players: room.players.map((p) => ({ name: p.name, empire: p.empire, team: p.team, ai: !!p.ai })),
+    startPreset: room.startPreset, start: room.start, maxPop: room.maxPop, separate: !!room.separate, fog: room.fog,
+    players: room.players.map((p) => ({ name: p.name, empire: p.empire, team: p.team, ai: !!p.ai, setup: playerSetup(room, p) })),
   });
   room.players.forEach((p, i) => send(p.ws, { t: 'you', slot: i, host: p.ws === room.host }));
 }
@@ -247,15 +247,18 @@ function startRoom(room) {
   const ai = room.players.map((p) => !!p.ai);
   // A realm (one big seamless map) or a classic skirmish map.
   const realm = room.map === 'skirmish' ? null : { size: S.realmSize(room.map), yearLen: S.yearLength(room.year) };
-  const start = room.start;
+  // The same start and population limit for everyone, or each player's own.
+  const setups = room.players.map((p) => playerSetup(room, p));
+  const start = room.separate ? setups.map((x) => x.start) : room.start;
+  const maxPop = room.separate ? setups.map((x) => x.maxPop) : room.maxPop;
   const fog = room.fog;
-  const game = new S.Game({ seed, empires, teams, ai, difficulty: room.difficulty, viewer: -1, realm, start, fog });
+  const game = new S.Game({ seed, empires, teams, ai, difficulty: room.difficulty, viewer: -1, realm, start, maxPop, fog });
   game.players.forEach((p, i) => { p.name = names[i]; });
   room.match = new Match(game);
   room.players.forEach((p, i) => {
     p.slot = i;
     if (p.ws) room.match.seat(p.ws, i);
-    send(p.ws, { t: 'start', seed, empires, names, teams, ai, difficulty: room.difficulty, you: i, realm, start, fog });
+    send(p.ws, { t: 'start', seed, empires, names, teams, ai, difficulty: room.difficulty, you: i, realm, start, maxPop, fog });
   });
   room.match.start();
 }
@@ -266,6 +269,12 @@ function setForces(room, preset, start) {
   room.startPreset = preset;
   room.start = preset === 'custom' ? S.cleanStartForces(start) : S.START_PRESETS[preset].forces;
   return true;
+}
+
+// One player's own start and population limit, used when the host sets them for each player
+// apart (room.separate). Until the host changes them, a player gets the room's shared setting.
+function playerSetup(room, p) {
+  return p.setup || S.cleanPlayerSetup({ maxPop: room.maxPop, preset: room.startPreset, start: room.start });
 }
 
 function roomMessage(ws, room, m) {
@@ -308,8 +317,24 @@ function roomMessage(ws, room, m) {
       }
       break;
     case 'forces':
-      if (isHost && !room.match && setForces(room, m.preset, m.start)) roomState(room);
+      if (isHost && !room.match && setForces(room, m.preset, m.start)) {
+        if (m.maxPop !== undefined) room.maxPop = S.cleanMaxPop(m.maxPop);
+        roomState(room);
+      }
       break;
+    // Host: set start and population limit for each player apart, or the same for everyone.
+    case 'separate':
+      if (isHost && !room.match) {
+        room.separate = !!m.on;
+        if (room.separate) for (const p of room.players) p.setup = playerSetup(room, p);
+        roomState(room);
+      }
+      break;
+    case 'playerSetup': {
+      const p = isHost && !room.match && room.players[m.i];
+      if (p) { p.setup = S.cleanPlayerSetup(m.setup); roomState(room); }
+      break;
+    }
     case 'fog':
       if (isHost && !room.match && Object.hasOwn(S.FOG_MODES, m.fog)) { room.fog = m.fog; roomState(room); }
       break;
@@ -521,6 +546,7 @@ wss.on('connection', (ws, req) => {
         const r = { kind: 'room', code: newCode(), players: [], match: null, host: ws, difficulty: 'normal', map: 'skirmish', year: 'long', startPreset: 'standard', start: null, fog: S.cleanFog(m.fog),
           password: hashPassword(cleanPassword(m.password)) };
         setForces(r, m.startPreset, m.start);
+        r.maxPop = S.cleanMaxPop(m.maxPop);
         rooms.set(r.code, r);
         r.players.push({ team: 1, ws, name: cleanName(m.name), empire: cleanEmpire(m.empire) });
         ws.room = r;

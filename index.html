@@ -17,6 +17,8 @@
       <div class="color-row"><span>Your color</span><div id="color-picks" class="color-picks"></div><b id="color-name"></b></div>
       <div class="color-row"><span>Your leader's name</span><input id="leader-name" type="text" spellcheck="false" autocomplete="off"
         title="The name of your king or queen in the game. Leave it empty to use your empire's own leader."><span class="hint">Leave empty for your empire's own leader</span></div>
+      <div class="color-row"><span>Cheat codes</span><label class="inline" title="Lets you type foodstock, woodstock, stonestock, goldstock or ironstock in the chat for 1000 of that resource. In multiplayer the host decides for everyone."><input type="checkbox" id="cheats"> Enable cheat codes</label>
+        <span id="cheats-hint" class="hint">In the game press Enter and type foodstock, woodstock, stonestock, goldstock or ironstock: +1000</span></div>
       <div class="tabs">
         <button class="tab active" data-tab="realm">Realm</button>
         <button class="tab" data-tab="cmp">World Campaign</button>
@@ -164,7 +166,7 @@
     </div>
     <div id="messages"></div>
     <div id="tooltip" class="hidden"></div>
-    <div id="chat" class="hidden"><input id="chat-input" maxlength="200" placeholder="Say something… (Enter to send)"></div>
+    <div id="chat" class="hidden"><select id="chat-to" title="Who reads your message (Tab switches)"><option value="all">To everyone</option><option value="team">To my team</option></select><input id="chat-input" maxlength="200" placeholder="Say something… (Enter to send)"></div>
   </div>
 
   <!-- World map -->
@@ -174,7 +176,7 @@
     <div id="cmp-body">
       <canvas id="cmp-map"></canvas>
       <aside id="cmp-side"><div id="cmp-info"></div><h3>Chronicle</h3>
-        <div id="cmp-chat" class="hidden"><input id="cmp-chat-input" maxlength="200" placeholder="Message your fellow rulers… (Enter)"></div>
+        <div id="cmp-chat" class="hidden"><select id="cmp-chat-to" title="Who reads your message"><option value="all">To everyone</option><option value="team">To my country</option></select><input id="cmp-chat-input" maxlength="200" placeholder="Message your fellow rulers… (Enter)"></div>
         <div id="cmp-log"></div></aside>
     </div>
     <div id="cmp-toast" class="hidden"></div>

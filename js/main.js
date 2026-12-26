@@ -35,6 +35,7 @@ function localCommands(game, pid) {
     trade: (b, res, action) => game.cmdTrade(pid, b, res, action),
     rally: (b, x, y, target) => game.cmdRally(b, x, y, target),
     del: (e) => game.cmdDelete(e),
+    cheat: (text) => game.cmdCheat(pid, text),
   };
 }
 
@@ -68,6 +69,15 @@ function buildMenu() {
   $('leader-name').maxLength = LEADER_NAME_MAX;
   $('leader-name').value = App.leader || '';
   $('leader-name').oninput = () => selectLeaderName($('leader-name').value);
+  // Cheat codes (CHEAT_CODES), off unless ticked; in multiplayer the host's tick counts for everyone.
+  try { App.cheats = localStorage.getItem('empires.cheats') === '1'; } catch { /* storage unavailable */ }
+  $('cheats').checked = !!App.cheats;
+  $('cheats').onchange = () => {
+    App.cheats = $('cheats').checked;
+    try { localStorage.setItem('empires.cheats', App.cheats ? '1' : '0'); } catch { /* storage unavailable */ }
+    if (App.net && App.lobby && App.host) App.net.send({ t: 'cheats', on: App.cheats });
+  };
+  showCheats(App.cheats, false);
   showLeaderName();
 
   document.querySelectorAll('.tab').forEach((t) => {
@@ -104,7 +114,7 @@ function buildMenu() {
   $('cmp-continue').onclick = () => { const st = loadCampaignSave(); if (st) openCampaign(new World({ state: st, humans: [0] }), {}); };
   $('cmp-over-menu').onclick = () => { $('cmp-over').classList.add('hidden'); leaveCampaign(); };
   refreshContinue();
-  $('mp-create').onclick = () => mpConnect({ t: 'create', startPreset: readStartForces().preset, start: readStartForces().start, maxPop: $('max-pop').value, fog: $('fog-mode').value });
+  $('mp-create').onclick = () => mpConnect({ t: 'create', startPreset: readStartForces().preset, start: readStartForces().start, maxPop: $('max-pop').value, fog: $('fog-mode').value, cheats: !!App.cheats });
   $('mp-create-world').onclick = () => mpConnect({ t: 'createWorld', year: $('mp-year').value, difficulty: $('mp-world-difficulty').value });
   $('mp-join').onclick = () => mpConnect({ t: 'join', code: $('mp-code').value });
   $('mp-start').onclick = () => App.net && App.net.send({ t: 'start' });
@@ -140,7 +150,7 @@ function openCampaign(world, { me = 0, net = null } = {}) {
   App.campaignUI = new CampaignUI(world, {
     me, net,
     onBattle: (setup) => {
-      const game = new Game({ seed: setup.seed, empires: setup.empires, colors: setup.colors, leaders: setup.leaders, ai: [false, true], battle: setup.battle, difficulty: 'normal' });
+      const game = new Game({ seed: setup.seed, empires: setup.empires, colors: setup.colors, leaders: setup.leaders, ai: [false, true], battle: setup.battle, difficulty: 'normal', cheats: App.cheats });
       game.battleName = setup.name;
       launch(game, 0, localCommands(game, 0), 'sp');
       App.session.campaign = true;
@@ -198,6 +208,13 @@ function selectLeaderName(name) {
   try { localStorage.setItem('empires.leader', App.leader || ''); } catch { /* storage unavailable */ }
   if (App.net && App.lobby) App.net.send({ t: 'leader', leader: App.leader });
 }
+// The cheat code tick: your own choice, or the room host's (locked) in a multiplayer lobby.
+function showCheats(on, locked) {
+  $('cheats').checked = !!on;
+  $('cheats').disabled = locked;
+  $('cheats-hint').textContent = locked ? `The host has turned cheat codes ${on ? 'on' : 'off'} for this game.`
+    : `In the game press Enter and type foodstock, woodstock, stonestock, goldstock or ironstock: +${CHEAT_AMOUNT} of it.`;
+}
 function showLeaderName() {
   if ($('leader-name')) $('leader-name').placeholder = EMPIRES[App.empire].leader;
 }
@@ -225,6 +242,7 @@ function startSinglePlayer() {
     ai: [false, true],
     ...gameSetup(2),
     fog: $('fog-mode').value,
+    cheats: App.cheats,
   });
   launch(game, 0, localCommands(game, 0), 'sp');
 }
@@ -243,6 +261,7 @@ function startRealm() {
         realm: { size: realmSize($('realm-size').value), yearLen: yearLength($('realm-year').value) },
         ...gameSetup(2),
         fog: $('fog-mode').value,
+        cheats: App.cheats,
       });
       launch(game, 0, localCommands(game, 0), 'sp');
     } finally {
@@ -440,6 +459,7 @@ function renderLobby() {
   $('mp-lobby').classList.toggle('hidden', !l);
   showStartForces();
   if (!l) {
+    showCheats(App.cheats, false);
     setStartForces($('start-preset').value, readStartForces().start, false);
     setFog($('fog-mode').value, false);
     setPopLimit(App.local.maxPop, App.local.separate, false);
@@ -487,6 +507,7 @@ function renderLobby() {
   setStartForces(l.startPreset || 'standard', l.start, !App.host);
   setPopLimit(l.maxPop, l.separate, !App.host);
   setFog(l.fog, !App.host);
+  showCheats(l.cheats, !App.host);
   $('mp-host-tools').classList.toggle('hidden', !App.host);
   $('mp-add-ai').disabled = l.players.length >= l.max;
   $('mp-start').classList.toggle('hidden', !App.host);
@@ -698,7 +719,7 @@ function showStartForces() {
 function escapeHtml(s) { return String(s).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`); }
 
 function mpStart(m) {
-  const game = new Game({ seed: m.seed, empires: m.empires, ai: m.ai, teams: m.teams, difficulty: m.difficulty, viewer: m.you, battle: m.battle, realm: m.realm, start: m.start, maxPop: m.maxPop, fog: m.fog, colors: m.colors, leaders: m.leaders });
+  const game = new Game({ seed: m.seed, empires: m.empires, ai: m.ai, teams: m.teams, difficulty: m.difficulty, viewer: m.you, battle: m.battle, realm: m.realm, start: m.start, maxPop: m.maxPop, fog: m.fog, colors: m.colors, leaders: m.leaders, cheats: m.cheats });
   game.ais = game.players.map(() => null); // the server plays the AI players
   game.battleName = m.battleName;
   $('cmp-battle').classList.add('hidden');
@@ -709,7 +730,7 @@ function mpStart(m) {
   const ui = App.session.ui;
   net.on('snap', (s) => { for (const ev of applySnapshot(game, s)) ui.handleEvent(ev); });
   net.on('notice', (n) => ui.message(n.text + '.', 'warn'));
-  net.on('chat', (c) => ui.message(`${c.from}: ${c.text}`, 'chat'));
+  net.on('chat', (c) => ui.message(`${c.team ? '[Team] ' : ''}${c.from}: ${c.text}`, 'chat'));
   net.on('lobby', (l) => { App.lobby = l; });
   const allies = game.players.filter((p) => p.id !== m.you && game.isAlly(p.id, m.you)).map((p) => p.name);
   if (m.world) return;
@@ -733,6 +754,7 @@ function launch(game, player, cmd, mode, { loaded = false } = {}) {
   else renderer.centerOn(mine.reduce((t, e) => t + e.x, 0) / mine.length + 200, mine.reduce((t, e) => t + e.y, 0) / mine.length - 150);
   ui.select(game.entities.filter((e) => e.owner === player && e.entity === 'unit'));
   $('chat').classList.add('hidden');
+  if (game.cheats) ui.message('🪄 Cheat codes are on in this game. Press Enter to type one.');
   if (loaded) ui.message(`Welcome back! The ${game.players[player].empire.name} carries on in ${game.realmDate().text}.`);
   else if (game.battle) ui.message(`${game.battleName}! Lead your army and keep ${game.leaderName(player)} alive.`);
   else if (game.realm) {

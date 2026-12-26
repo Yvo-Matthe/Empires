@@ -801,6 +801,10 @@ class UI {
     const title = e.def.worker ? `${e.def.name} (${e.female ? 'woman' : 'man'})` : e.site !== undefined ? `${e.def.name} of ${g.map.sites[e.site].name}` : e.def.name;
     let html = `<div class="title">${e.def.worker ? VILLAGER_ICON[e.female ? 'woman' : 'man'] : e.def.icon} ${title}${e.owner !== this.player ? ` <span class="enemy" style="color:${owner.color}">(${owner.name || owner.empire.name})</span>` : ''}</div>
       <div class="hpbar"><i style="width:${hpPct}%"></i><span>${Math.ceil(e.hp)} / ${e.maxHp}</span></div>`;
+    if (e.entity === 'building' && e.complete && !e.def.farm) {
+      const atk = e.def.attack && g.buildingAttack(e);
+      html += `<div class="stats">${atk ? `⚔️ ${atk.atk} &nbsp; 🎯 ${atk.range} &nbsp; ` : ''}🛡️ ${g.buildingArmor(e)}</div>`;
+    }
     if (e.entity === 'unit') {
       html += `<div class="stats">⚔️ ${e.def.atk} &nbsp; 🛡️ ${e.def.armor}${e.def.range > 1 ? ` &nbsp; 🎯 ${e.def.range}` : ''} &nbsp; 👁️ ${e.def.sight}</div>`;
       if (e.def.sergeant) {
@@ -853,6 +857,9 @@ class UI {
         }
         const done = Object.keys(TECHS).filter((t) => TECHS[t].at === e.type && this.me.techs[t]);
         if (done.length) html += `<div class="status">Researched: ${done.map((t) => TECHS[t].name).join(', ')}</div>`;
+        if (e.type === BUILDINGS.university.requiresResearch.at && !g.buildingUnlocked(this.player, 'university')) {
+          html += `<div class="status">🎓 University: ${done.length} of ${UNIVERSITY_NEEDS} researches done here to unlock it.</div>`;
+        }
         if (e.def.market) html += `<div class="status">Market prices (gold per ${MARKET.lot}): ${Object.keys(MARKET.base).map((r) => `${RES_ICON[r]} ${Math.round(g.market[r])}`).join(' ')}</div>`;
         if (e.def.shelter) html += e.guest ? `<div class="status">👑 ${escapeHtml(this.me.empire.leader)} shelters here: out of reach, healing fast, +${SHELTER_ARROWS} arrows. Press C to come out.</div>`
           : `<div class="status">Right-click it with your leader to take shelter.</div>`;

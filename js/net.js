@@ -153,6 +153,7 @@ function applySnapshot(game, s) {
       // A finished tech can change unit stats (Handcarts make villagers faster).
       for (const k of [...game.defCache.keys()]) if (k.startsWith(i + ':')) game.defCache.delete(k);
       for (const u of game.entities) if (u.entity === 'unit' && u.owner === i) u.def = game.unitDef(i, u.type, u.mount);
+      game.refreshBuildingHp(i); // University research raises building health
     }
   });
   if (s.mk) game.market = s.mk;

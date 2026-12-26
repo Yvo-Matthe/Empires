@@ -898,6 +898,29 @@ class Renderer {
         banner(x + w / 2, y + 22, 16);
         break;
       }
+      case 'university': {
+        // A pale stone hall of learning: a long roofed hall with tall windows, a clock tower with a
+        // little dome in the middle and a lantern of light at the top.
+        shadow();
+        walls(x + 4, y + 30, w - 8, h - 34, '#d8cfbd');
+        roof(x + 2, y + 14, w - 4, 20, '#5b4a7a');
+        for (let k = 0; k < 4; k++) window_(x + 12 + k * ((w - 30) / 3) - 3, y + 40, 8, 14);
+        // Clock tower.
+        const tx = x + w / 2 - 12;
+        walls(tx, y - 12, 24, 44, '#e6ddca');
+        c.fillStyle = '#f5f0e2'; c.beginPath(); c.arc(tx + 12, y + 2, 7, 0, Math.PI * 2); c.fill();
+        c.strokeStyle = '#3a2c1c'; c.lineWidth = 1.5;
+        const hand = t * 0.3;
+        c.beginPath(); c.moveTo(tx + 12, y + 2); c.lineTo(tx + 12 + Math.cos(hand) * 5, y + 2 + Math.sin(hand) * 5); c.stroke();
+        c.beginPath(); c.moveTo(tx + 12, y + 2); c.lineTo(tx + 12, y - 2); c.stroke();
+        c.fillStyle = '#5b4a7a'; c.beginPath(); c.arc(tx + 12, y - 12, 13, Math.PI, 0); c.fill();
+        c.fillStyle = `rgba(255,220,120,${0.6 + Math.sin(t * 2 + b.id) * 0.25})`;
+        c.beginPath(); c.arc(tx + 12, y - 27, 3, 0, Math.PI * 2); c.fill();
+        door(x + w / 2, y + h - 4, 14, 28);
+        c.fillStyle = col; c.fillRect(x + 8, y + 30, w - 16, 3);
+        banner(x + 10, y + 16, 18);
+        break;
+      }
       case 'blacksmith': {
         // A stone forge under a dark roof, with a smoking chimney, the fire glowing in the open front
         // and an anvil in the yard.

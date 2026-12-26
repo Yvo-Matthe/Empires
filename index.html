@@ -125,9 +125,16 @@
       </div>
       <div id="start-forces" class="panel forces">
         <label>Start with <select id="start-preset"
-          title="Who stands by your Town Center when the game begins, besides your king. Every player, the computer too, starts the same."></select></label>
+          title="Who stands by your Town Center when the game begins, besides your king. Every player, the computer too, starts the same unless you set each player apart."></select></label>
         <span id="start-hint" class="hint"></span>
         <div id="start-custom" class="forces-grid hidden"></div>
+        <div id="pop-row" class="fog-row">
+          <label>Max population <select id="max-pop"
+            title="The most people (villagers, soldiers and horses) a player can have. Houses, Town Centers and Castles still give the room, up to this limit."></select></label>
+          <span class="hint">Houses, Town Centers and Castles give the room, up to this limit.</span>
+        </div>
+        <label class="inline"><input type="checkbox" id="setup-separate"> Set start and max population for each player apart</label>
+        <table id="setup-players" class="setup-players hidden"></table>
         <div class="fog-row">
           <label>Fog of war <select id="fog-mode"
             title="How much of the map you can see. Every player, the computer too, plays with the same setting."></select></label>

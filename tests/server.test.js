@@ -130,6 +130,38 @@ test('a host can fill a room with AI players and teams', async (t) => {
   a.ws.close();
 });
 
+test('the host sets max population and starting forces for each player apart', async (t) => {
+  const srv = spawn(process.execPath, [path.join(__dirname, '..', 'server', 'index.js')], { env: { ...process.env, PORT: PORT + 30 } });
+  t.after(() => srv.kill());
+  await new Promise((r) => srv.stdout.once('data', r));
+  const a = client(PORT + 30), b = client(PORT + 30);
+  await Promise.all([a.open, b.open]);
+  a.send({ t: 'create', name: 'Host', empire: 'aldermark', maxPop: 300 });
+  const { code } = await a.next('lobby', (m) => m.maxPop === 300);
+  b.send({ t: 'join', code, name: 'Guest', empire: 'valmont' });
+  await a.next('lobby', (m) => m.players.length === 2);
+  a.send({ t: 'addAi' });
+  await a.next('lobby', (m) => m.players.length === 3);
+  // Guests cannot change it.
+  b.send({ t: 'separate', on: true });
+  a.send({ t: 'separate', on: true });
+  await a.next('lobby', (m) => m.separate && m.players.every((p) => p.setup.maxPop === 300));
+  b.send({ t: 'playerSetup', i: 1, setup: { maxPop: 10 } });
+  a.send({ t: 'playerSetup', i: 0, setup: { maxPop: 100, preset: 'custom', start: { men: 1, women: 2, army: {} } } });
+  a.send({ t: 'playerSetup', i: 2, setup: { maxPop: 50, preset: 'village' } });
+  await a.next('lobby', (m) => m.players[2].setup.maxPop === 50);
+  a.send({ t: 'start' });
+  const st = await b.next('start');
+  assert.deepStrictEqual(st.maxPop, [100, 300, 50]);
+  assert.deepStrictEqual(st.start[0], { men: 1, women: 2, army: {} });
+  assert.strictEqual(st.start[1], null);
+  assert.deepStrictEqual(st.start[2], { men: 6, women: 6, army: {} });
+  const snap = await b.next('snap');
+  assert.strictEqual(snap.e.filter((e) => e.t === 'peasant' && e.o === 0).length, 3);
+  a.ws.close();
+  b.ws.close();
+});
+
 function startServer(t, port, env = {}) {
   const srv = spawn(process.execPath, [path.join(__dirname, '..', 'server', 'index.js')], { env: { ...process.env, PORT: port, ...env } });
   t.after(() => stopServer(srv));

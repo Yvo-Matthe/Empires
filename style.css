@@ -188,3 +188,7 @@ label.inline { display: inline; }
 .forces-grid input { width: 4.5em; }
 .forces-grid .hint { width: 100%; text-align: center; }
 .fog-row { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; justify-content: center; width: 100%; }
+.setup-players { margin: 8px auto 0; border-collapse: collapse; }
+.setup-players td { padding: 3px 8px; vertical-align: middle; white-space: nowrap; }
+.setup-players .custom-row td { padding-bottom: 8px; }
+.setup-players .forces-grid { justify-content: flex-start; }

@@ -549,7 +549,8 @@ function renderSetupPlayers(locked) {
       if (App.net && App.lobby) { if (App.host) App.net.send({ t: 'playerSetup', i, setup }); return; }
       App.local.per[i] = setup;
       saveLocalSetup();
-      renderSetupPlayers(false);
+      // Typed numbers are already on screen; a new preset or Custom needs a new table.
+      if (!el.dataset.k) renderSetupPlayers(false);
     };
   });
 }

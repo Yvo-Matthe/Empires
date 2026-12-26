@@ -442,7 +442,7 @@ function startWorldBattle(wr, battleId) {
   const seats = wr.players.filter((p) => p.ws && !p.ws.match && setup.owners.includes(p.country));
   if (!seats.length) { w.autoResolve(b); return; }
   const ai = setup.owners.map((o) => !seats.some((p) => p.country === o));
-  const game = new S.Game({ seed: setup.seed, empires: setup.empires, ai, battle: setup.battle, difficulty: 'normal', viewer: -1 });
+  const game = new S.Game({ seed: setup.seed, empires: setup.empires, ai, battle: setup.battle, difficulty: 'normal', viewer: -1, colors: setup.colors });
   const names = setup.owners.map((o) => {
     const rulers = wr.players.filter((p) => p.country === o).map((p) => p.name);
     return rulers.length ? rulers.join(' & ') : S.EMPIRES[w.s.empires[o]].name;
@@ -463,7 +463,7 @@ function startWorldBattle(wr, battleId) {
     match.seat(p.ws, pid);
     send(p.ws, {
       t: 'start', seed: setup.seed, empires: setup.empires, names, teams: [1, 2], ai, difficulty: 'normal', you: pid,
-      battle: setup.battle, battleName: setup.name, world: true,
+      battle: setup.battle, battleName: setup.name, world: true, colors: setup.colors,
     });
   }
   match.start();
@@ -569,7 +569,7 @@ wss.on('connection', (ws, req) => {
       case 'createWorld': {
         leaveAll(ws);
         const empire = cleanEmpire(m.empire);
-        const w = new S.World({ empire, seed: Math.floor(Math.random() * 1e6), yearLen: S.yearLength(m.year), humans: [], difficulty: String(m.difficulty || 'normal') });
+        const w = new S.World({ empire, seed: Math.floor(Math.random() * 1e6), yearLen: S.yearLength(m.year), humans: [], difficulty: String(m.difficulty || 'normal'), colors: [S.cleanColor(m.color), null] });
         joinWorld(ws, makeWorldRoom(newCode(), w, hashPassword(cleanPassword(m.password))), cleanName(m.name), empire);
         return;
       }

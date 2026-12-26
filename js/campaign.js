@@ -90,7 +90,7 @@ class World {
    * Loading: { state, humans }. `humans` lists the countries people control right now; the
    * computer rules the others (and answers their battles). It is not saved: the host sets it.
    */
-  constructor({ empire = 'aldermark', empires, seed = 1, yearLen = YEAR_LENGTHS[0].seconds, humans = [0], difficulty = 'normal', state } = {}) {
+  constructor({ empire = 'aldermark', empires, seed = 1, yearLen = YEAR_LENGTHS[0].seconds, humans = [0], difficulty = 'normal', state, colors } = {}) {
     this.adj = World.adjacency();
     this.humans = new Set(humans);
     this.events = [];
@@ -98,6 +98,8 @@ class World {
     if (!empires) empires = [empire, PLAYABLE_EMPIRES.find((k) => k !== empire) || empire];
     this.s = {
       version: 3, seed, time: 0, yearLen, empires: [empires[0], empires[1], 'rebels'],
+      // Banner colors (colors[i] picked in the menu, or null for the empire's own).
+      colors: [...resolveColors([empires[0], empires[1]], colors || []), EMPIRES.rebels.color],
       gold: [400, 400],
       provinces: PROVINCES.map((p, id) => ({ id, owner: p.owner, recruited: 0, favor: [0, 0], envoy: [-1, -1], governor: null })),
       armies: [], battles: [], council: [], nextArmy: 1, nextBattle: 1, nextName: seed % CHARACTER_NAMES.length,
@@ -135,6 +137,8 @@ class World {
 
   // ---------- queries ----------
   empireOf(owner) { return EMPIRES[this.s.empires[owner]]; }
+  // A country's banner color (saves from before the color picker use the empire's own).
+  colorOf(owner) { return (this.s.colors && this.s.colors[owner]) || this.empireOf(owner).color; }
   capitalOf(owner) { return PROVINCES.findIndex((p) => p.capital && p.owner === owner); }
   province(id) { return { ...PROVINCES[id], ...this.s.provinces[id] }; }
   army(id) { return this.s.armies.find((a) => a.id === id); }
@@ -700,6 +704,7 @@ class World {
       seed: this.s.seed * 1000 + battle.prov * 37 + battle.id,
       empires: sides.map((x) => this.s.empires[x.owner]),
       owners: sides.map((x) => x.owner),
+      colors: sides.map((x) => this.colorOf(x.owner)),
       battle: { armies: sides.map((x) => ({ units: { ...x.units }, leader: x.leader })) },
       name: this.battleName(battle),
     };

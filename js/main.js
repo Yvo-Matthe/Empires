@@ -94,7 +94,7 @@ function buildMenu() {
   $('realm-year').value = 'hour';
   $('mp-year').value = 'long'; // multiplayer worlds run for hours: one Council vote every 4 hours
   $('cmp-new').onclick = () => openCampaign(new World({
-    empire: App.empire, seed: Math.floor(Math.random() * 1e6), yearLen: yearLength($('cmp-year').value), humans: [0], difficulty: $('cmp-difficulty').value,
+    empire: App.empire, colors: [App.color, null], seed: Math.floor(Math.random() * 1e6), yearLen: yearLength($('cmp-year').value), humans: [0], difficulty: $('cmp-difficulty').value,
   }), {});
   $('cmp-continue').onclick = () => { const st = loadCampaignSave(); if (st) openCampaign(new World({ state: st, humans: [0] }), {}); };
   $('cmp-over-menu').onclick = () => { $('cmp-over').classList.add('hidden'); leaveCampaign(); };
@@ -135,7 +135,7 @@ function openCampaign(world, { me = 0, net = null } = {}) {
   App.campaignUI = new CampaignUI(world, {
     me, net,
     onBattle: (setup) => {
-      const game = new Game({ seed: setup.seed, empires: setup.empires, ai: [false, true], battle: setup.battle, difficulty: 'normal' });
+      const game = new Game({ seed: setup.seed, empires: setup.empires, colors: setup.colors, ai: [false, true], battle: setup.battle, difficulty: 'normal' });
       game.battleName = setup.name;
       launch(game, 0, localCommands(game, 0), 'sp');
       App.session.campaign = true;

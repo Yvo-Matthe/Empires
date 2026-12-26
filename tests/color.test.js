@@ -39,3 +39,18 @@ test('the trim stays visible on a yellow banner', () => {
   assert.notStrictEqual(g.players[0].trim, S.EMPIRES.aldermark.trim);
   assert.strictEqual(g.players[1].trim, S.EMPIRES.valmont.trim);
 });
+
+test('the World Campaign flies the picked color on the map and in its battles', () => {
+  const pink = '#e84393';
+  const w = new S.World({ empire: 'aldermark', seed: 5, colors: [pink, null] });
+  assert.strictEqual(w.colorOf(0), pink);
+  assert.strictEqual(w.colorOf(1), S.EMPIRES.valmont.color);
+  // Saves from before the color picker keep the empire colors.
+  const old = new S.World({ state: { ...w.s, colors: undefined } });
+  assert.strictEqual(old.colorOf(0), S.EMPIRES.aldermark.color);
+  const a = w.s.armies.find((x) => x.owner === 0), d = w.s.armies.find((x) => x.owner === 1);
+  const setup = w.battleSetup({ id: 1, prov: a.prov, attacker: a.id, defender: d.id });
+  assert.deepStrictEqual([...setup.colors], [pink, S.EMPIRES.valmont.color]);
+  const g = new S.Game({ seed: setup.seed, empires: setup.empires, battle: setup.battle, colors: setup.colors });
+  assert.strictEqual(g.players[0].color, pink);
+});

@@ -1231,14 +1231,14 @@ class Renderer {
         c.beginPath(); c.moveTo(0, -12); c.lineTo(4.5, -13.5); c.lineTo(4.5, -8); c.lineTo(0, -9); c.closePath(); c.fill();
         c.restore();
         break;
-      case 'manatarms':
+      case 'swordsman':
       case 'knight':
       case 'paladin':
       case 'leader':
         c.rotate(-0.8 + swing * 1.8);
         c.strokeStyle = '#ddd'; c.lineWidth = 2;
         c.beginPath(); c.moveTo(0, 0); c.lineTo(0, -13); c.stroke();
-        c.strokeStyle = look === 'manatarms' ? '#6b4a2b' : look === 'knight' ? '#9aa1a8' : '#e6c25a';
+        c.strokeStyle = look === 'swordsman' ? '#6b4a2b' : look === 'knight' ? '#9aa1a8' : '#e6c25a';
         c.beginPath(); c.moveTo(-3, -1); c.lineTo(3, -1); c.stroke();
         c.restore();
         c.fillStyle = col;

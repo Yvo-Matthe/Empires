@@ -46,10 +46,10 @@ test('research raises the stats of soldiers already in the field and of new ones
   const p = g.players[0];
   rich(p);
   const b = smithFor(g, 0);
-  const man = g.addUnit(0, 'manatarms', b.x, b.y + 80);
+  const man = g.addUnit(0, 'swordsman', b.x, b.y + 80);
   const archer = g.addUnit(0, 'archer', b.x, b.y + 80);
   const horse = g.addUnit(0, 'heavyhorse', b.x, b.y + 80);
-  const sgt = g.addUnit(0, 'manatarmssgt', b.x, b.y + 80);
+  const sgt = g.addUnit(0, 'swordsmansgt', b.x, b.y + 80);
   const v = g.entities.find((e) => e.owner === 0 && e.type === 'peasant');
   const base = { man: { ...man.def }, archer: { ...archer.def }, horse: { ...horse.def }, sgt: { ...sgt.def }, v: { ...v.def } };
   const food = p.res.food;

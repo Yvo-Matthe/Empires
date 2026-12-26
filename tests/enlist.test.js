@@ -40,12 +40,12 @@ test('a man enlists at the Barracks and comes out a soldier; women cannot', () =
   const g = new S.Game({ seed: 4, ai: [false, false] });
   const b = barracks(g), p = g.players[0];
   p.res.gold = p.res.iron = p.res.food = 500;
-  p.techs.menatarms = true;
+  p.techs.swordsmen = true;
   const man = villagers(g, 0, false)[0], woman = villagers(g, 0, true)[0];
   assert.ok(!g.canEnlist(woman, b), 'women do not enlist');
-  assert.ok(g.cmdTrain(b, 'manatarms').ok);
+  assert.ok(g.cmdTrain(b, 'swordsman').ok);
   run(g, 20);
-  assert.strictEqual(g.entities.filter((e) => e.owner === 0 && e.type === 'manatarms').length, 0, 'no soldier without a man');
+  assert.strictEqual(g.entities.filter((e) => e.owner === 0 && e.type === 'swordsman').length, 0, 'no soldier without a man');
   assert.strictEqual(b.blocked, 'men');
 
   g.cmdSmart(0, [man, woman], b.x, b.y, b);
@@ -54,7 +54,7 @@ test('a man enlists at the Barracks and comes out a soldier; women cannot', () =
   const popBefore = p.pop;
   run(g, 40);
   assert.ok(man.dead, 'the man became the soldier');
-  assert.strictEqual(g.entities.filter((e) => e.owner === 0 && e.type === 'manatarms').length, 1);
+  assert.strictEqual(g.entities.filter((e) => e.owner === 0 && e.type === 'swordsman').length, 1);
   g.updatePop();
   assert.strictEqual(p.pop, popBefore, 'the soldier takes his place in the population');
   assert.strictEqual(p.stats.lost, 0, 'enlisting is not a loss');

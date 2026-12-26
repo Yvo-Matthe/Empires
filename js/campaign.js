@@ -38,9 +38,9 @@ const CHARACTER_NAMES = ['Sir Aldric', 'Lady Maren', 'Sir Godfrey', 'Lady Elsbet
   'Lady Adela', 'Sir Hugo', 'Lady Sibylla', 'Sir Reynard', 'Lady Cecily', 'Sir Walter', 'Lady Joan', 'Sir Geoffrey', 'Lady Agnes'];
 
 // Gold price to recruit one unit on the world map.
-const RECRUIT_COST = { spearman: 35, manatarms: 60, archer: 55, knight: 95, paladin: 125, longbowman: 75 };
+const RECRUIT_COST = { spearman: 35, swordsman: 60, archer: 55, knight: 95, paladin: 125, longbowman: 75 };
 // Rough fighting value of each unit, used by auto-resolve and the AI.
-const UNIT_POWER = { spearman: 1, manatarms: 1.6, archer: 1.3, knight: 2.4, paladin: 3.3, longbowman: 1.7, leader: 4 };
+const UNIT_POWER = { spearman: 1, swordsman: 1.6, archer: 1.3, knight: 2.4, paladin: 3.3, longbowman: 1.7, leader: 4 };
 
 // Map coordinates are in a 1000 x 640 space. Owner: 0 = west country, 1 = east country, 2 = free lords.
 // Income is paid every month.
@@ -51,10 +51,10 @@ const PROVINCES = [
   { name: 'Highcrag', x: 90, y: 140, owner: 0, income: 45 },
   { name: 'Saltmarsh', x: 115, y: 515, owner: 0, income: 45 },
   { name: 'Thornwood', x: 385, y: 230, owner: REBELS, income: 55, garrison: { spearman: 4, archer: 2 } },
-  { name: 'Greyford', x: 495, y: 360, owner: REBELS, income: 90, garrison: { spearman: 6, manatarms: 3, archer: 3 } },
+  { name: 'Greyford', x: 495, y: 360, owner: REBELS, income: 90, garrison: { spearman: 6, swordsman: 3, archer: 3 } },
   { name: 'Ravenmoor', x: 575, y: 165, owner: REBELS, income: 55, garrison: { spearman: 3, archer: 3 } },
   { name: 'Stonebridge', x: 410, y: 520, owner: REBELS, income: 55, garrison: { spearman: 4, archer: 2 } },
-  { name: 'Kingsreach', x: 600, y: 510, owner: REBELS, income: 60, garrison: { spearman: 3, manatarms: 1, archer: 3 } },
+  { name: 'Kingsreach', x: 600, y: 510, owner: REBELS, income: 60, garrison: { spearman: 3, swordsman: 1, archer: 3 } },
   { name: 'Valcourt', x: 850, y: 320, owner: 1, capital: true, income: 120 },
   { name: 'Elmshade', x: 755, y: 165, owner: 1, income: 60 },
   { name: 'Mirewatch', x: 730, y: 465, owner: 1, income: 55 },
@@ -69,8 +69,8 @@ const LINKS = [
   [10, 11], [10, 12], [10, 13], [10, 14], [11, 13], [12, 14],
 ];
 // Each country starts with a field army under a general, and the king with a guard in the capital.
-const STARTING_ARMY = { spearman: 6, manatarms: 4, archer: 4, knight: 2 };
-const ROYAL_GUARD = { spearman: 6, manatarms: 2, archer: 6 };
+const STARTING_ARMY = { spearman: 6, swordsman: 4, archer: 4, knight: 2 };
+const ROYAL_GUARD = { spearman: 6, swordsman: 2, archer: 6 };
 const CAPITAL_WALLS = 1.8; // defenders of their own capital fight behind walls
 const TOTAL_VOTES = PROVINCES.reduce((n, p) => n + (p.capital ? CAPITAL_VOTES : 1), 0);
 // A two-thirds majority: diplomacy alone is not enough, a country has to win land from its rival too.
@@ -94,7 +94,7 @@ class World {
     this.adj = World.adjacency();
     this.humans = new Set(humans);
     this.events = [];
-    if (state) { this.s = state; return; }
+    if (state) { this.s = renameOld(state); return; }
     if (!empires) empires = [empire, PLAYABLE_EMPIRES.find((k) => k !== empire) || empire];
     this.s = {
       version: 3, seed, time: 0, yearLen, empires: [empires[0], empires[1], 'rebels'],
@@ -172,7 +172,7 @@ class World {
   recruitLimit(prov) { return (PROVINCES[prov].capital ? 8 : 4) + (this.s.provinces[prov].governor ? GOVERNOR_RECRUITS : 0); }
   recruitable(owner) {
     const unique = this.empireOf(owner).unique;
-    return ['spearman', 'manatarms', 'archer', 'knight', unique].map((t) => ({ type: t, cost: this.recruitCost(owner, t) }));
+    return ['spearman', 'swordsman', 'archer', 'knight', unique].map((t) => ({ type: t, cost: this.recruitCost(owner, t) }));
   }
   // Empire weaknesses carry over: a unit that costs more in battle costs more here too.
   recruitCost(owner, type) {

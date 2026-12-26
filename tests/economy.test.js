@@ -239,7 +239,7 @@ test('knights leave the stable on foot, tougher than a swordsman, and ride once 
   assert.ok(k, 'a knight was trained');
   assert.strictEqual(k.mount, null, 'no horse yet');
   assert.ok(k.def.tags.includes('infantry'));
-  const maa = g.unitDef(1, 'manatarms'), kn = g.unitDef(1, 'knight');
+  const maa = g.unitDef(1, 'swordsman'), kn = g.unitDef(1, 'knight');
   assert.ok(kn.hp > maa.hp && kn.atk > maa.atk && kn.armor > maa.armor);
   const h = g.addUnit(0, 'mediumhorse', k.x + 20, k.y);
   g.cmdMount([k], h);

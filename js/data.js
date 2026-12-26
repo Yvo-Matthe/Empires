@@ -197,6 +197,11 @@ const SIEGE_PACK_TIME = 10;
 // A leader sheltering in a Town Center or Castle (BUILDINGS.x.shelter) cannot be reached, heals
 // SHELTER_HEAL times faster, and the building shoots SHELTER_ARROWS more arrows.
 const SHELTER_HEAL = 4;
+// Villagers repair a damaged building REPAIR_RATE hp per second each. Repairing is paid in the
+// building's own resources (wood for a House, stone and gold for a Castle): bringing it from
+// 0 back to full health costs REPAIR_COST times what the building cost.
+const REPAIR_RATE = 15;
+const REPAIR_COST = 0.5;
 const SHELTER_ARROWS = 2;
 
 const BUILDINGS = {

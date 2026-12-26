@@ -172,6 +172,11 @@ if it has a unique unit).
   makes it get off the horse first; the horse waits where it was left. Knights and Royal Paladins
   leave their building already mounted and can dismount to fight on foot. Every horse takes
   **1 population**, so a rider on a horse takes 2.
+- **Repair:** every building has health and is destroyed at 0. Right-click a damaged building with
+  villagers to repair it (15 hp per second each). Repairs are paid in the building's own resources
+  (wood for a House, stone and gold for a Castle): a full repair from nothing costs half of what the
+  building cost. Short on them, the villagers wait until you have them. Selecting a damaged building
+  shows what a full repair costs.
 - **Build menu:** villagers have an economy page and a military page; `X` flips between them.
 - **Army:** Barracks (Spearman, Man-at-Arms), Archery Range (Archer), Stable (Knight, on a medium horse) and the
   Castle (your empire's unique unit). Spearmen counter cavalry, cavalry counters archers,

@@ -44,6 +44,8 @@ class UI {
       const name = this.game.map.sites[ev.site].name;
       if (ev.owner === this.player) this.message(`🏰 We have taken ${name}!`, 'good');
       else if (ev.prev === this.player) { this.message(`🏰 ${name} has fallen to ${this.ownerName(ev.owner)}!`, 'warn'); this.r.pings.push({ x: ev.x, y: ev.y, t: performance.now() }); }
+      // Far away, out of sight: news of the fall, but not where (that would give the others away).
+      else if (this.game.siteKnown && !this.game.visible[Math.floor(ev.y / TILE) * this.game.map.w + Math.floor(ev.x / TILE)]) this.message(`🏰 Somewhere in the realm, a town has been taken by ${this.ownerName(ev.owner)}.`);
       else this.message(`🏰 ${name} has been taken by ${this.ownerName(ev.owner)}.`);
     } else if (ev.type === 'siege') {
       const name = this.game.map.sites[ev.site].name;
@@ -442,8 +444,9 @@ class UI {
         `They give you ${v.byPlayer[this.player]} Council votes; ${v.need} of ${v.total} elect you World Leader.`;
       const site = this.mouseWorld && g.siteAt(this.mouseWorld.x, this.mouseWorld.y);
       $('where').textContent = site ? `📍 ${site.name}` : '';
-      $('where').style.color = site ? g.players[g.provinceOwner(site.id)].color : '';
-      $('where').title = site ? `Province of ${site.name}, held by ${this.ownerName(g.provinceOwner(site.id))}` : '';
+      const holder = site && g.knownOwner(site.id);
+      $('where').style.color = site ? g.players[holder < 0 ? g.neutral : holder].color : '';
+      $('where').title = site ? `Province of ${site.name}, ${holder < 0 ? 'not explored yet' : `held by ${this.ownerName(holder)}`}` : '';
       $('clock').textContent = `${g.realmDate().text} · ${clock}`;
       $('clock').title = `The World Council meets in ${Math.floor(left / 60)}m ${left % 60}s.`;
     } else $('clock').textContent = clock;

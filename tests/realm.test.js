@@ -16,7 +16,7 @@ test('realm maps are big, connected and split into provinces with a town each', 
     assert.ok(m.sites.length >= 12, `${m.sites.length} towns on ${size}`);
     assert.strictEqual(JSON.stringify(m.sites.filter((s) => s.capital >= 0).map((s) => s.capital).sort()), '[0,1]');
     const [a, b] = m.starts;
-    assert.ok(Math.hypot(a.x - b.x, a.y - b.y) > size * 0.5, 'capitals are far apart');
+    assert.ok(Math.hypot(a.x - b.x, a.y - b.y) > size * 0.2, 'capitals keep a fair distance');
     for (const s of m.sites) assert.strictEqual(m.province[s.y * m.w + s.x], s.id, `${s.name} lies in its own province`);
     const kinds = new Set(m.terrain);
     for (const t of [0, 1, 3, 4]) assert.ok(kinds.has(t), `terrain ${t} present`);
@@ -168,4 +168,48 @@ test('two computer rulers run a realm without errors and expand', () => {
   assert.ok(ms < 60000, `25 minutes simulated in ${ms} ms`);
   for (const pid of [0, 1]) assert.ok(g.players[pid].pop > 25 || g.players[pid].defeated, `player ${pid} grew (${g.players[pid].pop})`);
   assert.ok(g.provincesOf(0).length + g.provincesOf(1).length > 2, 'someone took a free town');
+});
+
+test('players start at random towns, not always the farthest pair', () => {
+  const pairs = new Set();
+  let farthest = 0;
+  for (let seed = 1; seed <= 8; seed++) {
+    const m = S.generateRealm(seed, { size: 256, players: 2 });
+    const [a, b] = m.starts;
+    pairs.add(`${a.x},${a.y}`);
+    const gap = Math.hypot(a.x - b.x, a.y - b.y);
+    let max = 0;
+    for (const s of m.sites) for (const t of m.sites) max = Math.max(max, Math.hypot(s.x - t.x, s.y - t.y));
+    if (gap > max - 1) farthest++;
+  }
+  assert.ok(pairs.size >= 6, 'start towns differ between maps');
+  assert.ok(farthest < 8, 'not always the two farthest towns');
+});
+
+test('the other players stay hidden until you find them; then their towns show who holds them', () => {
+  const g = new S.Game({ seed: 3, empires: ['aldermark', 'valmont'], ai: [false, false], realm: { size: 256, yearLen: 900 } });
+  assert.strictEqual(g.viewer, 0);
+  const mine = g.map.sites.find((s) => s.capital === 0), theirs = g.map.sites.find((s) => s.capital === 1);
+  assert.strictEqual(g.knownOwner(mine.id), 0, 'you know your own capital');
+  assert.strictEqual(g.knownOwner(theirs.id), -1, 'the enemy capital looks like any unexplored town');
+  const tc = g.byId.get(g.siteTC[theirs.id]);
+  assert.ok(!g.explored[Math.floor(tc.y / 32) * g.map.w + Math.floor(tc.x / 32)] || g.fog !== 'explore', 'the enemy town is unexplored');
+  // A scout reaches their capital.
+  g.addUnit(0, 'spearman', (theirs.x + 0.5) * 32, (theirs.y + 6.5) * 32);
+  g.computeVision();
+  assert.strictEqual(g.knownOwner(theirs.id), 1, 'found: their capital shows its holder');
+  // It is remembered after the scout dies, and survives a save.
+  for (const e of g.entities) if (e.type === 'spearman' && e.owner === 0 && Math.hypot(e.x / 32 - theirs.x, e.y / 32 - theirs.y) < 10) e.dead = true;
+  g.entities = g.entities.filter((e) => !e.dead);
+  g.computeVision();
+  assert.strictEqual(g.knownOwner(theirs.id), 1);
+  const copy = S.decodeGame(JSON.parse(JSON.stringify(S.encodeGame(g))));
+  assert.strictEqual(copy.knownOwner(theirs.id), 1, 'kept in a save');
+  assert.strictEqual(copy.knownOwner(g.map.sites.find((s) => s.capital < 0 && copy.knownOwner(s.id) === -1).id), -1);
+});
+
+test('with everything visible, every player is shown from the start', () => {
+  const g = new S.Game({ seed: 3, empires: ['aldermark', 'valmont'], ai: [false, false], realm: { size: 256, yearLen: 900 }, fog: 'reveal' });
+  const theirs = g.map.sites.find((s) => s.capital === 1);
+  assert.strictEqual(g.knownOwner(theirs.id), 1);
 });

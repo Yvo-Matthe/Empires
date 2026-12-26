@@ -138,6 +138,18 @@ class Game {
       tc.site = s.id;
       this.siteTC[s.id] = tc.id;
     }
+    // Who the viewer believes holds each town (-1: never seen it, so it looks like any other town).
+    // Players start at random places, so the others' capitals stay hidden until someone finds them.
+    this.siteKnown = map.sites.map((s) => (this.viewerAlly(s.capital) ? s.capital : -1));
+  }
+  // Is this player the viewer or the viewer's ally?
+  viewerAlly(pid) { return pid >= 0 && this.viewer >= 0 && this.players[pid] && !this.players[pid].neutral && this.isAlly(pid, this.viewer); }
+  // Who the viewer knows to hold a town: the real holder once the town has been seen, -1 before.
+  // With no fog (or no viewer, on the server) everything is known.
+  knownOwner(site) {
+    const o = this.provinceOwner(site);
+    if (!this.siteKnown || this.viewer < 0 || this.fog === 'reveal' || this.viewerAlly(o)) return o;
+    return this.siteKnown[site];
   }
 
   // Place a block of troops around a point.
@@ -290,6 +302,7 @@ class Game {
     b.siege = 0;
     this.ejectGuest(b);
     if (to !== this.neutral) this.players[to].stats.built++;
+    if (this.siteKnown && (this.viewerAlly(prev) || this.viewerAlly(to))) this.siteKnown[b.site] = to;
     this.events.push({ type: 'captured', site: b.site, owner: to, prev, x: b.x, y: b.y });
   }
 
@@ -1272,7 +1285,10 @@ class Game {
       u.moving = true;
       return false;
     }
-    if (d <= step) u.path.shift();
+    // A waypoint on the way counts as passed close to its middle: when several units of a group
+    // crowd onto the same waypoint they push each other off it, and none would ever reach it.
+    if (d <= step || (u.path.length > 1 && d < TILE * 0.5 && u.crowdT > 0.5)) { u.path.shift(); u.crowdT = 0; }
+    else if (d < TILE * 0.5) u.crowdT = (u.crowdT || 0) + dt;
     u.x = nx; u.y = ny;
     if (Math.abs(dx) > 0.5) u.facing = dx < 0 ? -1 : 1;
     u.moving = true;
@@ -2075,6 +2091,11 @@ class Game {
         const dx = x + 0.5 - cx, dy = y + 0.5 - cy;
         if (dx * dx + dy * dy <= r2) { const i = y * this.map.w + x; this.visible[i] = 1; this.explored[i] = 1; }
       }
+    }
+    // A town in sight shows who holds it, and is remembered that way.
+    // A town of ours that fell is news too, seen or not.
+    if (this.siteKnown) for (const s of this.map.sites) {
+      if (this.visible[s.y * this.map.w + s.x] || this.viewerAlly(this.siteKnown[s.id])) this.siteKnown[s.id] = this.provinceOwner(s.id);
     }
   }
 

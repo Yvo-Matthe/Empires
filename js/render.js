@@ -390,12 +390,13 @@ class Renderer {
     for (const n of g.herd()) {
       if (!n.dead && inView(n, 64)) list.push(n); // the fog on top hides the ones nobody sees
     }
-    // A selected sergeant shows how far his boost reaches.
+    // A selected sergeant or leader shows how far the boost reaches.
     for (const e of sel) {
-      if (e.dead || !e.def || !e.def.sergeant || e.inside) continue;
+      if (e.dead || !e.def || !(e.def.sergeant || e.type === 'leader') || e.inside || e.owner !== ui.player) continue;
+      const ar = (e.type === 'leader' ? LEADER_AURA : SERGEANT_AURA).radius * TILE;
       c.strokeStyle = 'rgba(242,201,76,0.35)'; c.fillStyle = 'rgba(242,201,76,0.06)'; c.lineWidth = 1.5;
       c.setLineDash([6, 6]);
-      c.beginPath(); c.ellipse(e.x, e.y + 4, SERGEANT_AURA.radius * TILE, SERGEANT_AURA.radius * TILE, 0, 0, Math.PI * 2); c.fill(); c.stroke();
+      c.beginPath(); c.ellipse(e.x, e.y + 4, ar, ar, 0, 0, Math.PI * 2); c.fill(); c.stroke();
       c.setLineDash([]);
     }
     // Selection rings under units.

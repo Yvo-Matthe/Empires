@@ -1304,16 +1304,20 @@ class Game {
       this.setOrder(m, { type: 'move', x: px, y: py });
     });
   }
-  // Every half second: who stands in a sergeant's aura, and idle squads that have drifted apart close up.
+  // Every half second: who stands in a sergeant's or the leader's aura (the stronger one counts),
+  // and idle squads that have drifted apart close up.
   squadStep() {
-    const r = SERGEANT_AURA.radius * TILE;
-    for (const e of this.entities) if (e.entity === 'unit') e.boost = false;
+    for (const e of this.entities) if (e.entity === 'unit') e.boost = 0;
     for (const s of this.entities) {
-      if (s.entity !== 'unit' || s.dead || !s.def.sergeant || s.inside) continue;
+      const level = s.entity !== 'unit' || s.dead || s.inside ? 0 : s.type === 'leader' ? 2 : s.def.sergeant ? 1 : 0;
+      if (!level) continue;
+      const r = AURAS[level].radius * TILE;
       this.forEntitiesNear(s.x, s.y, r, (u) => {
-        if (u !== s && u.entity === 'unit' && u.owner === s.owner && this.isSoldier(u) && dist(u.x, u.y, s.x, s.y) <= r) u.boost = true;
+        if (u !== s && u.entity === 'unit' && u.owner === s.owner && this.isSoldier(u) && dist(u.x, u.y, s.x, s.y) <= r) u.boost = Math.max(u.boost || 0, level);
       });
-      if (!s.squad.length) continue;
+    }
+    for (const s of this.entities) {
+      if (s.entity !== 'unit' || s.dead || !s.def.sergeant || s.inside || !s.squad.length) continue;
       s.squad = this.squadOf(s).map((m) => m.id);
       if (s.order || this.time - (s.regroupT || 0) < 2) continue;
       // Fall in again once the fighting is over and someone is out of place.
@@ -1855,8 +1859,9 @@ class Game {
     let dmg = def.atk;
     const tags = target.entity === 'unit' ? target.def.tags : ['building'];
     if (def.bonus) for (const tag of tags) dmg += def.bonus[tag] || 0;
-    if (attacker && attacker.boost) dmg += Math.max(1, Math.round(dmg * SERGEANT_AURA.atk));
-    return Math.max(1, dmg - (target.def.armor || 0) - (target.boost ? SERGEANT_AURA.armor : 0));
+    // Not rounded, so a small boost still counts on a weak blow (health is shown rounded up).
+    if (attacker && attacker.boost) dmg += Math.max(1, dmg * AURAS[attacker.boost].atk);
+    return Math.max(1, dmg - (target.def.armor || 0) - (target.boost ? AURAS[target.boost].armor : 0));
   }
 
   fireArrow(src, target, dmg, owner) {

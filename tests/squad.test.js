@@ -89,6 +89,30 @@ test('soldiers near a sergeant hit harder and take less damage', () => {
   assert.ok(!a.boost, 'outside the aura');
 });
 
+test('the leader boosts nearby soldiers a little more than a sergeant; boosts do not add up', () => {
+  const { g, x, y } = quiet();
+  const enemy = g.addUnitNear(1, 'manatarms', x + 30 * S.TILE, y);
+  const a = g.addUnitNear(0, 'manatarms', x, y);
+  const sgt = g.addUnitNear(0, 'manatarmssgt', x + 30, y);
+  const leader = g.entities.find((e) => e.owner === 0 && e.type === 'leader');
+  leader.x = x + 10 * S.TILE; leader.y = y; // far away
+  g.buildGrid(); g.squadStep();
+  assert.strictEqual(a.boost, 1);
+  const bySgt = g.damage(a.def, enemy, a), takenSgt = g.damage(enemy.def, a, enemy);
+  leader.x = x - 40; leader.y = y; // the leader and the sergeant both close
+  g.buildGrid(); g.squadStep();
+  assert.strictEqual(a.boost, 2, "the leader's boost counts, not both");
+  assert.ok(S.LEADER_AURA.atk > S.SERGEANT_AURA.atk && S.LEADER_AURA.armor > S.SERGEANT_AURA.armor);
+  assert.ok(g.damage(a.def, enemy, a) > bySgt, 'hits harder near the leader');
+  assert.ok(g.damage(enemy.def, a, enemy) < takenSgt, 'better armour near the leader');
+  assert.strictEqual(sgt.boost, 2, 'the sergeant himself is inspired by the leader');
+  assert.notStrictEqual(leader.boost, 2, 'the leader does not boost himself');
+  // A sheltering leader inspires nobody.
+  leader.inside = 1;
+  g.buildGrid(); g.squadStep();
+  assert.strictEqual(a.boost, 1);
+});
+
 test('square, line and square-with-commander formations', () => {
   const { g, x, y } = quiet();
   const sgt = g.addUnitNear(0, 'manatarmssgt', x, y);

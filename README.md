@@ -209,6 +209,7 @@ if it has a unique unit).
 | Arrow keys, screen edges, minimap | Scroll · mouse wheel zooms |
 | `Q W E R` / `A S D F` / `Z X C V` | Command buttons (build menu, train units) |
 | `Shift` while placing | Place several buildings |
+| `Shift` + train button | Queue 5 units at once (a building's queue holds up to 10) |
 | `H` / `L` / `.` | Select Town Center / leader / next idle villager |
 | `M` | Realm: switch between the view of the whole realm and the close-up view |
 | `Ctrl+1-9`, `1-9` | Assign / select control group (double-tap to jump) |

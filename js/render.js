@@ -716,7 +716,7 @@ class Renderer {
       c.restore();
     }
     if (b.def.staff && b.owner === this.viewer) {
-      // A Paddock or Siege Workshop short of workers: how many work inside.
+      // A Stable or Siege Workshop short of workers: how many work inside.
       const n = b.staff ? b.staff.length : 0;
       if (n < b.def.staff) {
         c.save();
@@ -865,30 +865,6 @@ class Renderer {
         c.fillStyle = '#222'; c.beginPath(); c.arc(x + 13, y + h - 5, 3, 0, Math.PI * 2); c.arc(x + 27, y + h - 5, 3, 0, Math.PI * 2); c.fill();
         banner(x + w - 6, y + 14);
         break;
-      case 'paddock': {
-        c.fillStyle = '#7d9a4a'; c.fillRect(x + 3, y + 3, w - 6, h - 6);
-        c.fillStyle = '#9a8556'; c.fillRect(x + 8, y + h - 22, 22, 14);
-        roof(x + 6, y + h - 32, 26, 12, woodD);
-        // Grazing horses of three breeds.
-        const graze = (hx, hy, body, bar) => {
-          c.strokeStyle = shade(body, -0.15); c.lineWidth = 2;
-          c.beginPath(); c.moveTo(hx - 6, hy); c.lineTo(hx - 6, hy + 6); c.moveTo(hx + 5, hy); c.lineTo(hx + 5, hy + 6); c.stroke();
-          c.fillStyle = body; c.beginPath(); c.ellipse(hx, hy - 2, 9, 4.5, 0, 0, Math.PI * 2); c.fill();
-          c.beginPath(); c.moveTo(hx + 6, hy - 4); c.lineTo(hx + 12, hy + 3); c.lineTo(hx + 9, hy + 5); c.lineTo(hx + 4, hy); c.fill();
-          if (bar) { c.fillStyle = col; c.fillRect(hx - 4, hy - 6, 7, 4); }
-        };
-        const sway = Math.sin(t * 0.7 + b.id) * 3;
-        graze(x + w - 26 + sway, y + 22, '#a8754a', false);
-        graze(x + w / 2 + 6 - sway, y + 44, '#6b4226', true);
-        graze(x + w - 22, y + h - 18 + sway * 0.5, '#4a3020', true);
-        c.strokeStyle = '#7a5530'; c.lineWidth = 2;
-        c.strokeRect(x + 3, y + 3, w - 6, h - 6);
-        c.beginPath(); c.moveTo(x + 3, y + 10); c.lineTo(x + w - 3, y + 10); c.moveTo(x + 3, y + h - 3 - 7); c.lineTo(x + w - 3, y + h - 10); c.stroke();
-        c.fillStyle = '#5c4026';
-        for (let k = 0; k <= 4; k++) { c.fillRect(x + 1 + k * (w - 6) / 4, y + 1, 4, 12); c.fillRect(x + 1 + k * (w - 6) / 4, y + h - 13, 4, 12); }
-        banner(x + 12, y + 14, 14);
-        break;
-      }
       case 'market': {
         shadow();
         // Three stalls with striped awnings around a little square.

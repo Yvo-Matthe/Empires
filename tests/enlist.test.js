@@ -101,13 +101,13 @@ test('the AI raises Barracks soldiers from its own men', () => {
   assert.ok(men + women >= 8, 'AI keeps a workforce');
 });
 
-test('every soldier building trains from men: Archery Range, Stable and Castle too', () => {
+test('every soldier building trains from men: Archery Range and Castle too', () => {
   const g = new S.Game({ seed: 4, ai: [false, false] });
   const p = g.players[0];
   for (const r in p.res) p.res[r] = 2000;
   for (const t in S.UNLOCK_TECHS) p.techs[t] = true;
   const tc = tcOf(g, 0);
-  for (const type of ['archeryrange', 'stable', 'castle']) {
+  for (const type of ['archeryrange', 'castle']) {
     let b = null;
     for (let r = 6; r < 24 && !b; r++) for (let dy = -r; dy <= r && !b; dy++) for (let dx = -r; dx <= r && !b; dx++) {
       if (g.canPlace(0, type, tc.tx + dx, tc.ty + dy)) b = g.addBuilding(0, type, tc.tx + dx, tc.ty + dy, true);
@@ -125,7 +125,8 @@ test('every soldier building trains from men: Archery Range, Stable and Castle t
     assert.strictEqual(g.entities.filter((e) => e.owner === 0 && e.type === unit).length, 1);
   }
   // Horses and catapults are not men.
-  assert.ok(!S.BUILDINGS.paddock.enlist && !S.BUILDINGS.siegeworkshop.enlist);
+  assert.ok(!S.BUILDINGS.stable.enlist && !S.BUILDINGS.siegeworkshop.enlist);
+  assert.ok(S.BUILDINGS.barracks.trains.includes('knight'), 'knights come from the Barracks');
 });
 
 test('a building queues up to QUEUE_MAX units, then says the queue is full', () => {

@@ -164,6 +164,7 @@ function decodeGame(data) {
   game.pathCache = new Map();
   game.events = [];
   game.visionT = 0;
+  game.fixOldQueues();
   game.computeVision();
   return game;
 }

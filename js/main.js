@@ -4,6 +4,7 @@
 const App = {
   session: null, // { game, renderer, ui, mode: 'sp' | 'mp', net, paused }
   empire: 'aldermark',
+  color: null, // banner color picked in the menu (PLAYER_COLORS), null = the empire's own
   net: null,
   lobby: null,
 };
@@ -11,7 +12,7 @@ const App = {
 function localCommands(game, pid) {
   return {
     smart: (units, x, y, target) => game.cmdSmart(pid, units, x, y, target),
-    move: (units, x, y, am) => game.cmdMove(units, x, y, am),
+    move: (units, x, y, am, face) => game.cmdMove(units, x, y, am, face),
     stop: (units) => game.cmdStop(units),
     dismount: (units) => game.cmdDismount(units),
     shelter: (units, b) => game.cmdShelter(units, b),
@@ -21,6 +22,12 @@ function localCommands(game, pid) {
     train: (b, type, female) => game.cmdTrain(b, type, female),
     callMen: (b) => game.cmdCallMen(b),
     release: (b) => game.cmdReleaseRecruits(b),
+    callStaff: (b) => game.cmdCallStaff(b),
+    releaseStaff: (b) => game.cmdReleaseStaff(b),
+    siegeMode: (units, mode) => game.cmdSiegeMode(units, mode),
+    formation: (units, f) => game.cmdFormation(units, f),
+    fillSquad: (units) => game.cmdFillSquad(units),
+    leaveSquad: (units) => game.cmdLeaveSquad(units),
     cancel: (b, i) => game.cmdCancel(b, i),
     research: (b, tech) => game.cmdResearch(b, tech),
     cancelResearch: (b) => game.cmdCancelResearch(b),
@@ -28,6 +35,7 @@ function localCommands(game, pid) {
     trade: (b, res, action) => game.cmdTrade(pid, b, res, action),
     rally: (b, x, y, target) => game.cmdRally(b, x, y, target),
     del: (e) => game.cmdDelete(e),
+    cheat: (text) => game.cmdCheat(pid, text),
   };
 }
 
@@ -52,6 +60,25 @@ function buildMenu() {
     cards.appendChild(card);
   }
   selectEmpire(App.empire);
+  try { App.color = cleanColor(localStorage.getItem('empires.color')); } catch { /* storage unavailable */ }
+  $('color-picks').innerHTML = PLAYER_COLORS.map((c) =>
+    `<button class="swatch" data-c="${c}" style="--sw:${c}" title="${COLOR_NAMES[c]}"></button>`).join('');
+  $('color-picks').querySelectorAll('.swatch').forEach((b) => { b.onclick = () => selectColor(b.dataset.c); });
+  showColor();
+  try { App.leader = cleanLeaderName(localStorage.getItem('empires.leader')); } catch { /* storage unavailable */ }
+  $('leader-name').maxLength = LEADER_NAME_MAX;
+  $('leader-name').value = App.leader || '';
+  $('leader-name').oninput = () => selectLeaderName($('leader-name').value);
+  // Cheat codes (CHEAT_CODES), off unless ticked; in multiplayer the host's tick counts for everyone.
+  try { App.cheats = localStorage.getItem('empires.cheats') === '1'; } catch { /* storage unavailable */ }
+  $('cheats').checked = !!App.cheats;
+  $('cheats').onchange = () => {
+    App.cheats = $('cheats').checked;
+    try { localStorage.setItem('empires.cheats', App.cheats ? '1' : '0'); } catch { /* storage unavailable */ }
+    if (App.net && App.lobby && App.host) App.net.send({ t: 'cheats', on: App.cheats });
+  };
+  showCheats(App.cheats, false);
+  showLeaderName();
 
   document.querySelectorAll('.tab').forEach((t) => {
     t.onclick = () => {
@@ -62,11 +89,18 @@ function buildMenu() {
       $('mp-panel').classList.toggle('hidden', t.dataset.tab !== 'mp');
       App.tab = t.dataset.tab;
       showStartForces();
+      if (App.tab === 'realm') refreshSaves();
     };
   });
   initStartForces();
   $('start-sp').onclick = startSinglePlayer;
   $('realm-new').onclick = startRealm;
+  $('realm-import').onclick = () => $('realm-import-file').click();
+  $('realm-import-file').onchange = (e) => {
+    const file = e.target.files[0];
+    e.target.value = '';
+    if (file) openSavedRealm(() => unpackSave(file), file.name);
+  };
   $('realm-size').innerHTML = REALM_SIZES.map((r) => `<option value="${r.key}">${r.name}</option>`).join('');
   $('realm-size').value = 'huge';
   for (const id of ['cmp-year', 'mp-year', 'realm-year']) {
@@ -75,12 +109,12 @@ function buildMenu() {
   $('realm-year').value = 'hour';
   $('mp-year').value = 'long'; // multiplayer worlds run for hours: one Council vote every 4 hours
   $('cmp-new').onclick = () => openCampaign(new World({
-    empire: App.empire, seed: Math.floor(Math.random() * 1e6), yearLen: yearLength($('cmp-year').value), humans: [0], difficulty: $('cmp-difficulty').value,
+    empire: App.empire, colors: [App.color, null], leaders: [App.leader, null], seed: Math.floor(Math.random() * 1e6), yearLen: yearLength($('cmp-year').value), humans: [0], difficulty: $('cmp-difficulty').value,
   }), {});
   $('cmp-continue').onclick = () => { const st = loadCampaignSave(); if (st) openCampaign(new World({ state: st, humans: [0] }), {}); };
   $('cmp-over-menu').onclick = () => { $('cmp-over').classList.add('hidden'); leaveCampaign(); };
   refreshContinue();
-  $('mp-create').onclick = () => mpConnect({ t: 'create', startPreset: readStartForces().preset, start: readStartForces().start });
+  $('mp-create').onclick = () => mpConnect({ t: 'create', startPreset: readStartForces().preset, start: readStartForces().start, maxPop: $('max-pop').value, fog: $('fog-mode').value, cheats: !!App.cheats });
   $('mp-create-world').onclick = () => mpConnect({ t: 'createWorld', year: $('mp-year').value, difficulty: $('mp-world-difficulty').value });
   $('mp-join').onclick = () => mpConnect({ t: 'join', code: $('mp-code').value });
   $('mp-start').onclick = () => App.net && App.net.send({ t: 'start' });
@@ -116,7 +150,7 @@ function openCampaign(world, { me = 0, net = null } = {}) {
   App.campaignUI = new CampaignUI(world, {
     me, net,
     onBattle: (setup) => {
-      const game = new Game({ seed: setup.seed, empires: setup.empires, ai: [false, true], battle: setup.battle, difficulty: 'normal' });
+      const game = new Game({ seed: setup.seed, empires: setup.empires, colors: setup.colors, leaders: setup.leaders, ai: [false, true], battle: setup.battle, difficulty: 'normal', cheats: App.cheats });
       game.battleName = setup.name;
       launch(game, 0, localCommands(game, 0), 'sp');
       App.session.campaign = true;
@@ -156,13 +190,44 @@ function returnToCampaign(retreat) {
 function selectEmpire(key) {
   App.empire = key;
   document.querySelectorAll('.empire-card').forEach((c) => c.classList.toggle('selected', c.dataset.key === key));
+  if ($('color-picks').firstChild) showColor();
+  showLeaderName();
   if (App.net && App.lobby) App.net.send({ t: 'empire', empire: key });
+}
+
+// Your banner color. Until you pick one it follows the empire you chose.
+function selectColor(c) {
+  App.color = cleanColor(c);
+  try { localStorage.setItem('empires.color', App.color || ''); } catch { /* storage unavailable */ }
+  showColor();
+  if (App.net && App.lobby) App.net.send({ t: 'color', color: App.color });
+}
+// Your leader's name. Left empty, it is your empire's own leader (King Edric, Duchess Isolde...).
+function selectLeaderName(name) {
+  App.leader = cleanLeaderName(name);
+  try { localStorage.setItem('empires.leader', App.leader || ''); } catch { /* storage unavailable */ }
+  if (App.net && App.lobby) App.net.send({ t: 'leader', leader: App.leader });
+}
+// The cheat code tick: your own choice, or the room host's (locked) in a multiplayer lobby.
+function showCheats(on, locked) {
+  $('cheats').checked = !!on;
+  $('cheats').disabled = locked;
+  $('cheats-hint').textContent = locked ? `The host has turned cheat codes ${on ? 'on' : 'off'} for this game.`
+    : `In the game press Enter and type foodstock, woodstock, stonestock, goldstock or ironstock: +${CHEAT_AMOUNT} of it.`;
+}
+function showLeaderName() {
+  if ($('leader-name')) $('leader-name').placeholder = EMPIRES[App.empire].leader;
+}
+function showColor() {
+  const c = App.color || EMPIRES[App.empire].color;
+  document.querySelectorAll('#color-picks .swatch').forEach((b) => b.classList.toggle('selected', b.dataset.c === c));
+  $('color-name').textContent = COLOR_NAMES[c] || '';
 }
 
 function showScreen(id) {
   for (const s of ['menu', 'pause', 'end', 'campaign']) $(s).classList.toggle('hidden', s !== id);
   $('app').classList.toggle('hidden', id === 'menu' || id === 'campaign');
-  if (id === 'menu') refreshContinue();
+  if (id === 'menu') { refreshContinue(); refreshSaves(); }
 }
 
 // ---------- single player ----------
@@ -171,9 +236,13 @@ function startSinglePlayer() {
   const game = new Game({
     seed: Math.floor(Math.random() * 1e9),
     empires: [App.empire, other],
+    colors: [App.color, null],
+    leaders: [App.leader, null],
     difficulty: $('difficulty').value,
     ai: [false, true],
-    start: readStartForces().start,
+    ...gameSetup(2),
+    fog: $('fog-mode').value,
+    cheats: App.cheats,
   });
   launch(game, 0, localCommands(game, 0), 'sp');
 }
@@ -188,9 +257,11 @@ function startRealm() {
     try {
       const other = PLAYABLE_EMPIRES.find((k) => k !== App.empire) || App.empire;
       const game = new Game({
-        seed: Math.floor(Math.random() * 1e9), empires: [App.empire, other], difficulty: $('realm-difficulty').value, ai: [false, true],
+        seed: Math.floor(Math.random() * 1e9), empires: [App.empire, other], colors: [App.color, null], leaders: [App.leader, null], difficulty: $('realm-difficulty').value, ai: [false, true],
         realm: { size: realmSize($('realm-size').value), yearLen: yearLength($('realm-year').value) },
-        start: readStartForces().start,
+        ...gameSetup(2),
+        fog: $('fog-mode').value,
+        cheats: App.cheats,
       });
       launch(game, 0, localCommands(game, 0), 'sp');
     } finally {
@@ -198,6 +269,133 @@ function startRealm() {
       btn.textContent = 'Found your Realm';
     }
   }, 30);
+}
+
+// ---------- saved realms ----------
+const AUTOSAVE_EVERY = 300; // seconds of play between autosaves
+
+function setSaveListStatus(text, bad) {
+  $('realm-save-status').textContent = text;
+  $('realm-save-status').classList.toggle('bad', !!bad);
+}
+
+async function refreshSaves() {
+  let saves = [];
+  try { saves = await SaveStore.list(); } catch (err) { setSaveListStatus(err.message, true); }
+  $('realm-save-none').classList.toggle('hidden', saves.length > 0);
+  const when = (t) => new Date(t).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' });
+  const rows = saves.map((m) => {
+    const emp = EMPIRES[m.empire];
+    return `<tr data-id="${escapeHtml(m.id)}">
+      <td><span class="dot" style="background:${emp ? emp.color : '#888'}"></span> <b>${m.auto ? '⏱ Autosave: ' : m.name ? `${escapeHtml(m.name)}: ` : ''}${escapeHtml(m.title)}</b></td>
+      <td>${escapeHtml(m.date)}</td><td>${m.provinces} province${m.provinces === 1 ? '' : 's'}</td>
+      <td class="when">saved ${when(m.savedAt)}</td>
+      <td><button class="primary" data-act="load">Load</button></td>
+      <td><button data-act="download" title="Download this save as a file (a backup, or to play on another PC)">⬇</button></td>
+      <td><button data-act="delete" title="Delete this save">🗑</button></td></tr>`;
+  });
+  $('realm-save-list').innerHTML = rows.join('');
+  $('realm-save-list').querySelectorAll('button').forEach((btn) => {
+    const id = btn.closest('tr').dataset.id;
+    const meta = saves.find((m) => m.id === id);
+    btn.onclick = async () => {
+      if (btn.dataset.act === 'load') openSavedRealm(() => SaveStore.load(id), meta.title);
+      else if (btn.dataset.act === 'download') {
+        try {
+          const blob = await SaveStore.loadBlob(id);
+          const a = document.createElement('a');
+          a.href = URL.createObjectURL(blob);
+          a.download = `Empires ${meta.title} ${meta.date}.empires`.replace(/[\\/:*?"<>|]/g, '');
+          document.body.appendChild(a);
+          a.click();
+          a.remove();
+          setTimeout(() => URL.revokeObjectURL(a.href), 10000);
+        } catch (err) { setSaveListStatus(err.message, true); }
+      } else if (btn.dataset.act === 'delete') {
+        if (btn.dataset.sure !== '1') { btn.dataset.sure = '1'; btn.textContent = 'Delete?'; return; }
+        try { await SaveStore.remove(id); } catch (err) { setSaveListStatus(err.message, true); }
+        refreshSaves();
+      }
+    };
+  });
+}
+
+async function openSavedRealm(read, name) {
+  setSaveListStatus(`Loading ${name}…`);
+  try {
+    const game = await read();
+    if (!game.realm) throw new Error('That save is not a Realm game');
+    setSaveListStatus('');
+    launch(game, 0, localCommands(game, 0), 'sp', { loaded: true });
+  } catch (err) {
+    setSaveListStatus(`Could not load ${name}: ${err.message}`, true);
+  }
+}
+
+// Saving is offered in single player Realm games.
+function canSave(s) { return !!s && s.mode === 'sp' && !!s.game.realm && !s.campaign; }
+
+async function saveSession(s, auto, opts = {}) {
+  if (!canSave(s) || s.saving || s.game.over) return null;
+  s.saving = true;
+  // Remember where the player was looking, to come back to the same spot.
+  const r = s.renderer;
+  s.game.cam = { x: r.cam.x + r.viewW / 2, y: r.cam.y + r.viewH / 2 };
+  try {
+    const meta = await SaveStore.save(s.game, { auto, ...opts });
+    s.autoT = AUTOSAVE_EVERY;
+    s.savedTime = s.game.time;
+    return meta;
+  } finally { s.saving = false; }
+}
+
+// The save panel in the pause menu: save in a new slot, or overwrite one of this realm's saves.
+function openSavePanel(show = true) {
+  $('save-panel').classList.toggle('hidden', !show);
+  $('save-game').classList.toggle('hidden', show);
+  for (const id of ['resume', 'quit']) $(id).classList.toggle('hidden', show);
+  if (!show) return;
+  const g = App.session.game;
+  $('save-name').value = g.realmDate().text;
+  $('save-status').classList.add('hidden');
+  refreshSaveSlots();
+}
+
+async function refreshSaveSlots() {
+  const s = App.session;
+  let saves = [];
+  try { saves = (await SaveStore.list()).filter((m) => !m.auto && m.realm && m.realm === s.game.saveId); } catch { /* listed as empty */ }
+  const when = (t) => new Date(t).toLocaleString([], { dateStyle: 'short', timeStyle: 'short' });
+  $('save-slots').innerHTML = saves.length ? saves.map((m) => `<tr data-id="${escapeHtml(m.id)}">
+    <td><b>${escapeHtml(m.name || m.date)}</b></td><td>${escapeHtml(m.date)}</td><td class="when">${when(m.savedAt)}</td>
+    <td><button data-act="over" title="Replace this save with the game as it is now">Overwrite</button></td></tr>`).join('')
+    : '<tr><td class="when">This realm has no saves yet.</td></tr>';
+  $('save-slots').querySelectorAll('button').forEach((btn) => {
+    const id = btn.closest('tr').dataset.id;
+    btn.onclick = () => {
+      if (btn.dataset.sure !== '1') { btn.dataset.sure = '1'; btn.textContent = 'Overwrite?'; return; }
+      const meta = saves.find((m) => m.id === id);
+      saveFromPause({ slot: id, name: meta.name });
+    };
+  });
+}
+
+async function saveFromPause(opts) {
+  const s = App.session;
+  const st = $('save-status');
+  $('save-new').disabled = true;
+  st.classList.remove('hidden', 'bad');
+  st.textContent = 'Saving…';
+  try {
+    const meta = await saveSession(s, false, opts);
+    st.textContent = meta ? `Saved: ${meta.name || meta.title}, ${meta.date}.` : 'Nothing to save.';
+  } catch (err) {
+    st.textContent = `Could not save: ${err.message}`;
+    st.classList.add('bad');
+  } finally {
+    $('save-new').disabled = false;
+    refreshSaveSlots();
+  }
 }
 
 // ---------- multiplayer ----------
@@ -239,7 +437,7 @@ async function mpConnect(first) {
       setMpStatus('Disconnected.', true);
     });
   }
-  App.net.send({ ...first, name, empire: App.empire, password: $('mp-pw').value, serverPassword: $('mp-server-pw').value });
+  App.net.send({ ...first, name, empire: App.empire, color: App.color, leader: App.leader, password: $('mp-pw').value, serverPassword: $('mp-server-pw').value });
   setMpStatus('');
 }
 
@@ -260,23 +458,34 @@ function renderLobby() {
   $('mp-form').classList.toggle('hidden', !!l || location.protocol === 'file:');
   $('mp-lobby').classList.toggle('hidden', !l);
   showStartForces();
-  if (!l) { setStartForces($('start-preset').value, readStartForces().start, false); return; }
+  if (!l) {
+    showCheats(App.cheats, false);
+    setStartForces($('start-preset').value, readStartForces().start, false);
+    setFog($('fog-mode').value, false);
+    setPopLimit(App.local.maxPop, App.local.separate, false);
+    return;
+  }
   $('mp-room-code').textContent = l.code;
   $('mp-room-lock').classList.toggle('hidden', !l.locked);
-  const used = [];
+  const colors = resolveColors(l.players.map((p) => p.empire), l.players.map((p) => p.color));
   const rows = [];
   for (let i = 0; i < l.max; i++) {
     const p = l.players[i];
-    if (!p) { rows.push(`<tr class="open"><td colspan="4">Open slot: share the code or add an AI player</td></tr>`); continue; }
+    if (!p) { rows.push(`<tr class="open"><td colspan="5">Open slot: share the code or add an AI player</td></tr>`); continue; }
     const editable = i === App.slot || (App.host && p.ai);
-    const color = pickColor(EMPIRES[p.empire].color, used);
+    const color = colors[i];
+    // Colors someone else already flies are left out, so no two players look alike.
+    const taken = colors.filter((c, j) => j !== i);
+    const colorSel = `<select class="color-sel" data-i="${i}" data-f="color" style="--sw:${color}" ${editable ? '' : 'disabled'}>${PLAYER_COLORS
+      .filter((c) => c === color || !taken.includes(c))
+      .map((c) => `<option value="${c}" style="background:${c}" ${c === color ? 'selected' : ''}>${COLOR_NAMES[c]}</option>`).join('')}</select>`;
     const empireSel = `<select data-i="${i}" data-f="empire" ${editable ? '' : 'disabled'}>${PLAYABLE_EMPIRES
       .map((k) => `<option value="${k}" ${k === p.empire ? 'selected' : ''}>${EMPIRES[k].name}</option>`).join('')}</select>`;
     const teamSel = `<select data-i="${i}" data-f="team" ${editable ? '' : 'disabled'}>${Array.from({ length: l.max }, (_, t) =>
       `<option value="${t + 1}" ${t + 1 === p.team ? 'selected' : ''}>Team ${t + 1}</option>`).join('')}</select>`;
-    const who = `<span class="dot" style="background:${color}"></span><b>${escapeHtml(p.name)}</b>${p.ai ? ' 🤖' : ''}${i === App.slot ? ' (you)' : ''}`;
+    const who = `<b>${escapeHtml(p.name)}</b>${p.ai ? ' 🤖' : ''}${i === App.slot ? ' (you)' : ''}${p.leader ? ` <span class="hint">👑 ${escapeHtml(p.leader)}</span>` : ''}`;
     const remove = App.host && p.ai ? `<button class="remove" data-i="${i}" title="Remove AI player">✕</button>` : '';
-    rows.push(`<tr><td>${who}</td><td>${empireSel}</td><td>${teamSel}</td><td>${remove}</td></tr>`);
+    rows.push(`<tr><td>${who}</td><td>${colorSel}</td><td>${empireSel}</td><td>${teamSel}</td><td>${remove}</td></tr>`);
   }
   $('mp-players').innerHTML = rows.join('');
   $('mp-players').querySelectorAll('select').forEach((sel) => {
@@ -284,6 +493,7 @@ function renderLobby() {
       const i = +sel.dataset.i, f = sel.dataset.f, v = f === 'team' ? +sel.value : sel.value;
       if (i === App.slot) {
         if (f === 'empire') selectEmpire(v);
+        else if (f === 'color') selectColor(v);
         else App.net.send({ t: 'team', team: v });
       } else App.net.send({ t: 'setAi', i, [f]: v });
     };
@@ -295,6 +505,9 @@ function renderLobby() {
   $('mp-map').disabled = $('mp-room-year').disabled = !App.host;
   $('mp-room-year-wrap').classList.toggle('hidden', (l.map || 'skirmish') === 'skirmish');
   setStartForces(l.startPreset || 'standard', l.start, !App.host);
+  setPopLimit(l.maxPop, l.separate, !App.host);
+  setFog(l.fog, !App.host);
+  showCheats(l.cheats, !App.host);
   $('mp-host-tools').classList.toggle('hidden', !App.host);
   $('mp-add-ai').disabled = l.players.length >= l.max;
   $('mp-start').classList.toggle('hidden', !App.host);
@@ -322,7 +535,7 @@ function initStartForces() {
     const f = readStartForces();
     setStartForces(f.preset, f.start, false);
     try { localStorage.setItem('empires.start', JSON.stringify(f)); } catch { /* storage unavailable */ }
-    if (App.net && App.lobby && App.host) App.net.send({ t: 'forces', ...f });
+    if (App.net && App.lobby && App.host) App.net.send({ t: 'forces', ...f, maxPop: $('max-pop').value });
   };
   $('start-preset').onchange = () => {
     // Custom starts from what the last preset gave.
@@ -330,8 +543,142 @@ function initStartForces() {
     changed();
   };
   $('start-custom').querySelectorAll('input').forEach((inp) => { inp.onchange = changed; });
+  initPopLimit();
+  initFog();
   App.tab = 'realm';
   showStartForces();
+}
+
+// ---------- population limit, and start for each player apart ----------
+// App.local holds the single player choice: { maxPop, separate, per: [setup for you, for the computer] }.
+// In a multiplayer lobby the host's choice (sent by the server) is shown instead.
+function popOptions(selected) {
+  const list = POP_LIMITS.includes(selected) ? POP_LIMITS : [...POP_LIMITS, selected].sort((a, b) => a - b);
+  return list.map((n) => `<option value="${n}" ${n === selected ? 'selected' : ''}>${n}${n === MAX_POP ? ' (usual)' : n > 1000 ? ' (can get slow)' : ''}</option>`).join('');
+}
+function presetOptions(selected) {
+  return Object.entries(START_PRESETS).map(([k, p]) => `<option value="${k}" ${k === selected ? 'selected' : ''}>${p.name}</option>`).join('') +
+    `<option value="custom" ${selected === 'custom' ? 'selected' : ''}>Custom…</option>`;
+}
+function saveLocalSetup() {
+  try { localStorage.setItem('empires.setup', JSON.stringify(App.local)); } catch { /* storage unavailable */ }
+}
+// The shared choice (Start with + Max population) as one player's setup.
+function sharedSetup() {
+  const f = readStartForces();
+  return cleanPlayerSetup({ maxPop: $('max-pop').value, preset: f.preset, start: f.start });
+}
+function initPopLimit() {
+  let saved = null;
+  try { saved = JSON.parse(localStorage.getItem('empires.setup') || 'null'); } catch { /* storage unavailable */ }
+  saved = saved && typeof saved === 'object' ? saved : {};
+  App.local = {
+    maxPop: cleanMaxPop(saved.maxPop), separate: !!saved.separate,
+    per: Array.isArray(saved.per) ? saved.per.slice(0, 2).map(cleanPlayerSetup) : [],
+  };
+  setPopLimit(App.local.maxPop, App.local.separate, false);
+  $('max-pop').onchange = () => {
+    const n = cleanMaxPop($('max-pop').value);
+    if (App.net && App.lobby) {
+      if (App.host) App.net.send({ t: 'forces', ...readStartForces(), maxPop: n });
+      return;
+    }
+    App.local.maxPop = n;
+    saveLocalSetup();
+  };
+  $('setup-separate').onchange = () => {
+    const on = $('setup-separate').checked;
+    if (App.net && App.lobby) {
+      if (App.host) App.net.send({ t: 'separate', on });
+      return;
+    }
+    App.local.separate = on;
+    // Each player starts from the shared choice.
+    if (on) for (let i = 0; i < 2; i++) if (!App.local.per[i]) App.local.per[i] = sharedSetup();
+    saveLocalSetup();
+    setPopLimit(App.local.maxPop, on, false);
+  };
+}
+function setPopLimit(maxPop, separate, locked) {
+  maxPop = cleanMaxPop(maxPop);
+  $('max-pop').innerHTML = popOptions(maxPop);
+  $('max-pop').disabled = locked;
+  $('setup-separate').checked = !!separate;
+  $('setup-separate').disabled = locked;
+  // With a setup for each player the shared choice is hidden.
+  for (const el of [$('start-preset').parentElement, $('start-hint'), $('pop-row')]) el.classList.toggle('hidden', !!separate);
+  if (separate) $('start-custom').classList.add('hidden');
+  else $('start-custom').classList.toggle('hidden', $('start-preset').value !== 'custom');
+  $('setup-players').classList.toggle('hidden', !separate);
+  if (separate) renderSetupPlayers(locked);
+}
+// One row per player: max population, Start with, and the numbers when Custom.
+function setupRows() {
+  const l = App.lobby;
+  if (l) return l.players.map((p, i) => ({ name: `${p.name}${p.ai ? ' 🤖' : ''}${i === App.slot ? ' (you)' : ''}`, setup: cleanPlayerSetup(p.setup) }));
+  return ['You', 'Computer 🤖'].map((name, i) => ({ name, setup: App.local.per[i] || sharedSetup() }));
+}
+function renderSetupPlayers(locked) {
+  const dis = locked ? 'disabled' : '';
+  const rows = setupRows().map(({ name, setup }, i) => {
+    let html = `<tr data-i="${i}"><td><b>${escapeHtml(name)}</b></td>
+      <td><label>Max population <select data-f="maxPop" ${dis}>${popOptions(setup.maxPop)}</select></label></td>
+      <td><label>Start with <select data-f="preset" ${dis}>${presetOptions(setup.preset)}</select></label></td></tr>`;
+    if (setup.preset === 'custom') {
+      const f = setup.start;
+      const field = (key, label, v) => `<label>${label} <input type="number" min="0" max="${START_MAX_EACH}" step="1" data-k="${key}" value="${v}" ${dis}></label>`;
+      html += `<tr data-i="${i}" class="custom-row"><td></td><td colspan="2"><div class="forces-grid">` +
+        field('men', `${VILLAGER_ICON.man} Men`, f.men) + field('women', `${VILLAGER_ICON.woman} Women`, f.women) +
+        START_SOLDIERS.map((t) => field(t, startSoldierName(t), f.army[t] || 0)).join('') + `</div></td></tr>`;
+    }
+    return html;
+  });
+  $('setup-players').innerHTML = rows.join('');
+  $('setup-players').querySelectorAll('select, input').forEach((el) => {
+    el.onchange = () => {
+      const i = +el.closest('tr').dataset.i;
+      const old = setupRows()[i].setup;
+      const raw = { maxPop: old.maxPop, preset: old.preset, start: old.start };
+      if (el.dataset.f) raw[el.dataset.f] = el.value;
+      // Custom starts from what the last preset gave.
+      if (raw.preset === 'custom' && old.preset !== 'custom') raw.start = old.start || { men: 2, women: 2, army: {} };
+      if (el.dataset.k) {
+        raw.start = { men: old.start.men, women: old.start.women, army: { ...old.start.army } };
+        if (el.dataset.k === 'men' || el.dataset.k === 'women') raw.start[el.dataset.k] = el.value; else raw.start.army[el.dataset.k] = el.value;
+      }
+      const setup = cleanPlayerSetup(raw);
+      if (App.net && App.lobby) { if (App.host) App.net.send({ t: 'playerSetup', i, setup }); return; }
+      App.local.per[i] = setup;
+      saveLocalSetup();
+      // Typed numbers are already on screen; a new preset or Custom needs a new table.
+      if (!el.dataset.k) renderSetupPlayers(false);
+    };
+  });
+}
+// What a new single player game gets: the same for both players, or each player's own.
+function gameSetup(n) {
+  if (!App.local.separate) return { start: readStartForces().start, maxPop: cleanMaxPop($('max-pop').value) };
+  const per = Array.from({ length: n }, (_, i) => cleanPlayerSetup(App.local.per[i] || sharedSetup()));
+  return { start: per.map((x) => x.start), maxPop: per.map((x) => x.maxPop) };
+}
+
+// Fog of war (FOG_MODES): explore, see everything, or total darkness.
+function initFog() {
+  $('fog-mode').innerHTML = Object.entries(FOG_MODES).map(([k, f]) => `<option value="${k}">${f.name}</option>`).join('');
+  let saved = null;
+  try { saved = localStorage.getItem('empires.fog'); } catch { /* storage unavailable */ }
+  setFog(saved, false);
+  $('fog-mode').onchange = () => {
+    setFog($('fog-mode').value, false);
+    try { localStorage.setItem('empires.fog', $('fog-mode').value); } catch { /* storage unavailable */ }
+    if (App.net && App.lobby && App.host) App.net.send({ t: 'fog', fog: $('fog-mode').value });
+  };
+}
+function setFog(fog, locked) {
+  fog = cleanFog(fog);
+  $('fog-mode').value = fog;
+  $('fog-hint').textContent = FOG_MODES[fog].hint;
+  $('fog-mode').disabled = locked;
 }
 function fillStartInputs(f) {
   $('start-custom').querySelectorAll('input').forEach((inp) => {
@@ -372,7 +719,7 @@ function showStartForces() {
 function escapeHtml(s) { return String(s).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`); }
 
 function mpStart(m) {
-  const game = new Game({ seed: m.seed, empires: m.empires, ai: m.ai, teams: m.teams, difficulty: m.difficulty, viewer: m.you, battle: m.battle, realm: m.realm, start: m.start });
+  const game = new Game({ seed: m.seed, empires: m.empires, ai: m.ai, teams: m.teams, difficulty: m.difficulty, viewer: m.you, battle: m.battle, realm: m.realm, start: m.start, maxPop: m.maxPop, fog: m.fog, colors: m.colors, leaders: m.leaders, cheats: m.cheats });
   game.ais = game.players.map(() => null); // the server plays the AI players
   game.battleName = m.battleName;
   $('cmp-battle').classList.add('hidden');
@@ -383,7 +730,7 @@ function mpStart(m) {
   const ui = App.session.ui;
   net.on('snap', (s) => { for (const ev of applySnapshot(game, s)) ui.handleEvent(ev); });
   net.on('notice', (n) => ui.message(n.text + '.', 'warn'));
-  net.on('chat', (c) => ui.message(`${c.from}: ${c.text}`, 'chat'));
+  net.on('chat', (c) => ui.message(`${c.team ? '[Team] ' : ''}${c.from}: ${c.text}`, 'chat'));
   net.on('lobby', (l) => { App.lobby = l; });
   const allies = game.players.filter((p) => p.id !== m.you && game.isAlly(p.id, m.you)).map((p) => p.name);
   if (m.world) return;
@@ -391,26 +738,29 @@ function mpStart(m) {
 }
 
 // ---------- session ----------
-function launch(game, player, cmd, mode) {
+function launch(game, player, cmd, mode, { loaded = false } = {}) {
   if (App.session) App.session.ui.unbind();
   showScreen(null);
   $('app').classList.remove('hidden');
   const canvas = $('view');
   const renderer = new Renderer(canvas, game);
   const ui = new UI({ game, renderer, cmd, player, multiplayer: mode === 'mp', onPause: () => togglePause() });
-  App.session = { game, renderer, ui, mode, paused: false, acc: 0, last: performance.now(), miniT: 0, ended: false };
+  App.session = { game, renderer, ui, mode, paused: false, acc: 0, last: performance.now(), miniT: 0, ended: false, autoT: AUTOSAVE_EVERY };
   resize();
-  const mine = game.entities.filter((e) => e.owner === player);
+  const mine = game.entities.filter((e) => e.owner === player && !e.dead);
   const tc = mine.find((e) => e.type === 'towncenter');
-  if (tc) renderer.centerOn(tc.x, tc.y + 40);
+  if (loaded && game.cam) renderer.centerOn(game.cam.x, game.cam.y);
+  else if (tc) renderer.centerOn(tc.x, tc.y + 40);
   else renderer.centerOn(mine.reduce((t, e) => t + e.x, 0) / mine.length + 200, mine.reduce((t, e) => t + e.y, 0) / mine.length - 150);
   ui.select(game.entities.filter((e) => e.owner === player && e.entity === 'unit'));
   $('chat').classList.add('hidden');
-  if (game.battle) ui.message(`${game.battleName}! Lead your army and keep ${game.players[player].empire.leader} alive.`);
+  if (game.cheats) ui.message('🪄 Cheat codes are on in this game. Press Enter to type one.');
+  if (loaded) ui.message(`Welcome back! The ${game.players[player].empire.name} carries on in ${game.realmDate().text}.`);
+  else if (game.battle) ui.message(`${game.battleName}! Lead your army and keep ${game.leaderName(player)} alive.`);
   else if (game.realm) {
     const cap = game.map.sites.find((s) => s.capital === player);
     ui.message(`Long live the ${game.players[player].empire.name}! ${cap.name} is your capital. Take the towns of the Free Lords and win the World Council, or slay the enemy leader.`);
-  } else if (mode === 'sp') ui.message(`Long live the ${game.players[player].empire.name}! Keep ${game.players[player].empire.leader} alive and defeat the enemy leader.`);
+  } else if (mode === 'sp') ui.message(`Long live the ${game.players[player].empire.name}! Keep ${game.leaderName(player)} alive and defeat the enemy leader.`);
 }
 
 function togglePause() {
@@ -420,6 +770,8 @@ function togglePause() {
   if (showing) { $('pause').classList.add('hidden'); s.paused = false; return; }
   s.paused = s.mode === 'sp';
   $('pause-title').textContent = s.mode === 'sp' ? 'Paused' : 'Menu';
+  openSavePanel(false);
+  $('save-game').classList.toggle('hidden', !canSave(s));
   $('quit').textContent = s.campaign ? 'Retreat (auto-resolve the battle)'
     : s.worldBattle ? 'Leave the battle (the computer commands your troops)' : 'Quit to Main Menu';
   $('pause').classList.remove('hidden');
@@ -427,6 +779,8 @@ function togglePause() {
 
 function quitToMenu() {
   const s = App.session;
+  // Leaving a Realm game keeps it in the autosave slot.
+  if (canSave(s) && !s.game.over && s.savedTime !== s.game.time) saveSession(s, true).then(() => refreshSaves()).catch(() => {});
   if (s && (s.campaign || s.worldBattle) && App.campaignUI) { $('pause').classList.add('hidden'); returnToCampaign(!s.ended); return; }
   if (s) s.ui.unbind();
   App.session = null;
@@ -480,6 +834,13 @@ function frame(now) {
       if (steps === 5) s.acc = 0;
       for (const ev of g.events) s.ui.handleEvent(ev);
       g.events.length = 0;
+      if (canSave(s)) {
+        s.autoT -= dt;
+        if (s.autoT <= 0 && !s.saving) {
+          s.autoT = AUTOSAVE_EVERY;
+          saveSession(s, true).then(() => s.ui.message('Autosaved.')).catch((err) => s.ui.message(`Autosave failed: ${err.message}`, 'warn'));
+        }
+      }
     }
   } else {
     interpolate(g, dt);
@@ -497,6 +858,10 @@ window.addEventListener('resize', resize);
 window.addEventListener('load', () => {
   buildMenu();
   $('resume').onclick = () => togglePause();
+  $('save-game').onclick = () => openSavePanel(true);
+  $('save-close').onclick = () => openSavePanel(false);
+  $('save-new').onclick = () => saveFromPause({ name: $('save-name').value });
+  $('save-name').onkeydown = (e) => { e.stopPropagation(); if (e.key === 'Enter') $('save-new').click(); };
   $('quit').onclick = () => quitToMenu();
   $('end-menu').onclick = () => quitToMenu();
   showScreen('menu');

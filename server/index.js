@@ -116,7 +116,7 @@ class Match {
     const b = lookup(m.b);
     switch (m.c) {
       case 'smart': g.cmdSmart(slot, units, num(m.x), num(m.y), target && !target.dead ? target : null); break;
-      case 'move': if (units.length) g.cmdMove(units, num(m.x), num(m.y), !!m.am); break;
+      case 'move': if (units.length) g.cmdMove(units, num(m.x), num(m.y), !!m.am, m.fx !== undefined ? { x: num(m.fx), y: num(m.fy) } : null); break;
       case 'stop': g.cmdStop(units); break;
       case 'dismount': g.cmdDismount(units); break;
       case 'shelter': if (own(b) && b.entity === 'building') g.cmdShelter(units, b); break;
@@ -131,6 +131,12 @@ class Match {
       case 'train': if (own(b) && b.entity === 'building') { const r = g.cmdTrain(b, m.type, typeof m.female === 'boolean' ? m.female : undefined); if (r.error) notice(r.error); } break;
       case 'callMen': if (own(b) && b.entity === 'building') { const r = g.cmdCallMen(b); if (r.error) notice(r.error); } break;
       case 'release': if (own(b) && b.entity === 'building') g.cmdReleaseRecruits(b); break;
+      case 'callStaff': if (own(b) && b.entity === 'building') { const r = g.cmdCallStaff(b); if (r.error) notice(r.error); } break;
+      case 'releaseStaff': if (own(b) && b.entity === 'building') g.cmdReleaseStaff(b); break;
+      case 'siegeMode': if (m.mode === 'move' || m.mode === 'attack') g.cmdSiegeMode(units, m.mode); break;
+      case 'formation': if (typeof m.f === 'string' && Object.hasOwn(S.FORMATIONS, m.f)) g.cmdFormation(units, m.f); break;
+      case 'fillSquad': g.cmdFillSquad(units); break;
+      case 'leaveSquad': g.cmdLeaveSquad(units); break;
       case 'cancel': if (own(b) && b.entity === 'building') g.cmdCancel(b, num(m.i)); break;
       case 'research': if (own(b) && b.entity === 'building' && typeof m.tech === 'string') { const r = g.cmdResearch(b, m.tech); if (r.error) notice(r.error); } break;
       case 'cancelResearch': if (own(b) && b.entity === 'building') g.cmdCancelResearch(b); break;
@@ -143,6 +149,7 @@ class Match {
       }
       case 'rally': if (own(b) && b.entity === 'building') g.cmdRally(b, num(m.x), num(m.y), target && !target.dead ? target : null); break;
       case 'delete': { const e = lookup(m.id); if (own(e)) g.cmdDelete(e); break; }
+      case 'cheat': { const r = g.cmdCheat(slot, String(m.text || '')); if (r.error) notice(r.error); break; }
     }
   }
 }
@@ -203,10 +210,15 @@ function broadcast(room, msg) { const s = JSON.stringify(msg); for (const p of r
 function roomState(room) {
   broadcast(room, {
     t: 'lobby', code: room.code, difficulty: room.difficulty, max: MAX_PLAYERS, locked: !!room.password, map: room.map, year: room.year,
-    startPreset: room.startPreset, start: room.start,
-    players: room.players.map((p) => ({ name: p.name, empire: p.empire, team: p.team, ai: !!p.ai })),
+    startPreset: room.startPreset, start: room.start, maxPop: room.maxPop, separate: !!room.separate, fog: room.fog, cheats: !!room.cheats,
+    players: room.players.map((p) => ({ name: p.name, empire: p.empire, team: p.team, ai: !!p.ai, color: p.color || null, leader: p.leader || null, setup: playerSetup(room, p) })),
   });
   room.players.forEach((p, i) => send(p.ws, { t: 'you', slot: i, host: p.ws === room.host }));
+}
+
+// A banner color nobody else in the room has picked, or null (the empire's own color).
+function freeColor(room, color, me) {
+  return color && !room.players.some((p) => p !== me && p.color === color) ? color : null;
 }
 
 function freeTeam(room) {
@@ -242,16 +254,22 @@ function startRoom(room) {
   const names = room.players.map((p) => p.name);
   const teams = room.players.map((p) => p.team);
   const ai = room.players.map((p) => !!p.ai);
+  const colors = room.players.map((p) => p.color || null);
+  const leaders = room.players.map((p) => p.leader || null);
   // A realm (one big seamless map) or a classic skirmish map.
   const realm = room.map === 'skirmish' ? null : { size: S.realmSize(room.map), yearLen: S.yearLength(room.year) };
-  const start = room.start;
-  const game = new S.Game({ seed, empires, teams, ai, difficulty: room.difficulty, viewer: -1, realm, start });
+  // The same start and population limit for everyone, or each player's own.
+  const setups = room.players.map((p) => playerSetup(room, p));
+  const start = room.separate ? setups.map((x) => x.start) : room.start;
+  const maxPop = room.separate ? setups.map((x) => x.maxPop) : room.maxPop;
+  const fog = room.fog, cheats = !!room.cheats;
+  const game = new S.Game({ seed, empires, teams, ai, difficulty: room.difficulty, viewer: -1, realm, start, maxPop, fog, colors, leaders, cheats });
   game.players.forEach((p, i) => { p.name = names[i]; });
   room.match = new Match(game);
   room.players.forEach((p, i) => {
     p.slot = i;
     if (p.ws) room.match.seat(p.ws, i);
-    send(p.ws, { t: 'start', seed, empires, names, teams, ai, difficulty: room.difficulty, you: i, realm, start });
+    send(p.ws, { t: 'start', seed, empires, names, teams, ai, difficulty: room.difficulty, you: i, realm, start, maxPop, fog, colors, leaders, cheats });
   });
   room.match.start();
 }
@@ -264,6 +282,12 @@ function setForces(room, preset, start) {
   return true;
 }
 
+// One player's own start and population limit, used when the host sets them for each player
+// apart (room.separate). Until the host changes them, a player gets the room's shared setting.
+function playerSetup(room, p) {
+  return p.setup || S.cleanPlayerSetup({ maxPop: room.maxPop, preset: room.startPreset, start: room.start });
+}
+
 function roomMessage(ws, room, m) {
   const me = room.players.find((p) => p.ws === ws);
   const isHost = !!me && room.host === ws;
@@ -273,6 +297,12 @@ function roomMessage(ws, room, m) {
       break;
     case 'team':
       if (me && !room.match) { me.team = cleanTeam(m.team); roomState(room); }
+      break;
+    case 'leader':
+      if (me && !room.match) { me.leader = S.cleanLeaderName(m.leader); roomState(room); }
+      break;
+    case 'color':
+      if (me && !room.match) { me.color = freeColor(room, S.cleanColor(m.color), me); roomState(room); }
       break;
     // Host-only lobby settings: AI players and difficulty.
     case 'addAi':
@@ -287,6 +317,7 @@ function roomMessage(ws, room, m) {
       if (p && p.ai) {
         if (m.empire !== undefined) p.empire = cleanEmpire(m.empire);
         if (m.team !== undefined) p.team = cleanTeam(m.team);
+        if (m.color !== undefined) p.color = freeColor(room, S.cleanColor(m.color), p);
         roomState(room);
       }
       break;
@@ -304,7 +335,29 @@ function roomMessage(ws, room, m) {
       }
       break;
     case 'forces':
-      if (isHost && !room.match && setForces(room, m.preset, m.start)) roomState(room);
+      if (isHost && !room.match && setForces(room, m.preset, m.start)) {
+        if (m.maxPop !== undefined) room.maxPop = S.cleanMaxPop(m.maxPop);
+        roomState(room);
+      }
+      break;
+    // Host: set start and population limit for each player apart, or the same for everyone.
+    case 'separate':
+      if (isHost && !room.match) {
+        room.separate = !!m.on;
+        if (room.separate) for (const p of room.players) p.setup = playerSetup(room, p);
+        roomState(room);
+      }
+      break;
+    case 'playerSetup': {
+      const p = isHost && !room.match && room.players[m.i];
+      if (p) { p.setup = S.cleanPlayerSetup(m.setup); roomState(room); }
+      break;
+    }
+    case 'cheats':
+      if (isHost && !room.match) { room.cheats = !!m.on; roomState(room); }
+      break;
+    case 'fog':
+      if (isHost && !room.match && Object.hasOwn(S.FOG_MODES, m.fog)) { room.fog = m.fog; roomState(room); }
       break;
     case 'map':
       if (isHost && !room.match) {
@@ -320,8 +373,12 @@ function roomMessage(ws, room, m) {
         startRoom(room);
       }
       break;
+    // Chat to everyone in the room, or only to your own team (m.team).
     case 'chat':
-      if (me) broadcast(room, { t: 'chat', from: me.name, text: String(m.text || '').slice(0, 200) });
+      if (me) {
+        const msg = JSON.stringify({ t: 'chat', from: me.name, text: String(m.text || '').slice(0, 200), team: !!m.team });
+        for (const p of room.players) if (!m.team || p.team === me.team) send(p.ws, msg);
+      }
       break;
   }
 }
@@ -397,7 +454,7 @@ function startWorldBattle(wr, battleId) {
   const seats = wr.players.filter((p) => p.ws && !p.ws.match && setup.owners.includes(p.country));
   if (!seats.length) { w.autoResolve(b); return; }
   const ai = setup.owners.map((o) => !seats.some((p) => p.country === o));
-  const game = new S.Game({ seed: setup.seed, empires: setup.empires, ai, battle: setup.battle, difficulty: 'normal', viewer: -1 });
+  const game = new S.Game({ seed: setup.seed, empires: setup.empires, ai, battle: setup.battle, difficulty: 'normal', viewer: -1, colors: setup.colors, leaders: setup.leaders });
   const names = setup.owners.map((o) => {
     const rulers = wr.players.filter((p) => p.country === o).map((p) => p.name);
     return rulers.length ? rulers.join(' & ') : S.EMPIRES[w.s.empires[o]].name;
@@ -418,7 +475,7 @@ function startWorldBattle(wr, battleId) {
     match.seat(p.ws, pid);
     send(p.ws, {
       t: 'start', seed: setup.seed, empires: setup.empires, names, teams: [1, 2], ai, difficulty: 'normal', you: pid,
-      battle: setup.battle, battleName: setup.name, world: true,
+      battle: setup.battle, battleName: setup.name, world: true, colors: setup.colors, leaders: setup.leaders,
     });
   }
   match.start();
@@ -511,11 +568,12 @@ wss.on('connection', (ws, req) => {
     switch (m.t) {
       case 'create': {
         leaveAll(ws);
-        const r = { kind: 'room', code: newCode(), players: [], match: null, host: ws, difficulty: 'normal', map: 'skirmish', year: 'long', startPreset: 'standard', start: null,
+        const r = { kind: 'room', code: newCode(), players: [], match: null, host: ws, difficulty: 'normal', map: 'skirmish', year: 'long', startPreset: 'standard', start: null, fog: S.cleanFog(m.fog), cheats: !!m.cheats,
           password: hashPassword(cleanPassword(m.password)) };
         setForces(r, m.startPreset, m.start);
+        r.maxPop = S.cleanMaxPop(m.maxPop);
         rooms.set(r.code, r);
-        r.players.push({ team: 1, ws, name: cleanName(m.name), empire: cleanEmpire(m.empire) });
+        r.players.push({ team: 1, ws, name: cleanName(m.name), empire: cleanEmpire(m.empire), color: S.cleanColor(m.color), leader: S.cleanLeaderName(m.leader) });
         ws.room = r;
         roomState(r);
         return;
@@ -523,7 +581,7 @@ wss.on('connection', (ws, req) => {
       case 'createWorld': {
         leaveAll(ws);
         const empire = cleanEmpire(m.empire);
-        const w = new S.World({ empire, seed: Math.floor(Math.random() * 1e6), yearLen: S.yearLength(m.year), humans: [], difficulty: String(m.difficulty || 'normal') });
+        const w = new S.World({ empire, seed: Math.floor(Math.random() * 1e6), yearLen: S.yearLength(m.year), humans: [], difficulty: String(m.difficulty || 'normal'), colors: [S.cleanColor(m.color), null], leaders: [S.cleanLeaderName(m.leader), null] });
         joinWorld(ws, makeWorldRoom(newCode(), w, hashPassword(cleanPassword(m.password))), cleanName(m.name), empire);
         return;
       }
@@ -545,7 +603,7 @@ wss.on('connection', (ws, req) => {
         if (r.match) { send(ws, { t: 'error', text: 'That game has already started.' }); return; }
         if (r.players.length >= MAX_PLAYERS) { send(ws, { t: 'error', text: 'That room is full.' }); return; }
         leaveAll(ws);
-        r.players.push({ team: freeTeam(r), ws, name: cleanName(m.name), empire: cleanEmpire(m.empire) });
+        r.players.push({ team: freeTeam(r), ws, name: cleanName(m.name), empire: cleanEmpire(m.empire), color: freeColor(r, S.cleanColor(m.color)), leader: S.cleanLeaderName(m.leader) });
         ws.room = r;
         roomState(r);
         return;
@@ -565,8 +623,9 @@ wss.on('connection', (ws, req) => {
       case 'chat':
         if (ws.world) {
           const me = ws.world.players.find((p) => p.ws === ws);
-          const msg = { t: 'chat', from: me ? me.name : '?', text: String(m.text || '').slice(0, 200) };
-          for (const p of ws.world.players) send(p.ws, msg);
+          // Team chat in a world goes to the players who rule the same country.
+          const msg = { t: 'chat', from: me ? me.name : '?', text: String(m.text || '').slice(0, 200), team: !!m.team };
+          for (const p of ws.world.players) if (!m.team || (me && p.country === me.country)) send(p.ws, msg);
           return;
         }
         break;

@@ -1,4 +1,6 @@
 'use strict';
+// How much bigger than its base drawing a catapult is shown.
+const CATAPULT_SCALE = 1.8;
 // Canvas renderer. All art is drawn procedurally, so the game ships without image assets.
 
 const SKIN = '#e8b98f';
@@ -89,7 +91,7 @@ class Renderer {
     for (let y = Math.max(0, y0); y <= Math.min(H - 1, y1); y++) for (let x = Math.max(0, x0); x <= Math.min(W - 1, x1); x++) this.drawGround(c, x, y);
     for (let y = Math.max(0, y0 - 1); y <= Math.min(H - 1, y1 + 1); y++) for (let x = Math.max(0, x0 - 1); x <= Math.min(W - 1, x1 + 1); x++) {
       const n = map.nodeAt[y * W + x];
-      if (n && !n.dead) this.drawNode(c, n);
+      if (n && !n.dead && n.kind !== 'deer') this.drawNode(c, n); // deer walk about: drawn each frame
     }
   }
 
@@ -173,7 +175,7 @@ class Renderer {
       else if (t === T_ROAD) rgb = [176, 150, 102];
       else if (t === T_DIRT) rgb = [112, 98, 66];
       else rgb = [64 + nz * 12 + shade * 3, 104 + nz * 14 + shade * 3, 48 + nz * 8];
-      const n = map.nodeAt[i];
+      const n = map.nodeAt[i] && map.nodeAt[i].kind !== 'deer' ? map.nodeAt[i] : null; // deer wander off
       for (let sy = 0; sy < S; sy++) for (let sx = 0; sx < S; sx++) {
         let c = rgb;
         // Trees and deposits as little dots on their tile.
@@ -190,7 +192,8 @@ class Renderer {
   provinceLayer() {
     const g = this.game, map = g.map;
     if (!map.province) return null;
-    const owners = map.sites.map((s) => g.provinceOwner(s.id));
+    // Only what the viewer knows: a town nobody has seen yet looks like a Free Lords town.
+    const owners = map.sites.map((s) => { const o = g.knownOwner(s.id); return o < 0 ? g.neutral : o; });
     const sig = owners.join(',');
     if (this.provSig === sig) return this.provCanvas;
     this.provSig = sig;
@@ -249,19 +252,7 @@ class Renderer {
       const r = mulberry32(n.tx * 31 + n.ty);
       for (let k = 0; k < 9; k++) { c.beginPath(); c.arc(px + 8 + r() * 16, py + 9 + r() * 16, 2, 0, Math.PI * 2); c.fill(); }
     } else if (n.kind === 'deer') {
-      const r = mulberry32(n.tx * 13 + n.ty * 7), f = r() < 0.5 ? -1 : 1;
-      c.translate(px + 16, py + 20); c.scale(f, 1);
-      c.fillStyle = 'rgba(0,0,0,0.25)';
-      c.beginPath(); c.ellipse(0, 6, 10, 3, 0, 0, Math.PI * 2); c.fill();
-      c.fillStyle = '#9a6a3a';
-      c.fillRect(-7, -1, 2, 7); c.fillRect(5, -1, 2, 7); c.fillRect(-4, 0, 2, 6); c.fillRect(2, 0, 2, 6);
-      c.beginPath(); c.ellipse(0, -2, 9, 4.5, 0, 0, Math.PI * 2); c.fill();
-      c.fillStyle = '#e8d6b8'; c.beginPath(); c.arc(-9, -3, 1.6, 0, Math.PI * 2); c.fill();
-      c.fillStyle = '#8a5c30';
-      c.beginPath(); c.moveTo(6, -4); c.lineTo(9, -11); c.lineTo(12, -10); c.lineTo(9, -3); c.fill();
-      c.beginPath(); c.ellipse(11, -11, 3.5, 2.5, 0.3, 0, Math.PI * 2); c.fill();
-      c.strokeStyle = '#d9c7a0'; c.lineWidth = 1;
-      c.beginPath(); c.moveTo(10, -13); c.lineTo(8, -18); c.moveTo(9, -16); c.lineTo(6, -17); c.moveTo(12, -13); c.lineTo(13, -18); c.stroke();
+      this.drawDeer(c, n, px + 16, py + 20);
     } else if (n.kind === 'fish') {
       const r = mulberry32(n.tx * 19 + n.ty * 5);
       c.strokeStyle = 'rgba(255,255,255,0.35)'; c.lineWidth = 1;
@@ -294,6 +285,29 @@ class Renderer {
         }
       }
     }
+    c.restore();
+  }
+
+  // A deer standing at (x, y) (its feet a little below), walking legs when it moves.
+  drawDeer(c, n, x, y) {
+    const f = n.facing || (mulberry32(n.id * 13)() < 0.5 ? -1 : 1);
+    const swing = n.walking ? Math.sin((n.walkAnim || 0) * 14) * 1.5 : 0;
+    // Grazing: now and then the head goes down to the grass.
+    const graze = !n.walking && Math.sin(this.game.time * 0.7 + n.id) > 0.6 ? 6 : 0;
+    c.save();
+    c.translate(x, y); c.scale(f, 1);
+    c.fillStyle = 'rgba(0,0,0,0.25)';
+    c.beginPath(); c.ellipse(0, 6, 10, 3, 0, 0, Math.PI * 2); c.fill();
+    c.fillStyle = '#9a6a3a';
+    c.fillRect(-7 + swing, -1, 2, 7); c.fillRect(5 - swing, -1, 2, 7); c.fillRect(-4 - swing, 0, 2, 6); c.fillRect(2 + swing, 0, 2, 6);
+    c.beginPath(); c.ellipse(0, -2, 9, 4.5, 0, 0, Math.PI * 2); c.fill();
+    c.fillStyle = '#e8d6b8'; c.beginPath(); c.arc(-9, -3, 1.6, 0, Math.PI * 2); c.fill();
+    c.translate(0, graze);
+    c.fillStyle = '#8a5c30';
+    c.beginPath(); c.moveTo(6, -4 - graze); c.lineTo(9, -11); c.lineTo(12, -10); c.lineTo(9, -3 - graze); c.fill();
+    c.beginPath(); c.ellipse(11, -11, 3.5, 2.5, 0.3, 0, Math.PI * 2); c.fill();
+    c.strokeStyle = '#d9c7a0'; c.lineWidth = 1;
+    c.beginPath(); c.moveTo(10, -13); c.lineTo(8, -18); c.moveTo(9, -16); c.lineTo(6, -17); c.moveTo(12, -13); c.lineTo(13, -18); c.stroke();
     c.restore();
   }
 
@@ -372,6 +386,19 @@ class Renderer {
       if (e.entity === 'building' && e.def.walkable) this.drawBuilding(c, e);
       else list.push(e);
     }
+    // Deer roam, so they are drawn with the units rather than baked into the ground.
+    for (const n of g.herd()) {
+      if (!n.dead && inView(n, 64)) list.push(n); // the fog on top hides the ones nobody sees
+    }
+    // A selected sergeant or leader shows how far the boost reaches.
+    for (const e of sel) {
+      if (e.dead || !e.def || !(e.def.sergeant || e.type === 'leader') || e.inside || e.owner !== ui.player) continue;
+      const ar = (e.type === 'leader' ? LEADER_AURA : SERGEANT_AURA).radius * TILE;
+      c.strokeStyle = 'rgba(242,201,76,0.35)'; c.fillStyle = 'rgba(242,201,76,0.06)'; c.lineWidth = 1.5;
+      c.setLineDash([6, 6]);
+      c.beginPath(); c.ellipse(e.x, e.y + 4, ar, ar, 0, 0, Math.PI * 2); c.fill(); c.stroke();
+      c.setLineDash([]);
+    }
     // Selection rings under units.
     for (const e of sel) if (!e.dead) this.drawSelection(c, e, e.owner === ui.player ? '#7CFC6A' : e.owner === undefined ? '#ffe680' : g.isAlly(e.owner, ui.player) ? '#6ab0ff' : '#ff5a5a');
     if (ui.hover && !sel.includes(ui.hover) && !ui.hover.dead) this.drawSelection(c, ui.hover, 'rgba(255,255,255,0.5)');
@@ -379,6 +406,7 @@ class Renderer {
     list.sort((a, b) => (a.entity === 'building' ? a.y1 - 4 : a.y) - (b.entity === 'building' ? b.y1 - 4 : b.y));
     for (const e of list) {
       if (e.entity === 'building') this.drawBuilding(c, e);
+      else if (e.entity === 'node') this.drawDeer(c, e, e.x, e.y + 4);
       else this.drawUnit(c, e);
     }
 
@@ -436,6 +464,7 @@ class Renderer {
     }
 
     this.drawMarkers(c, 1);
+    this.drawFacing(c, ui, 1);
     this.drawFog(c);
 
     // Placement ghost
@@ -514,12 +543,27 @@ class Renderer {
       }
     }
     this.drawMarkers(c, 1 / z);
+    this.drawFacing(c, ui, 1 / z);
     c.globalAlpha = 0.55; // from far above, the fog only dims the map
     this.drawFog(c);
     c.globalAlpha = 1;
     c.setTransform(1, 0, 0, 1, 0, 0);
     this.drawTownLabels(c, true);
     this.drawDragBox(c, ui);
+  }
+
+  // While the right button is dragged: an arrow for the way the group will face, and a dot where each will stand.
+  drawFacing(c, ui, scale) {
+    const p = ui.facingPreview && ui.facingPreview();
+    if (!p) return;
+    c.fillStyle = 'rgba(124,252,106,0.55)';
+    for (const s of p.spots) { c.beginPath(); c.ellipse(s.x, s.y + 4, 6 * scale, 4 * scale, 0, 0, Math.PI * 2); c.fill(); }
+    const { from, to } = p, a = Math.atan2(to.y - from.y, to.x - from.x), h = 12 * scale;
+    c.strokeStyle = '#7CFC6A'; c.fillStyle = '#7CFC6A'; c.lineWidth = 3 * scale;
+    c.beginPath(); c.moveTo(from.x, from.y); c.lineTo(to.x, to.y); c.stroke();
+    c.beginPath(); c.moveTo(to.x + Math.cos(a) * h * 0.4, to.y + Math.sin(a) * h * 0.4);
+    c.lineTo(to.x - Math.cos(a - 0.5) * h, to.y - Math.sin(a - 0.5) * h); c.lineTo(to.x - Math.cos(a + 0.5) * h, to.y - Math.sin(a + 0.5) * h);
+    c.closePath(); c.fill();
   }
 
   drawMarkers(c, scale) {
@@ -536,6 +580,14 @@ class Renderer {
     }
   }
 
+  // Has the player seen this town's square? Only seen places get a name on the map.
+  townSeen(s) {
+    const g = this.game;
+    if (!g.explored || !g.visible) return true;
+    const i = Math.floor(s.y) * this.W + Math.floor(s.x);
+    return !!(g.explored[i] || g.visible[i]);
+  }
+
   // Town names on banners in their holder's colour (screen space).
   drawTownLabels(c, far) {
     const g = this.game, map = g.map;
@@ -547,8 +599,9 @@ class Renderer {
       const wx = (s.x) * TILE, wy = (s.y - (far ? 0 : 3)) * TILE;
       const sx = (wx - this.cam.x) * z, sy = (wy - this.cam.y) * z;
       if (sx < -100 || sy < -40 || sx > this.canvas.width + 100 || sy > this.canvas.height + 40) continue;
-      const o = g.provinceOwner(s.id), p = g.players[o];
-      const label = (s.capital >= 0 ? '♛ ' : '') + s.name;
+      if (!this.townSeen(s)) continue; // no name over land the player has never seen (or can't see in total darkness)
+      const known = g.knownOwner(s.id), o = known < 0 ? g.neutral : known, p = g.players[o];
+      const label = (s.capital >= 0 && known >= 0 ? '♛ ' : '') + s.name;
       c.font = `bold ${far ? 13 : 12}px Georgia, serif`;
       const w = c.measureText(label).width + 14, y = far ? sy - 16 : sy - 4;
       c.fillStyle = 'rgba(20,16,10,0.78)';
@@ -572,12 +625,13 @@ class Renderer {
     }
   }
 
-  // Fog of war. In a realm the land itself is known from maps, so unexplored ground is only dimmed.
+  // Fog of war. In a realm the land itself is known from maps, so unexplored ground is only dimmed
+  // (except in total darkness, where it is black like everywhere else).
   drawFog(c) {
     const g = this.game;
     if (this.visionSeen !== g.visionVersion) {
       this.visionSeen = g.visionVersion;
-      const d = this.fogImg.data, dark = g.map.realm ? 165 : 255;
+      const d = this.fogImg.data, dark = g.map.realm && g.fog !== 'dark' ? 165 : 255;
       for (let i = 0, n = this.W * this.H; i < n; i++) d[i * 4 + 3] = g.visible[i] ? 0 : g.explored[i] ? 110 : dark;
       this.fogCtx.putImageData(this.fogImg, 0, 0);
     }
@@ -600,7 +654,7 @@ class Renderer {
 
   drawHp(c, e) {
     const w = e.entity === 'building' ? Math.min(80, e.size * 18) : 22;
-    const top = e.entity === 'building' ? e.y0 - 6 : e.y - (e.def.tags.includes('cavalry') ? 30 : 24);
+    const top = e.entity === 'building' ? e.y0 - 6 : e.y - (e.def.siege ? 52 : e.def.tags.includes('cavalry') ? 30 : 24);
     const k = clamp(e.hp / e.maxHp, 0, 1);
     c.fillStyle = 'rgba(0,0,0,0.6)';
     c.fillRect(e.x - w / 2 - 1, top - 1, w + 2, 5);
@@ -653,6 +707,25 @@ class Renderer {
     }
     this.drawBuildingArt(c, b, x, y, w, h, col, trim);
     if (b.guest) this.drawRoyalStandard(c, b.x, y - 26);
+    if (b.def.upgrade && b.owner === this.viewer && b.staff && b.staff.length) {
+      // Villagers gone in to upgrade a House: how many of how many.
+      c.save();
+      c.fillStyle = '#f1c40f';
+      c.font = 'bold 11px sans-serif'; c.textAlign = 'center';
+      c.fillText(`🧑 ${b.staff.length}/${b.def.upgrade.workers}`, b.x, y - 20);
+      c.restore();
+    }
+    if (b.def.staff && b.owner === this.viewer) {
+      // A Paddock or Siege Workshop short of workers: how many work inside.
+      const n = b.staff ? b.staff.length : 0;
+      if (n < b.def.staff) {
+        c.save();
+        c.fillStyle = '#e74c3c';
+        c.font = 'bold 11px sans-serif'; c.textAlign = 'center';
+        c.fillText(`👷 ${n}/${b.def.staff}`, b.x, y - 20);
+        c.restore();
+      }
+    }
   }
 
   // A gold standard with a crown over a building the leader shelters in.
@@ -742,6 +815,20 @@ class Renderer {
         door(x + w / 2, y + h - 4, 14, 26);
         c.fillStyle = col; c.fillRect(x + w / 2 - 6, y - 10, 12, 3);
         break;
+      case 'bighouse':
+        // Two storeys under a steep roof, with a chimney.
+        shadow();
+        walls(x + 3, y + 4, w - 6, h - 8, '#e3d3ad');
+        c.fillStyle = woodD;
+        c.fillRect(x + 3, y + 4, 3, h - 8); c.fillRect(x + w - 6, y + 4, 3, h - 8); c.fillRect(x + w / 2 - 1, y + 4, 3, h - 8);
+        c.fillRect(x + 3, y + 22, w - 6, 2); c.fillRect(x + 3, y + 40, w - 6, 2);
+        c.fillStyle = '#6b5a4a'; c.fillRect(x + w - 18, y - 26, 8, 18);
+        roof(x, y - 20, w, 26, '#7a3f22');
+        window_(x + 10, y + 10, 8, 7); window_(x + w - 18, y + 10, 8, 7);
+        window_(x + 10, y + 28, 8, 7); window_(x + w - 18, y + 28, 8, 7);
+        door(x + w / 2, y + h - 4, 14, 24);
+        c.fillStyle = col; c.fillRect(x + w / 2 - 8, y - 20, 16, 3);
+        break;
       case 'mill': {
         shadow();
         walls(x + 10, y + 10, w - 20, h - 14, '#d9c8a0');
@@ -818,6 +905,58 @@ class Renderer {
         c.fillStyle = '#8a5a2b'; c.fillRect(x + w - 30, y + 28, 6, 4);
         c.fillStyle = '#6f7d8c'; c.fillRect(x + w - 22, y + 28, 6, 4);
         banner(x + w / 2, y + 22, 16);
+        break;
+      }
+      case 'university': {
+        // A pale stone hall of learning: a long roofed hall with tall windows, a clock tower with a
+        // little dome in the middle and a lantern of light at the top.
+        shadow();
+        walls(x + 4, y + 30, w - 8, h - 34, '#d8cfbd');
+        roof(x + 2, y + 14, w - 4, 20, '#5b4a7a');
+        for (let k = 0; k < 4; k++) window_(x + 12 + k * ((w - 30) / 3) - 3, y + 40, 8, 14);
+        // Clock tower.
+        const tx = x + w / 2 - 12;
+        walls(tx, y - 12, 24, 44, '#e6ddca');
+        c.fillStyle = '#f5f0e2'; c.beginPath(); c.arc(tx + 12, y + 2, 7, 0, Math.PI * 2); c.fill();
+        c.strokeStyle = '#3a2c1c'; c.lineWidth = 1.5;
+        const hand = t * 0.3;
+        c.beginPath(); c.moveTo(tx + 12, y + 2); c.lineTo(tx + 12 + Math.cos(hand) * 5, y + 2 + Math.sin(hand) * 5); c.stroke();
+        c.beginPath(); c.moveTo(tx + 12, y + 2); c.lineTo(tx + 12, y - 2); c.stroke();
+        c.fillStyle = '#5b4a7a'; c.beginPath(); c.arc(tx + 12, y - 12, 13, Math.PI, 0); c.fill();
+        c.fillStyle = `rgba(255,220,120,${0.6 + Math.sin(t * 2 + b.id) * 0.25})`;
+        c.beginPath(); c.arc(tx + 12, y - 27, 3, 0, Math.PI * 2); c.fill();
+        door(x + w / 2, y + h - 4, 14, 28);
+        c.fillStyle = col; c.fillRect(x + 8, y + 30, w - 16, 3);
+        banner(x + 10, y + 16, 18);
+        break;
+      }
+      case 'blacksmith': {
+        // A stone forge under a dark roof, with a smoking chimney, the fire glowing in the open front
+        // and an anvil in the yard.
+        shadow();
+        walls(x + 6, y + 26, w - 12, h - 30, stoneD);
+        c.fillStyle = stone;
+        for (let k = 0; k < 6; k++) c.fillRect(x + 10 + (k % 3) * 24, y + 34 + Math.floor(k / 3) * 16, 14, 3);
+        c.fillStyle = '#6b6259'; c.fillRect(x + w - 30, y - 14, 14, 30);
+        roof(x + 4, y + 6, w - 8, 24, '#4a3f38');
+        for (let k = 0; k < 3; k++) {
+          const r = ((t * 0.6 + k / 3) % 1);
+          c.fillStyle = `rgba(90,90,90,${0.45 * (1 - r)})`;
+          c.beginPath(); c.arc(x + w - 23 + Math.sin(t + k) * 3 + r * 6, y - 18 - r * 26, 4 + r * 6, 0, Math.PI * 2); c.fill();
+        }
+        // Open forge front with the fire.
+        c.fillStyle = '#2a1d14'; c.fillRect(x + 14, y + h - 30, 30, 24);
+        const glow = 0.75 + Math.sin(t * 6 + b.id) * 0.25;
+        c.fillStyle = `rgba(255,${Math.round(120 + glow * 60)},40,${glow})`;
+        c.beginPath(); c.ellipse(x + 29, y + h - 11, 11, 6, 0, 0, Math.PI * 2); c.fill();
+        c.fillStyle = '#ffe08a'; c.beginPath(); c.ellipse(x + 29, y + h - 11, 5, 3, 0, 0, Math.PI * 2); c.fill();
+        // Anvil on a stump.
+        c.fillStyle = '#6b4a2b'; c.fillRect(x + w - 30, y + h - 14, 10, 10);
+        c.fillStyle = '#3a3d42';
+        c.beginPath(); c.moveTo(x + w - 36, y + h - 20); c.lineTo(x + w - 14, y + h - 20); c.lineTo(x + w - 18, y + h - 14);
+        c.lineTo(x + w - 32, y + h - 14); c.closePath(); c.fill();
+        c.fillStyle = col; c.fillRect(x + 10, y + 26, w - 20, 4);
+        banner(x + 12, y + 8, 18);
         break;
       }
       case 'barracks':
@@ -932,6 +1071,8 @@ class Renderer {
     const col = p.color, trim = p.trim;
     if (u.def.siege) { this.drawCatapult(c, u, col, trim); return; }
     const cav = u.def.tags.includes('cavalry') || u.def.horse;
+    // A sergeant looks like his soldiers, with a banner on his back.
+    const look = u.def.sergeant || u.type;
     const bob = u.moving ? Math.sin(u.anim * 14) * 1.5 : 0;
     const swing = u.attackAnim > 0 ? Math.sin((u.attackAnim / 0.25) * Math.PI) : (u.working ? Math.abs(Math.sin(u.anim * 6)) : 0);
     c.save();
@@ -952,7 +1093,7 @@ class Renderer {
       // The breed shows: light horses are slim and bare, heavy ones bulky and barded in steel.
       const ride = u.def.horse ? u.type : u.mount;
       const breed = ride === 'lighthorse' ? 'light' : ride === 'heavyhorse' ? 'heavy' : 'medium';
-      const horse = u.type === 'paladin' ? '#ece6da' : leader ? '#2b2420' : breed === 'light' ? '#a8754a' : breed === 'heavy' ? '#4a3020' : '#6b4226';
+      const horse = look === 'paladin' ? '#ece6da' : leader ? '#2b2420' : breed === 'light' ? '#a8754a' : breed === 'heavy' ? '#4a3020' : '#6b4226';
       const bulk = breed === 'light' ? 0.85 : breed === 'heavy' ? 1.15 : 1;
       c.strokeStyle = shade(horse === '#ece6da' ? '#a8a090' : horse, -0.1);
       c.lineWidth = 2.5 * bulk;
@@ -990,8 +1131,17 @@ class Renderer {
       c.translate(0, bob);
     }
 
+    if (u.def.sergeant) {
+      // A banner pole over the shoulder, in the owner's colours.
+      const wave = Math.sin(u.anim * 5) * 1.5;
+      c.strokeStyle = '#5b3a1e'; c.lineWidth = 1.5;
+      c.beginPath(); c.moveTo(-6, 2); c.lineTo(-6, -30); c.stroke();
+      c.fillStyle = col;
+      c.beginPath(); c.moveTo(-6, -30); c.lineTo(5, -28 + wave); c.lineTo(5, -21 + wave); c.lineTo(-6, -22); c.closePath(); c.fill();
+      c.fillStyle = trim; c.fillRect(-4, -27, 2, 3);
+    }
     // Body / tabard
-    const peasant = u.type === 'peasant';
+    const peasant = look === 'peasant';
     if (leader) {
       // Royal cape
       c.fillStyle = col;
@@ -1029,15 +1179,20 @@ class Renderer {
       c.fillStyle = '#d8c070';
       c.beginPath(); c.ellipse(0, -16.5, 6, 1.8, 0, 0, Math.PI * 2); c.fill();
       c.fillRect(-3, -19, 6, 3);
-    } else if (u.type === 'archer' || u.type === 'longbowman') {
-      c.fillStyle = u.type === 'longbowman' ? '#2e5d34' : '#5b6b3a';
+    } else if (look === 'militia') {
+      // Padded leather cap
+      c.fillStyle = '#6b4a2b';
+      c.beginPath(); c.arc(0, -15, 4.1, Math.PI, 0); c.fill();
+      c.fillRect(-4.1, -15.5, 8.2, 1.5);
+    } else if (look === 'archer' || look === 'longbowman') {
+      c.fillStyle = look === 'longbowman' ? '#2e5d34' : '#5b6b3a';
       c.beginPath(); c.arc(0, -15, 4.2, Math.PI, 0); c.lineTo(4, -12); c.lineTo(-4, -12); c.fill();
     } else {
-      c.fillStyle = u.type === 'paladin' ? '#e6c25a' : '#8e969e';
+      c.fillStyle = look === 'paladin' ? '#e6c25a' : '#8e969e';
       c.beginPath(); c.arc(0, -15, 4.2, Math.PI, 0); c.fill();
       c.fillRect(-4.2, -15, 8.4, 2);
-      if (u.type === 'knight' || u.type === 'paladin') {
-        c.fillStyle = u.type === 'paladin' ? '#fff' : col;
+      if (look === 'knight' || look === 'paladin') {
+        c.fillStyle = look === 'paladin' ? '#fff' : col;
         c.fillRect(-0.8, -22, 1.6, 4);
       }
     }
@@ -1046,7 +1201,7 @@ class Renderer {
     c.save();
     c.translate(4, -8);
     c.lineCap = 'round';
-    switch (u.type === 'knight' && u.mount ? 'knight-lance' : u.type) {
+    switch (look === 'knight' && u.mount ? 'knight-lance' : look) {
       case 'peasant': {
         c.rotate(-0.6 + swing * 1.2);
         const carry = u.carry.res, building = u.order && u.order.type === 'build';
@@ -1076,14 +1231,23 @@ class Renderer {
         c.restore();
         c.fillStyle = shade(col, -0.2); c.beginPath(); c.arc(-5, -6, 4, 0, Math.PI * 2); c.fill();
         break;
-      case 'manatarms':
+      case 'militia':
+        // A woodsman's axe
+        c.rotate(-0.7 + swing * 1.6);
+        c.strokeStyle = '#7a5530'; c.lineWidth = 1.8;
+        c.beginPath(); c.moveTo(0, 2); c.lineTo(0, -12); c.stroke();
+        c.fillStyle = '#a9adb2';
+        c.beginPath(); c.moveTo(0, -12); c.lineTo(4.5, -13.5); c.lineTo(4.5, -8); c.lineTo(0, -9); c.closePath(); c.fill();
+        c.restore();
+        break;
+      case 'swordsman':
       case 'knight':
       case 'paladin':
       case 'leader':
         c.rotate(-0.8 + swing * 1.8);
         c.strokeStyle = '#ddd'; c.lineWidth = 2;
         c.beginPath(); c.moveTo(0, 0); c.lineTo(0, -13); c.stroke();
-        c.strokeStyle = u.type === 'manatarms' ? '#6b4a2b' : u.type === 'knight' ? '#9aa1a8' : '#e6c25a';
+        c.strokeStyle = look === 'swordsman' ? '#6b4a2b' : look === 'knight' ? '#9aa1a8' : '#e6c25a';
         c.beginPath(); c.moveTo(-3, -1); c.lineTo(3, -1); c.stroke();
         c.restore();
         c.fillStyle = col;
@@ -1092,7 +1256,7 @@ class Renderer {
         break;
       case 'archer':
       case 'longbowman': {
-        const big = u.type === 'longbowman' ? 1.4 : 1;
+        const big = look === 'longbowman' ? 1.4 : 1;
         c.translate(1, 0);
         c.strokeStyle = '#6b4a2b'; c.lineWidth = 1.6;
         c.beginPath(); c.arc(0, -2, 8 * big, -1.2, 1.2); c.stroke();
@@ -1122,6 +1286,8 @@ class Renderer {
   drawCatapult(c, u, col, trim) {
     c.save();
     c.translate(Math.round(u.x), Math.round(u.y));
+    // Drawn at CATAPULT_SCALE: a siege engine stands well above a man or a horse.
+    c.scale(CATAPULT_SCALE, CATAPULT_SCALE);
     c.fillStyle = 'rgba(0,0,0,0.3)';
     c.beginPath(); c.ellipse(0, 7, 16, 5, 0, 0, Math.PI * 2); c.fill();
     c.scale(u.facing, 1);
@@ -1138,11 +1304,18 @@ class Renderer {
       c.strokeStyle = '#a07a4a'; c.lineWidth = 1;
       c.beginPath(); c.moveTo(wx + Math.cos(spin) * 4, 4 + Math.sin(spin) * 4); c.lineTo(wx - Math.cos(spin) * 4, 4 - Math.sin(spin) * 4); c.stroke();
     }
+    // How far it is packed up: 1 in Move mode, 0 set up in Attack mode, in between while switching.
+    const sw = u.switching, pk = sw ? (sw.to === 'attack' ? sw.t / SIEGE_PACK_TIME : 1 - sw.t / SIEGE_PACK_TIME) : u.mode === 'attack' ? 0 : 1;
+    if (pk < 0.5) {
+      // Set up: braces staked into the ground.
+      c.strokeStyle = woodD; c.lineWidth = 2;
+      c.beginPath(); c.moveTo(-14, 0); c.lineTo(-19, 8); c.moveTo(14, 0); c.lineTo(19, 8); c.stroke();
+    }
     // Uprights and crossbar
     c.fillStyle = woodD;
-    c.fillRect(-1, -14, 3, 12); c.fillRect(-4, -15, 9, 3);
-    // Throwing arm: cocked back at rest, flung forward right after a throw.
-    const ang = u.attackAnim > 0 ? -0.6 : -2.5;
+    c.fillRect(-1, -14 + pk * 6, 3, 12 - pk * 6); c.fillRect(-4, -15 + pk * 6, 9, 3);
+    // Throwing arm: cocked back when set up, flung forward right after a throw, lying flat when packed.
+    const ang = u.attackAnim > 0 ? -0.6 : -2.5 + (-Math.PI + 2.5) * pk;
     c.save();
     c.translate(0, -2);
     c.rotate(ang);
@@ -1150,16 +1323,23 @@ class Renderer {
     c.beginPath(); c.moveTo(-4, 0); c.lineTo(18, 0); c.stroke();
     // Bucket, loaded with a stone when ready.
     c.fillStyle = woodD; c.beginPath(); c.arc(18, 0, 3.5, 0, Math.PI * 2); c.fill();
-    if (u.attackAnim <= 0) { c.fillStyle = '#7a756c'; c.beginPath(); c.arc(18, -1, 2.4, 0, Math.PI * 2); c.fill(); }
+    if (u.attackAnim <= 0 && pk < 0.5) { c.fillStyle = '#7a756c'; c.beginPath(); c.arc(18, -1, 2.4, 0, Math.PI * 2); c.fill(); }
     c.restore();
     // Counterweight rope
     c.strokeStyle = '#c9b48a'; c.lineWidth = 1;
     c.beginPath(); c.moveTo(-9, -1); c.lineTo(-3, -6); c.stroke();
-    if (!u.manned && u.owner === this.viewer) {
-      c.scale(u.facing, 1);
-      c.fillStyle = '#e74c3c';
-      c.font = 'bold 10px sans-serif'; c.textAlign = 'center';
-      c.fillText(`👷 ${u.crew ? u.crew.length : 0}/${u.def.crew}`, 0, -32);
+    if (u.owner === this.viewer) {
+      // What it still lacks: crew, a horse to move, or time to finish switching modes.
+      const tags = [];
+      if (!u.manned) tags.push(`👷 ${u.crew ? u.crew.length : 0}/${u.def.crew}`);
+      if (!u.pulled && u.mode === 'move' && !sw) tags.push('🐎 0/1');
+      if (sw) tags.push(`⏳ ${Math.ceil(sw.t)}s`);
+      if (tags.length) {
+        c.scale(u.facing / CATAPULT_SCALE, 1 / CATAPULT_SCALE);
+        c.fillStyle = sw && u.manned ? '#ffe680' : '#e74c3c';
+        c.font = 'bold 10px sans-serif'; c.textAlign = 'center';
+        c.fillText(tags.join('  '), 0, -62);
+      }
     }
     c.restore();
   }
@@ -1202,7 +1382,7 @@ class Renderer {
     const fd = m.getImageData(0, 0, this.W, this.H), d = fd.data;
     for (let i = 0; i < this.W * this.H; i++) {
       if (g.visible[i]) continue;
-      const k = g.explored[i] ? 0.55 : g.map.realm ? 0.3 : 0;
+      const k = g.explored[i] ? 0.55 : g.map.realm && g.fog !== 'dark' ? 0.3 : 0;
       d[i * 4] *= k; d[i * 4 + 1] *= k; d[i * 4 + 2] *= k;
     }
     m.putImageData(fd, 0, 0);

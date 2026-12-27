@@ -38,12 +38,16 @@ class UI {
     if (ev.type === 'alert' && ev.owner === this.player) {
       this.message('⚠️ We are under attack!', 'warn');
       this.r.pings.push({ x: ev.x, y: ev.y, t: performance.now() });
+    } else if (ev.type === 'upgraded' && ev.owner === this.player) {
+      this.message(`${BUILDINGS[ev.btype].icon} A house has become a ${BUILDINGS[ev.btype].name}!`, 'good');
     } else if (ev.type === 'built' && ev.owner === this.player) {
       this.message(`${BUILDINGS[ev.btype].name} completed.`);
     } else if (ev.type === 'captured') {
       const name = this.game.map.sites[ev.site].name;
       if (ev.owner === this.player) this.message(`🏰 We have taken ${name}!`, 'good');
       else if (ev.prev === this.player) { this.message(`🏰 ${name} has fallen to ${this.ownerName(ev.owner)}!`, 'warn'); this.r.pings.push({ x: ev.x, y: ev.y, t: performance.now() }); }
+      // Far away, out of sight: news of the fall, but not where (that would give the others away).
+      else if (this.game.siteKnown && !this.game.visible[Math.floor(ev.y / TILE) * this.game.map.w + Math.floor(ev.x / TILE)]) this.message(`🏰 Somewhere in the realm, a town has been taken by ${this.ownerName(ev.owner)}.`);
       else this.message(`🏰 ${name} has been taken by ${this.ownerName(ev.owner)}.`);
     } else if (ev.type === 'siege') {
       const name = this.game.map.sites[ev.site].name;
@@ -52,6 +56,10 @@ class UI {
     } else if (ev.type === 'council') {
       const mine = ev.votes[this.player];
       this.message(`🗳️ The World Council of ${ev.year} has met: you have ${mine} of ${ev.total} votes, ${ev.need} are needed.`, ev.winTeam === null ? '' : 'good');
+    } else if (ev.type === 'cheat') {
+      const what = `+${ev.amount} ${RES_ICON[ev.res]} ${ev.res}`;
+      if (ev.owner === this.player) this.message(`🪄 Cheat code ${ev.code}: ${what}!`, 'good');
+      else this.message(`🪄 ${this.ownerName(ev.owner)} used a cheat code: ${what}.`, 'warn');
     } else if (ev.type === 'impact') {
       this.r.puffs.push({ x: ev.x, y: ev.y, t: performance.now() });
     } else if (ev.type === 'farm' && ev.owner === this.player && ev.what !== 'replanted') {
@@ -59,9 +67,9 @@ class UI {
         : `🌾 A farm is used up and waits for ${this.game.replantCost(this.player).wood} wood to replant.`, 'warn');
       this.r.pings.push({ x: ev.x, y: ev.y, t: performance.now() });
     } else if (ev.type === 'sheltered' && ev.owner === this.player) {
-      this.message(`👑 ${this.me.empire.leader} has taken shelter. Select the building and press C to come out.`);
+      this.message(`👑 ${this.game.leaderName(this.player)} has taken shelter. Select the building and press C to come out.`);
     } else if (ev.type === 'unsheltered' && ev.owner === this.player && ev.forced) {
-      this.message(`👑 The walls have fallen: ${this.me.empire.leader} is out in the open!`, 'warn');
+      this.message(`👑 The walls have fallen: ${this.game.leaderName(this.player)} is out in the open!`, 'warn');
       this.r.pings.push({ x: ev.x, y: ev.y, t: performance.now() });
     } else if (ev.type === 'defeated') {
       const p = this.game.players[ev.player];
@@ -127,6 +135,11 @@ class UI {
     this.mouse.y = e.offsetY;
     this.mouse.inside = true;
     this.mouseWorld = this.r.toWorld(e.offsetX, e.offsetY);
+    if (this.rdrag) {
+      const d = this.rdrag;
+      d.ex = this.mouseWorld.x; d.ey = this.mouseWorld.y;
+      if (Math.hypot(e.offsetX - d.sx, e.offsetY - d.sy) > 12) d.active = true;
+    }
     if (this.drag) {
       this.drag.ex = e.offsetX;
       this.drag.ey = e.offsetY;
@@ -138,6 +151,11 @@ class UI {
     const w = this.r.toWorld(e.offsetX, e.offsetY);
     if (e.button === 2) {
       if (this.placing || this.mode) { this.placing = null; this.mode = null; return; }
+      // With units selected, wait for the release: a right-drag sets where the group faces.
+      if (this.myUnits().length) {
+        this.rdrag = { x: w.x, y: w.y, sx: e.offsetX, sy: e.offsetY, ex: w.x, ey: w.y, active: false, target: this.pick(w.x, w.y), shift: e.shiftKey };
+        return;
+      }
       this.commandAt(w.x, w.y, this.pick(w.x, w.y), e.shiftKey);
       return;
     }
@@ -167,6 +185,17 @@ class UI {
   }
 
   onUp(e) {
+    if (e.button === 2 && this.rdrag) {
+      const d = this.rdrag;
+      this.rdrag = null;
+      const units = this.myUnits();
+      if (!units.length) return;
+      if (!d.active) { this.commandAt(d.x, d.y, d.target, d.shift); return; }
+      // Dragged: go to where the drag began, in formation, facing the way it was drawn.
+      this.cmd.move(units, d.x, d.y, false, { x: d.ex - d.x, y: d.ey - d.y });
+      this.r.markers.push({ x: d.x, y: d.y, t: performance.now(), color: '#7CFC6A' });
+      return;
+    }
     if (e.button !== 0 || !this.drag) return;
     const d = this.drag;
     this.drag = null;
@@ -177,7 +206,7 @@ class UI {
         u.x + u.radius >= a.x && u.x - u.radius <= b.x && u.y + 6 >= a.y && u.y - 14 <= b.y);
       // Prefer soldiers over peasants when both are boxed.
       const army = inBox.filter((u) => !u.def.worker);
-      const pick = army.length && !d.shift ? army : inBox;
+      const pick = this.withSquads(army.length && !d.shift ? army : inBox);
       this.select(d.shift ? [...new Set([...this.selection, ...pick])] : pick);
       return;
     }
@@ -187,12 +216,12 @@ class UI {
     if (t && t.owner === this.player && t.entity === 'unit' && now - this.lastClick.t < 350 && this.lastClick.id === t.id) {
       // Double click: everything of that type on screen.
       const same = this.game.entities.filter((u) => u.owner === this.player && u.type === t.type && !u.inside && this.onScreen(u));
-      this.select(same);
+      this.select(this.withSquads(same));
     } else if (!t) {
       if (!d.shift) this.select([]);
     } else if (d.shift && t.owner === this.player && t.entity === 'unit') {
-      this.select(this.selection.includes(t) ? this.selection.filter((s) => s !== t) : [...this.selection, t]);
-    } else this.select([t]);
+      this.select(this.selection.includes(t) ? this.selection.filter((s) => s !== t) : [...new Set([...this.selection, ...this.withSquads([t])])]);
+    } else this.select(t.owner === this.player && t.entity === 'unit' ? this.withSquads([t]) : [t]);
     this.lastClick = { t: now, id: t && t.id };
   }
 
@@ -222,6 +251,24 @@ class UI {
     if (below && g.byId.get(below) && g.explored[i + this.game.map.w] && !g.byId.get(below).def.walkable) return g.byId.get(below);
     if (g.explored[i] && g.map.nodeAt[i]) return g.map.nodeAt[i];
     return null;
+  }
+
+  // Clicking one soldier of a squad selects the whole squad with its sergeant.
+  withSquads(list) {
+    const g = this.game;
+    const sgts = list.map((u) => (u.def && u.def.sergeant ? u : u.sgt && g.byId.get(u.sgt))).filter((s) => s && !s.dead && s.owner === this.player);
+    if (!sgts.length) return list;
+    return [...new Set([...sgts, ...list, ...g.withSquads(sgts)])];
+  }
+
+  // Where the selected units will stand while the right button is being dragged (null otherwise).
+  facingPreview() {
+    const d = this.rdrag;
+    if (!d || !d.active) return null;
+    const units = this.game.withoutCrew(this.game.withSquads(this.myUnits()));
+    if (!units.length) return null;
+    const fx = d.ex - d.x, fy = d.ey - d.y, l = Math.hypot(fx, fy) || 1;
+    return { from: d, to: { x: d.ex, y: d.ey }, spots: this.game.formationSpots(units, d.x, d.y, undefined, { x: fx / l, y: fy / l }, true) };
   }
 
   myUnits() { return this.selection.filter((e) => e.entity === 'unit' && e.owner === this.player && !e.dead); }
@@ -272,13 +319,17 @@ class UI {
 
   onKey(e) {
     if (document.activeElement && document.activeElement.tagName === 'INPUT') {
-      if (e.key === 'Enter' && document.activeElement.id === 'chat-input') this.sendChat();
-      if (e.key === 'Escape') document.activeElement.blur();
+      const inChat = document.activeElement.id === 'chat-input';
+      if (e.key === 'Enter' && inChat) this.sendChat();
+      // Tab switches the chat between everyone and your own team.
+      if (e.key === 'Tab' && inChat && this.multiplayer) { e.preventDefault(); $('chat-to').value = $('chat-to').value === 'team' ? 'all' : 'team'; }
+      if (e.key === 'Escape') { document.activeElement.blur(); if (inChat) this.closeChat(); }
       return;
     }
     const k = e.key;
     this.keys.add(k);
-    if (k === 'Enter' && this.multiplayer) { $('chat').classList.remove('hidden'); $('chat-input').focus(); e.preventDefault(); return; }
+    // Enter opens the chat: talk to the others, or type a cheat code (single player too).
+    if (k === 'Enter') { this.openChat(); e.preventDefault(); return; }
     if (k === 'Escape') { if (this.placing || this.mode) { this.placing = null; this.mode = null; } else this.select([]); return; }
     if ((k === 'p' || k === 'P' || k === 'F10') && this.onPause) { e.preventDefault(); this.onPause(); return; }
     if (k === 'Delete') { for (const s of this.selection) if (s.owner === this.player) this.cmd.del(s); this.select([]); return; }
@@ -332,20 +383,40 @@ class UI {
   }
 
   nextIdle() {
-    const idle = this.game.entities.filter((u) => u.owner === this.player && u.entity === 'unit' && u.def.worker && !u.order);
+    const idle = this.game.entities.filter((u) => u.owner === this.player && u.entity === 'unit' && u.def.worker && !u.order && !u.inside);
     if (!idle.length) { this.message('No idle villagers.'); return; }
     const u = idle[this.idleIndex++ % idle.length];
     this.select([u]);
     this.r.centerOn(u.x, u.y);
   }
 
-  sendChat() {
-    const inp = $('chat-input');
-    const text = inp.value.trim();
-    if (text && this.cmd.chat) this.cmd.chat(text);
-    inp.value = '';
-    inp.blur();
+  openChat() {
+    $('chat-to').classList.toggle('hidden', !this.multiplayer);
+    $('chat-input').placeholder = this.multiplayer ? 'Say something… (Enter to send, Tab: everyone / team)'
+      : this.game.cheats ? 'Type a cheat code… (Enter)' : 'Type a message… (Enter)';
+    $('chat').classList.remove('hidden');
+    $('chat-input').focus();
+  }
+
+  closeChat() {
+    $('chat-input').value = '';
+    $('chat-input').blur();
     $('chat').classList.add('hidden');
+  }
+
+  sendChat() {
+    const text = $('chat-input').value.trim();
+    const team = this.multiplayer && $('chat-to').value === 'team';
+    this.closeChat();
+    if (!text) return;
+    // A cheat code is never sent as chat: the game checks it, and tells everyone when it works.
+    if (cheatCode(text)) {
+      const r = this.cmd.cheat ? this.cmd.cheat(text) : { error: 'Cheat codes are off in this game' };
+      if (r && r.error) this.message(`${r.error}.`, 'warn');
+      return;
+    }
+    if (this.multiplayer && this.cmd.chat) this.cmd.chat(text, team);
+    else this.message(`${this.game.leaderName(this.player)}: ${text}`, 'chat');
   }
 
   // ---------- per-frame ----------
@@ -404,7 +475,7 @@ class UI {
     const out = { idle: 0 };
     for (const r of RESOURCES) out[r] = 0;
     for (const u of this.game.entities) {
-      if (u.owner !== this.player || u.entity !== 'unit' || !u.def.worker) continue;
+      if (u.owner !== this.player || u.entity !== 'unit' || !u.def.worker || u.inside) continue; // workers inside a building are busy
       const o = u.order;
       if (!o) out.idle++;
       else if (o.type === 'gather' || o.type === 'return' || o.type === 'haul') {
@@ -442,8 +513,9 @@ class UI {
         `They give you ${v.byPlayer[this.player]} Council votes; ${v.need} of ${v.total} elect you World Leader.`;
       const site = this.mouseWorld && g.siteAt(this.mouseWorld.x, this.mouseWorld.y);
       $('where').textContent = site ? `📍 ${site.name}` : '';
-      $('where').style.color = site ? g.players[g.provinceOwner(site.id)].color : '';
-      $('where').title = site ? `Province of ${site.name}, held by ${this.ownerName(g.provinceOwner(site.id))}` : '';
+      const holder = site && g.knownOwner(site.id);
+      $('where').style.color = site ? g.players[holder < 0 ? g.neutral : holder].color : '';
+      $('where').title = site ? `Province of ${site.name}, ${holder < 0 ? 'not explored yet' : `held by ${this.ownerName(holder)}`}` : '';
       $('clock').textContent = `${g.realmDate().text} · ${clock}`;
       $('clock').title = `The World Council meets in ${Math.floor(left / 60)}m ${left % 60}s.`;
     } else $('clock').textContent = clock;
@@ -480,6 +552,38 @@ class UI {
       } else if (units.some((u) => !u.def.horse)) {
         out.push({ icon: '⚔️', name: 'Attack-move', desc: 'Move and fight anything on the way.', action: () => { this.mode = 'attackMove'; this.placing = null; } });
       }
+      const soldiers = units.filter((u) => g.isSoldier(u));
+      if (soldiers.length && !units.some((u) => u.def.worker)) {
+        // Formations on A S D: the one this group marches in now is marked.
+        const now = g.groupFormation(soldiers);
+        Object.entries(FORMATIONS).forEach(([key, f], i) => {
+          out[4 + i] = {
+            icon: f.icon, name: `${f.name} formation${key === now ? ' (current)' : ''}`, label: key === now ? '✓' : '',
+            desc: `${f.desc} The soldiers form up now and keep this formation every time you move them.`,
+            action: () => this.cmd.formation(soldiers, key),
+          };
+        });
+        const sgts = soldiers.filter((u) => u.def.sergeant);
+        if (sgts.length) {
+          out[3] = {
+            icon: '📯', name: 'Fill squad', disabled: sgts.every((s) => g.squadOf(s).length >= SQUAD_SIZE),
+            desc: `Each sergeant calls the nearest soldiers of his kind who have no sergeant yet, up to ${SQUAD_SIZE}. You can also right-click a sergeant with soldiers.`,
+            action: () => this.cmd.fillSquad(sgts),
+          };
+        }
+        const inSquad = soldiers.filter((u) => (u.def.sergeant && g.squadOf(u).length) || u.sgt);
+        if (inSquad.length) {
+          out[7] = {
+            icon: '🏳️', name: sgts.length ? 'Disband squad' : 'Leave squad',
+            desc: 'Soldiers leave their squad and take orders on their own again. The sergeant still boosts soldiers around him.',
+            action: () => {
+              // Only the sergeants selected let their squads go: otherwise every selected soldier leaves.
+              this.cmd.leaveSquad(sgts.length ? sgts : inSquad);
+              this.select(this.selection.slice());
+            },
+          };
+        }
+      }
       const leader = units.find((u) => u.type === 'leader');
       if (leader && !units.some((u) => u.def.worker)) {
         out[9] = {
@@ -498,10 +602,24 @@ class UI {
           action: () => { this.mode = 'haul'; this.placing = null; },
         };
       }
-      const crews = units.filter((u) => u.def.siege || (u.order && u.order.type === 'crew'));
+      const cats = units.filter((u) => u.def.siege);
+      if (cats.length) {
+        const packing = cats.some((c) => c.switching && c.switching.to === 'move'), setting = cats.some((c) => c.switching && c.switching.to === 'attack');
+        out[1] = {
+          icon: '🛞', name: packing ? 'Move mode (packing up...)' : 'Move mode', disabled: cats.every((c) => c.mode === 'move' && !c.switching),
+          desc: `The crew packs the catapult up for travel (${SIEGE_PACK_TIME} seconds). In Move mode a heavy horse can pull it, but it cannot shoot. Ordering it to move does this by itself.`,
+          action: () => this.cmd.siegeMode(cats, 'move'),
+        };
+        out[2] = {
+          icon: '🎯', name: setting ? 'Attack mode (setting up...)' : 'Attack mode', disabled: cats.every((c) => c.mode === 'attack' && !c.switching),
+          desc: `The crew sets the catapult up where it stands (${SIEGE_PACK_TIME} seconds). In Attack mode it shoots at anything in range, but cannot move. Ordering it to attack does this by itself once in range.`,
+          action: () => this.cmd.siegeMode(cats, 'attack'),
+        };
+      }
+      const crews = units.filter((u) => u.def.siege || (u.order && (u.order.type === 'crew' || u.order.type === 'hitch')));
       if (crews.length && !riders.length) {
         out[10] = {
-          icon: '🔓', name: 'Release crew', desc: 'The crew leaves the catapult and fights on its own again. Without two crew a catapult cannot move or shoot.',
+          icon: '🔓', name: 'Release crew', desc: 'The crew and the horse leave the catapult. Without two swordsmen it cannot shoot, and without a heavy horse it cannot move.',
           action: () => this.cmd.dismount(crews),
         };
       }
@@ -553,16 +671,19 @@ class UI {
         }
         continue;
       }
+      // A locked unit shows greyed out with the research it needs; its sergeant stays hidden until then.
+      const lock = g.unitLockReason(this.player, type);
+      if (lock && def.sergeant) continue;
       out.push({
-        icon: def.icon, name: def.name, cost: def.cost, desc: def.desc + ` (HP ${def.hp}, attack ${def.atk}, armor ${def.armor}${def.range > 1 ? `, range ${def.range}` : ''})`,
-        poor: !canAfford(this.me.res, def.cost), action: (shift) => trainMany(type, undefined, shift),
+        icon: def.icon, name: def.name, cost: def.cost, desc: def.desc + ` (HP ${def.hp}, attack ${def.atk}, armor ${def.armor}${def.range > 1 ? `, range ${def.range}` : ''})` + (lock ? ` ${lock}.` : ''),
+        disabled: !!lock, poor: !canAfford(this.me.res, def.cost), action: (shift) => trainMany(type, undefined, shift),
       });
     }
     for (const tech of g.researchable(b)) {
-      const def = TECHS[tech];
+      const def = TECHS[tech], cost = g.techCost(b.owner, tech);
       out.push({
-        icon: def.icon, name: def.name, cost: def.cost, desc: `${def.desc} Research takes ${def.time} seconds.`,
-        disabled: !!b.research, poor: !canAfford(this.me.res, def.cost), action: () => {
+        icon: def.icon, name: def.name, cost, desc: `${def.desc} Research takes ${def.time} seconds.`,
+        disabled: !!b.research, poor: !canAfford(this.me.res, cost), action: () => {
           const r = this.cmd.research(b, tech);
           if (r && r.error) this.message(r.error + '.', 'warn');
         },
@@ -580,6 +701,37 @@ class UI {
         out[9] = {
           icon: '🚪', name: 'Send recruits out', desc: 'The men waiting inside come back out as villagers.',
           action: () => this.cmd.release(b),
+        };
+      }
+    }
+    if (b.def.upgrade) {
+      const up = b.def.upgrade, next = BUILDINGS[up.to];
+      out[8] = {
+        icon: next.icon, name: `Upgrade to ${next.name}`, desc: `Send your nearest villagers (idle ones first, women before men) inside. When ${up.workers} villagers are in, it becomes a ${next.name} after ${up.time} seconds and the ${up.workers} villagers are used up. You can also right-click it with villagers.`,
+        action: () => {
+          const r = this.cmd.callStaff(b);
+          if (r && r.error) this.message(r.error + '.', 'warn');
+        },
+      };
+      if (b.staff && b.staff.length) {
+        out[9] = {
+          icon: '🚪', name: 'Send villagers out', desc: 'The villagers inside come back out and the upgrade stops.',
+          action: () => this.cmd.releaseStaff(b),
+        };
+      }
+    }
+    if (b.def.staff) {
+      out[8] = {
+        icon: '📯', name: 'Call workers', desc: `Send your nearest villagers (idle ones first, women before men) to work inside. It needs ${b.def.staff} workers to produce anything. You can also right-click it with villagers.`,
+        action: () => {
+          const r = this.cmd.callStaff(b);
+          if (r && r.error) this.message(r.error + '.', 'warn');
+        },
+      };
+      if (b.staff && b.staff.length) {
+        out[9] = {
+          icon: '🚪', name: 'Send workers out', desc: 'The workers come back out as villagers. Production stops until they return.',
+          action: () => this.cmd.releaseStaff(b),
         };
       }
     }
@@ -684,31 +836,54 @@ class UI {
     const title = e.def.worker ? `${e.def.name} (${e.female ? 'woman' : 'man'})` : e.site !== undefined ? `${e.def.name} of ${g.map.sites[e.site].name}` : e.def.name;
     let html = `<div class="title">${e.def.worker ? VILLAGER_ICON[e.female ? 'woman' : 'man'] : e.def.icon} ${title}${e.owner !== this.player ? ` <span class="enemy" style="color:${owner.color}">(${owner.name || owner.empire.name})</span>` : ''}</div>
       <div class="hpbar"><i style="width:${hpPct}%"></i><span>${Math.ceil(e.hp)} / ${e.maxHp}</span></div>`;
+    if (e.entity === 'building' && e.complete && !e.def.farm) {
+      const atk = e.def.attack && g.buildingAttack(e);
+      html += `<div class="stats">${atk ? `⚔️ ${atk.atk} &nbsp; 🎯 ${atk.range} &nbsp; ` : ''}🛡️ ${g.buildingArmor(e)}</div>`;
+    }
     if (e.entity === 'unit') {
       html += `<div class="stats">⚔️ ${e.def.atk} &nbsp; 🛡️ ${e.def.armor}${e.def.range > 1 ? ` &nbsp; 🎯 ${e.def.range}` : ''} &nbsp; 👁️ ${e.def.sight}</div>`;
+      if (e.def.sergeant) {
+        const n = g.squadOf(e).length;
+        html += `<div class="status">🚩 Squad: ${n} / ${SQUAD_SIZE} ${escapeHtml(UNITS[e.def.sergeant].name.toLowerCase())}${e.owner === this.player && n < SQUAD_SIZE ? ' · right-click him with more, or press Fill squad (R)' : ''}</div>`;
+      } else if (e.sgt && g.byId.get(e.sgt)) html += `<div class="status">🚩 In the squad of a ${escapeHtml(g.byId.get(e.sgt).def.name)}</div>`;
+      if (e.boost) html += `<div class="status">💪 Near ${e.boost === 2 ? 'your leader' : 'a sergeant'}: +${Math.round(AURAS[e.boost].atk * 100)}% attack, +${AURAS[e.boost].armor} armour</div>`;
+      if (e.type === 'leader' && e.owner === this.player) html += `<div class="status">👑 Soldiers within ${LEADER_AURA.radius} tiles: +${Math.round(LEADER_AURA.atk * 100)}% attack, +${LEADER_AURA.armor} armour</div>`;
+      if (g.isSoldier(e) && e.owner === this.player) html += `<div class="status">Formation: ${FORMATIONS[e.formation || 'square'].name}</div>`;
       if (e.mount) html += `<div class="status">🐎 Riding a ${UNITS[e.mount].name.toLowerCase()}${e.def.worker ? ` · hauls up to ${UNITS[e.mount].haul}` : ''}</div>`;
       if (e.type === 'leader' && e.owner === this.player && e.order && e.order.type === 'shelter') html += `<div class="status">🏰 Riding to take shelter</div>`;
-      if (e.def.horse && e.owner === this.player) html += `<div class="status">No rider. Right-click it with a villager or soldier to mount.</div>`;
+      if (e.def.horse && e.owner === this.player) {
+        html += e.order && e.order.type === 'hitch' ? `<div class="status">🛞 Pulling a catapult</div>`
+          : `<div class="status">No rider. Right-click it with a villager or soldier to mount.${e.type === SIEGE_HORSE ? ' Or select it and right-click a catapult to pull it.' : ''}</div>`;
+      }
       if (e.def.siege && e.owner === this.player) {
         const n = e.crew ? e.crew.length : 0;
-        html += e.manned ? `<div class="status">👷 Crew ${n} / ${e.def.crew}: ready to move and shoot</div>`
-          : `<div class="warn">👷 Crew ${n} / ${e.def.crew}: ${n < e.def.crew ? 'right-click it with men-at-arms or archers to crew it' : 'the crew is on its way'}. It cannot move or shoot until then.</div>`;
+        html += e.manned ? `<div class="status">👷 Crew ${n} / ${e.def.crew} swordsmen: ready</div>`
+          : `<div class="warn">👷 Crew ${n} / ${e.def.crew} swordsmen: ${n < e.def.crew ? 'right-click it with swordsmen to crew it' : 'the crew is on its way'}. It cannot shoot or change mode until then.</div>`;
+        html += e.pulled ? `<div class="status">🐎 A heavy horse pulls it</div>`
+          : `<div class="warn">🐎 No heavy horse: it cannot move. Select a heavy horse from the Paddock and right-click the catapult.</div>`;
+        if (e.switching) html += `<div class="warn">⏳ ${e.switching.to === 'attack' ? 'Setting up for Attack mode' : 'Packing up for Move mode'}: ${Math.ceil(e.switching.t)} s</div>`;
+        else html += e.mode === 'attack' ? `<div class="status">🎯 Attack mode: shoots, cannot move</div>` : `<div class="status">🛞 Move mode: can travel, cannot shoot</div>`;
       }
       if (!e.def.worker && e.order && e.order.type === 'crew' && e.owner === this.player) html += `<div class="status">👷 Crewing a catapult</div>`;
       if (e.def.worker && e.owner === this.player) {
         const o = e.order;
-        const what = !o ? 'Idle' : o.type === 'build' ? 'Building' : o.type === 'gather' ? `Gathering ${o.target && o.target.res ? o.target.res : 'food'}` :
+        const what = !o ? 'Idle' : o.type === 'build' ? (o.target && o.target.entity === 'building' && o.target.complete ? 'Repairing' : 'Building') : o.type === 'gather' ? `Gathering ${o.target && o.target.res ? o.target.res : 'food'}` :
           o.type === 'return' ? 'Returning resources' : o.type === 'haul' ? `Hauling ${o.target && o.target.res ? o.target.res : 'food'} for the gatherers` :
-          o.type === 'mount' ? 'Going to mount a horse' : o.type === 'enlist' ? (o.target && o.target.def ? `Going to enlist at the ${o.target.def.name}` : 'Going to enlist') : 'Moving';
+          o.type === 'mount' ? 'Going to mount a horse' : o.type === 'staff' ? (o.target && o.target.def ? `Going to work at the ${o.target.def.name}` : 'Going to work') : o.type === 'enlist' ? (o.target && o.target.def ? `Going to enlist at the ${o.target.def.name}` : 'Going to enlist') : 'Moving';
         html += `<div class="status">${what}${e.carry.amount > 0 ? ` · carrying ${Math.floor(e.carry.amount)} ${e.carry.res}` : ''}</div>`;
       }
       html += `<div class="desc">${e.def.desc}</div>`;
     } else {
       if (!e.complete) html += `<div class="status">Under construction: ${Math.floor(e.progress * 100)}%</div>`;
       else if (e.owner === this.player) {
+        if (e.hp < e.maxHp) {
+          const rc = g.repairCost(e, e.maxHp - e.hp);
+          html += `<div class="status">🔨 Repair to full: ${RESOURCES.filter((r) => rc[r]).map((r) => `<span class="${this.me.res[r] < rc[r] ? 'short' : ''}">${RES_ICON[r]} ${Math.ceil(rc[r])}</span>`).join(' ')} · right-click it with villagers</div>`;
+        }
         if (e.queue.length) {
           html += `<div class="queue">${e.queue.map((q, i) => `<button class="q" data-i="${i}" title="Click to cancel">${q.female !== undefined ? VILLAGER_ICON[q.female ? 'woman' : 'man'] : UNITS[q.type].icon}${i === 0 ? `<i style="width:${Math.floor(q.progress * 100)}%"></i>` : ''}</button>`).join('')}</div>`;
-          if (e.blocked === 'men') html += `<div class="warn">Waiting for a man: right-click this building with a male villager, or press Call men.</div>`;
+          if (e.blocked === 'staff') html += `<div class="warn">Needs ${e.def.staff} workers inside: right-click it with villagers, or press Call workers.</div>`;
+          else if (e.blocked === 'men') html += `<div class="warn">Waiting for a man: right-click this building with a male villager, or press Call men.</div>`;
           else if (e.blocked) html += `<div class="warn">Need more houses!</div>`;
         } else if (e.def.trains) html += `<div class="status">Right-click to set a rally point.${e.type === 'stable' || e.type === 'castle' || e.type === 'barracks' ? ' Right-click one of your horses and new soldiers ride it straight away.' : ''}</div>`;
         if (e.research) {
@@ -717,9 +892,23 @@ class UI {
         }
         const done = Object.keys(TECHS).filter((t) => TECHS[t].at === e.type && this.me.techs[t]);
         if (done.length) html += `<div class="status">Researched: ${done.map((t) => TECHS[t].name).join(', ')}</div>`;
+        if (e.type === BUILDINGS.university.requiresResearch.at && !g.buildingUnlocked(this.player, 'university')) {
+          html += `<div class="status">🎓 University: ${done.length} of ${UNIVERSITY_NEEDS} researches done here to unlock it.</div>`;
+        }
         if (e.def.market) html += `<div class="status">Market prices (gold per ${MARKET.lot}): ${Object.keys(MARKET.base).map((r) => `${RES_ICON[r]} ${Math.round(g.market[r])}`).join(' ')}</div>`;
-        if (e.def.shelter) html += e.guest ? `<div class="status">👑 ${escapeHtml(this.me.empire.leader)} shelters here: out of reach, healing fast, +${SHELTER_ARROWS} arrows. Press C to come out.</div>`
+        if (e.def.shelter) html += e.guest ? `<div class="status">👑 ${escapeHtml(this.game.leaderName(this.player))} shelters here: out of reach, healing fast, +${SHELTER_ARROWS} arrows. Press C to come out.</div>`
           : `<div class="status">Right-click it with your leader to take shelter.</div>`;
+        if (e.def.staff) {
+          const n = e.staff ? e.staff.length : 0;
+          html += n >= e.def.staff ? `<div class="status">👷 Workers ${n} / ${e.def.staff}: at work</div>`
+            : `<div class="warn">👷 Workers ${n} / ${e.def.staff}: it produces nothing until ${e.def.staff} villagers work inside. Right-click it with villagers or press Call workers.</div>`;
+        }
+        if (e.def.upgrade) {
+          const up = e.def.upgrade, next = BUILDINGS[up.to], n = e.staff ? e.staff.length : 0;
+          if (e.blocked === 'room') html += `<div class="warn">No room for a ${next.name}: it needs ${next.size}x${next.size} free tiles around this ${e.def.name}.</div>`;
+          else if (n >= up.workers) html += `<div class="queue"><button class="q" disabled>${next.icon}<i style="width:${Math.floor((e.upgrading || 0) * 100)}%"></i></button> Becoming a ${next.name}</div>`;
+          else html += `<div class="status">🧑 Villagers inside: ${n} / ${up.workers}. With ${up.workers} it becomes a ${next.name} (the villagers are used up). Right-click it with villagers or press Upgrade.</div>`;
+        }
         if (e.def.enlist) {
           const n = e.recruits ? e.recruits.length : 0;
           html += `<div class="status">🧑 Men waiting to enlist: ${n}. Each queued soldier is trained from one of them.</div>`;

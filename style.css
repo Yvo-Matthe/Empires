@@ -27,6 +27,14 @@ h1 { font-size: 64px; letter-spacing: 12px; margin: 0; color: var(--gold); text-
 .subtitle { font-style: italic; color: var(--muted); font-size: 20px; margin-bottom: 18px; }
 h2 { color: var(--gold); font-weight: normal; letter-spacing: 2px; }
 .cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 16px; margin-bottom: 24px; }
+.color-row { display: flex; align-items: center; gap: 12px; margin: -8px 0 20px; color: var(--muted); }
+.color-picks { display: flex; gap: 8px; }
+.swatch { width: 30px; height: 30px; padding: 0; border-radius: 50%; background: var(--sw); border: 2px solid #1a140e; box-shadow: 0 0 0 1px #5a4630; cursor: pointer; }
+.swatch:hover { box-shadow: 0 0 0 2px #c9b48a; }
+.swatch.selected { box-shadow: 0 0 0 3px #fff, 0 0 12px var(--sw); }
+#color-name { color: var(--text); min-width: 60px; }
+#leader-name { width: 220px; }
+.color-sel { border-left: 14px solid var(--sw); }
 .empire-card { text-align: left; padding: 18px; background: linear-gradient(#2e241a, #1f1912); border: 2px solid #5a4630; border-radius: 8px; position: relative; }
 .empire-card.selected { border-color: var(--pc); box-shadow: 0 0 0 2px var(--pc), 0 0 24px color-mix(in srgb, var(--pc) 50%, transparent); }
 .empire-card h3 { margin: 0 0 2px 54px; color: var(--text); }
@@ -74,10 +82,11 @@ h2 { color: var(--gold); font-weight: normal; letter-spacing: 2px; }
 #topbar { height: 38px; display: flex; align-items: center; gap: 20px; padding: 0 14px; background: linear-gradient(#3a2d1f, #241b12); border-bottom: 2px solid var(--edge); }
 #topbar .empire { font-weight: bold; color: var(--gold); display: flex; align-items: center; gap: 8px; margin-right: 10px; }
 #topbar .crest { width: 14px; height: 17px; background: var(--pc); clip-path: polygon(0 0, 100% 0, 100% 55%, 50% 100%, 0 55%); }
-#topbar .res b { display: inline-block; min-width: 38px; }
+#topbar .res { white-space: nowrap; }
+#topbar .res b { display: inline-block; min-width: 34px; font-variant-numeric: tabular-nums; }
 #topbar .res b.capped { color: var(--bad); }
-#topbar .res small { color: var(--muted); font-size: 11px; margin-left: -4px; }
-#topbar .res b { min-width: 34px; }
+/* villagers on this resource: its own little badge after the amount, so big amounts never run into it */
+#topbar .res small { display: inline-block; min-width: 14px; margin-left: 4px; padding: 0 4px; border-radius: 7px; background: #00000040; color: var(--muted); font-size: 11px; text-align: center; font-variant-numeric: tabular-nums; }
 #topbar .idle-btn b { min-width: 0; }
 #topbar .idle-btn.alert b { color: var(--gold); }
 #topbar .where { min-width: 120px; font-weight: bold; }
@@ -93,6 +102,7 @@ h2 { color: var(--gold); font-weight: normal; letter-spacing: 2px; }
 #info .enemy { font-size: 13px; }
 #info .stats { margin: 4px 0; }
 #info .status { color: var(--muted); }
+#info .status .short { color: var(--bad); }
 #info .desc { color: var(--muted); font-style: italic; margin-top: 4px; }
 #info .warn { color: var(--bad); }
 .hpbar { position: relative; height: 16px; width: 240px; max-width: 100%; background: #000; border: 1px solid #5a4630; }
@@ -128,8 +138,8 @@ h2 { color: var(--gold); font-weight: normal; letter-spacing: 2px; }
 .msg.good { color: var(--good); }
 .msg.chat { color: #bfe3ff; }
 .msg.fade { opacity: 0; }
-#chat { position: fixed; left: 50%; bottom: 210px; transform: translateX(-50%); width: 420px; z-index: 6; }
-#chat input { width: 100%; }
+#chat { position: fixed; left: 50%; bottom: 210px; transform: translateX(-50%); width: 520px; z-index: 6; display: flex; gap: 6px; }
+#chat input { flex: 1; }
 
 /* ---------- world map ---------- */
 #campaign { position: fixed; inset: 0; display: flex; flex-direction: column; background: #16232e; }
@@ -180,6 +190,7 @@ h2 { color: var(--gold); font-weight: normal; letter-spacing: 2px; }
 .favor .bar i { position: absolute; top: -2px; bottom: -2px; width: 1px; background: #fff; }
 #cmp-side .envoy { margin: 6px 0 2px; }
 #cmp-chat input { width: 100%; box-sizing: border-box; margin-bottom: 6px; }
+#cmp-chat select { margin-bottom: 4px; }
 label.inline { display: inline; }
 
 /* Starting forces in the main menu */
@@ -187,3 +198,17 @@ label.inline { display: inline; }
 .forces-grid { display: flex; flex-wrap: wrap; gap: 8px 16px; justify-content: center; width: 100%; }
 .forces-grid input { width: 4.5em; }
 .forces-grid .hint { width: 100%; text-align: center; }
+.fog-row { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; justify-content: center; width: 100%; }
+
+/* Save slots (Realm pause menu) */
+.save-panel { display: flex; flex-direction: column; gap: 8px; }
+.save-new { display: flex; gap: 8px; }
+.save-new input { flex: 1; min-width: 12em; }
+.save-panel table { border-collapse: collapse; max-height: 40vh; overflow-y: auto; display: block; }
+.save-panel td { padding: 3px 6px; text-align: left; }
+.save-panel td.when { color: var(--muted); font-size: 0.9em; }
+.save-panel td button { padding: 3px 10px; }
+.setup-players { margin: 8px auto 0; border-collapse: collapse; }
+.setup-players td { padding: 3px 8px; vertical-align: middle; white-space: nowrap; }
+.setup-players .custom-row td { padding-bottom: 8px; }
+.setup-players .forces-grid { justify-content: flex-start; }

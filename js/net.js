@@ -23,13 +23,15 @@ function makeSnapshot(game) {
         f: en.facing, g: en.female ? 1 : 0, mt: en.mount || 0, m: en.moving ? 1 : 0, a: en.attackAnim > 0 ? 1 : 0, w: en.working ? 1 : 0, lh, in: en.inside || 0,
         c: en.carry.amount > 0 ? [en.carry.res, Math.floor(en.carry.amount)] : 0,
         r: o ? [o.type, t && t.entity === 'node' ? t.res : t && t.def && t.def.farm ? 'food' : 0] : 0,
-        cw: en.def.siege ? [en.crew.length, en.manned ? 1 : 0] : 0,
+        sq: en.sgt || 0, fm: en.formation || 0, bs: en.boost || 0,
+        cw: en.def.siege ? [en.crew.length, en.manned ? 1 : 0, en.pulled ? 1 : 0, en.mode === 'attack' ? 1 : 0,
+          en.switching ? [en.switching.to === 'attack' ? 1 : 0, r2(en.switching.t)] : 0] : 0,
       };
     }
     return {
       i: en.id, k: 1, t: en.type, o: en.owner, tx: en.tx, ty: en.ty, h: Math.ceil(en.hp), lh,
       c: en.complete ? 1 : 0, p: r2(en.progress), q: en.queue.map((q) => [q.type, r2(q.progress), q.female === undefined ? 0 : q.female ? 2 : 1]),
-      ry: en.rally ? [Math.round(en.rally.x), Math.round(en.rally.y)] : 0, b: en.blocked === 'men' ? 2 : en.blocked ? 1 : 0, rc: en.recruits ? en.recruits.length : 0, wk: en.worker ? 1 : 0,
+      ry: en.rally ? [Math.round(en.rally.x), Math.round(en.rally.y)] : 0, b: en.blocked === 'room' ? 4 : en.blocked === 'staff' ? 3 : en.blocked === 'men' ? 2 : en.blocked ? 1 : 0, sf: en.staff ? en.staff.length : 0, ug: en.upgrading ? r2(en.upgrading) : 0, rc: en.recruits ? en.recruits.length : 0, wk: en.worker ? 1 : 0,
       rs: en.research ? [en.research.tech, r2(en.research.progress)] : 0,
       sg: en.siege ? r2(en.siege) : 0, gs: en.guest || 0,
       fd: en.def.farm ? [Math.ceil(en.food), en.replant ? 1 : 0, en.waiting ? 1 : 0] : 0,
@@ -48,6 +50,9 @@ function makeSnapshot(game) {
     t: 'snap', time: r2(game.time), e, full, gone,
     dep: game.depleted.map((n) => n.id),
     nd: [...game.dirtyNodes].filter((n) => !n.dead).map((n) => [n.id, Math.ceil(n.amount)]),
+    // Deer that stepped to another tile (every deer away from home in a full snapshot).
+    dm: (full ? game.herd().filter((n) => n.hx !== undefined && (n.tx !== n.hx || n.ty !== n.hy)) : [...game.movedDeer])
+      .filter((n) => !n.dead).map((n) => [n.id, n.tx, n.ty]),
     // Arrows home in on a target; catapult stones (target 0) carry their height instead.
     pr: game.projectiles.map((p) => (p.stone ? [Math.round(p.x), Math.round(p.y), 0, Math.round(p.h)] : [Math.round(p.x), Math.round(p.y), p.target.id])),
     pl: game.players.map((p) => ({
@@ -55,12 +60,13 @@ function makeSnapshot(game) {
       tk: Object.keys(p.techs),
     })),
     mk: Object.fromEntries(Object.entries(game.market).map(([k, v]) => [k, r2(v)])),
-    ev: game.events.filter((ev) => ev.type === 'alert' || ev.type === 'built' || ev.type === 'defeated' || ev.type === 'researched' || ev.type === 'captured' || ev.type === 'council' || ev.type === 'siege' || ev.type === 'impact' || ev.type === 'sheltered' || ev.type === 'unsheltered' || ev.type === 'farm')
+    ev: game.events.filter((ev) => ev.type === 'alert' || ev.type === 'built' || ev.type === 'upgraded' || ev.type === 'defeated' || ev.type === 'researched' || ev.type === 'captured' || ev.type === 'council' || ev.type === 'siege' || ev.type === 'impact' || ev.type === 'sheltered' || ev.type === 'unsheltered' || ev.type === 'farm' || ev.type === 'cheat')
       .map((ev) => ({ ...ev, x: ev.x && Math.round(ev.x), y: ev.y && Math.round(ev.y) })),
     over: game.over,
   };
   game.depleted.length = 0;
   game.dirtyNodes.clear();
+  game.movedDeer.clear();
   game.events.length = 0;
   return snap;
 }
@@ -93,13 +99,20 @@ function applySnapshot(game, s) {
       en.inside = d.in || 0;
       en.carry = d.c ? { res: d.c[0], amount: d.c[1] } : { res: null, amount: 0 };
       en.order = d.r ? { type: d.r[0], target: d.r[1] ? { res: d.r[1] } : null } : null;
-      if (d.cw) { en.crew = Array(d.cw[0]).fill(0); en.manned = !!d.cw[1]; }
+      en.sgt = d.sq || 0; en.formation = d.fm || undefined; en.boost = d.bs || 0;
+      if (d.cw) {
+        en.crew = Array(d.cw[0]).fill(0); en.manned = !!d.cw[1]; en.pulled = !!d.cw[2]; en.mode = d.cw[3] ? 'attack' : 'move';
+        en.switching = d.cw[4] ? { to: d.cw[4][0] ? 'attack' : 'move', t: d.cw[4][1] } : null;
+      }
     } else {
+      if (en.type !== d.t) game.reshapeBuilding(en, d.t, d.tx, d.ty); // a House grew
+      en.upgrading = d.ug || 0;
       en.complete = !!d.c;
       en.progress = d.p;
       en.queue = d.q.map(([type, progress, f]) => (f ? { type, progress, female: f === 2 } : { type, progress }));
       en.rally = d.ry ? { x: d.ry[0], y: d.ry[1] } : null;
-      en.blocked = d.b === 2 ? 'men' : !!d.b;
+      en.blocked = d.b === 4 ? 'room' : d.b === 3 ? 'staff' : d.b === 2 ? 'men' : !!d.b;
+      en.staff = Array(d.sf || 0).fill(0); // only the count is shown
       en.recruits = Array(d.rc || 0).fill(0); // only the count is shown
       en.worker = d.wk ? 1 : null;
       en.research = d.rs ? { tech: d.rs[0], progress: d.rs[1] } : null;
@@ -107,6 +120,12 @@ function applySnapshot(game, s) {
       en.guest = d.gs || 0;
       if (d.fd) { en.food = d.fd[0]; en.replant = !!d.fd[1]; en.waiting = !!d.fd[2]; }
     }
+  }
+  // Squads: each sergeant's list of soldiers, from the soldiers' own sergeant ids.
+  for (const en of game.entities) if (en.squad) en.squad = [];
+  for (const en of game.entities) {
+    const sg = en.entity === 'unit' && en.sgt && game.byId.get(en.sgt);
+    if (sg && sg.squad) sg.squad.push(en.id);
   }
   if (s.full === false) for (const id of s.gone || []) { const en = game.byId.get(id); if (en) game.kill(en, null); }
   else for (const en of game.entities) if (!seen.has(en.id)) game.kill(en, null);
@@ -116,6 +135,13 @@ function applySnapshot(game, s) {
   if (!game.nodeById) game.nodeById = new Map(game.map.nodes.map((n) => [n.id, n]));
   for (const id of s.dep) { const n = game.nodeById.get(id); if (n && !n.dead) game.depleteNode(n); }
   for (const [id, amt] of s.nd) { const n = game.nodeById.get(id); if (n) n.amount = amt; }
+  for (const [id, tx, ty] of s.dm || []) {
+    const n = game.nodeById.get(id);
+    if (!n || n.dead || (n.tx === tx && n.ty === ty)) continue;
+    // A deer more than a step away (just joined, or a missed update) appears there at once.
+    if (Math.max(Math.abs(n.tx - tx), Math.abs(n.ty - ty)) > 1) { n.x = (tx + 0.5) * TILE; n.y = (ty + 0.5) * TILE; }
+    game.moveNode(n, tx, ty);
+  }
 
   game.projectiles = s.pr.map(([x, y, tid, h]) => (tid === 0 ? { x, y, stone: true, h } : { x, y, target: game.byId.get(tid) })).filter((p) => p.stone || p.target);
   s.pl.forEach((p, i) => {
@@ -127,6 +153,7 @@ function applySnapshot(game, s) {
       // A finished tech can change unit stats (Handcarts make villagers faster).
       for (const k of [...game.defCache.keys()]) if (k.startsWith(i + ':')) game.defCache.delete(k);
       for (const u of game.entities) if (u.entity === 'unit' && u.owner === i) u.def = game.unitDef(i, u.type, u.mount);
+      game.refreshBuildingHp(i); // University research raises building health
     }
   });
   if (s.mk) game.market = s.mk;
@@ -145,6 +172,7 @@ function interpolate(game, dt) {
     u.anim += dt;
     if (u.attackAnim > 0) u.attackAnim -= dt;
   }
+  game.animateDeer(dt);
 }
 
 class NetClient {
@@ -177,9 +205,9 @@ function netCommands(net, game, pid) {
   return {
     smart(units, x, y, target) {
       send('smart', { u: ids(units), x, y, tg: target ? target.id : null });
-      return target ? (target.entity === 'node' ? 'gather' : game.isEnemy(pid, target.owner) ? 'attack' : target.def && target.def.horse ? 'mount' : target.def && target.def.siege ? 'crew' : target.def && target.def.enlist ? 'enlist' : target.entity === 'unit' ? 'haul' : 'build') : 'move';
+      return target ? (target.entity === 'node' ? 'gather' : game.isEnemy(pid, target.owner) ? 'attack' : target.def && target.def.sergeant && target.owner === pid ? 'squad' : target.def && target.def.horse ? 'mount' : target.def && target.def.siege ? 'crew' : target.def && (target.def.staff || (target.def.upgrade && target.hp >= target.maxHp && game.upgradeSpot(target))) && target.complete ? 'staff' : target.def && target.def.enlist ? 'enlist' : target.entity === 'unit' ? 'haul' : 'build') : 'move';
     },
-    move(units, x, y, attackMove) { send('move', { u: ids(units), x, y, am: !!attackMove }); },
+    move(units, x, y, attackMove, face) { send('move', { u: ids(units), x, y, am: !!attackMove, ...(face ? { fx: face.x, fy: face.y } : {}) }); },
     stop(units) { send('stop', { u: ids(units) }); },
     dismount(units) { send('dismount', { u: ids(units) }); },
     shelter(units, b) { send('shelter', { u: ids(units), b: b.id }); },
@@ -211,9 +239,15 @@ function netCommands(net, game, pid) {
       return { ok: true };
     },
     release(b) { send('release', { b: b.id }); },
+    callStaff(b) { send('callStaff', { b: b.id }); return { ok: true }; },
+    releaseStaff(b) { send('releaseStaff', { b: b.id }); },
+    siegeMode(units, mode) { send('siegeMode', { u: ids(units), mode }); },
+    formation(units, f) { send('formation', { u: ids(units), f }); },
+    fillSquad(units) { send('fillSquad', { u: ids(units) }); },
+    leaveSquad(units) { send('leaveSquad', { u: ids(units) }); },
     cancel(b, i) { send('cancel', { b: b.id, i }); },
     research(b, tech) {
-      const p = game.players[pid], cost = TECHS[tech].cost;
+      const p = game.players[pid], cost = game.techCost(pid, tech);
       if (!canAfford(p.res, cost)) return { error: 'Not enough resources' };
       if (b.research) return { error: 'Already researching' };
       pay(p.res, cost);
@@ -232,6 +266,7 @@ function netCommands(net, game, pid) {
     },
     rally(b, x, y, target) { b.rally = { x, y }; send('rally', { b: b.id, x, y, tg: target ? target.id : null }); },
     del(e) { send('delete', { id: e.id }); },
-    chat(text) { net.send({ t: 'chat', text }); },
+    chat(text, team) { net.send({ t: 'chat', text, team: !!team }); },
+    cheat(text) { send('cheat', { text: String(text) }); return { ok: true }; },
   };
 }

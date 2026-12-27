@@ -6,7 +6,7 @@ const GRID_CELL = 8; // tiles per side of an entity bucket
 const CREW_REACH = 3 * TILE; // how close a crew member must stand for a siege engine to work
 
 class Game {
-  constructor({ seed = 1, empires = ['aldermark', 'valmont'], difficulty = 'normal', ai = [false, true], teams, viewer, battle, realm, start } = {}) {
+  constructor({ seed = 1, empires = ['aldermark', 'valmont'], difficulty = 'normal', ai = [false, true], teams, viewer, battle, realm, start, maxPop, fog, colors, leaders, cheats } = {}) {
     if (empires.length < 2 || empires.length > MAX_PLAYERS) throw new Error(`A game needs 2-${MAX_PLAYERS} players`);
     // Players on the same team are allies; by default everyone fights alone.
     teams = teams || empires.map((_, i) => i + 1);
@@ -17,8 +17,11 @@ class Game {
     this.map = this.realm ? generateRealm(seed, { size: this.realm.size, players: empires.length }) : generateMap(seed);
     // Battle mode (from the world map): armies only, no economy. battle = { armies: [{ units: {type: n}, leader }] }
     this.battle = battle || null;
-    // Starting forces chosen in the menu (see START_PRESETS); null is the usual start.
-    this.start = battle ? null : cleanStartForces(start);
+    // Population limit chosen in the menu: one number for everyone, or one per player.
+    const limitOf = (id) => cleanMaxPop(Array.isArray(maxPop) ? maxPop[id] : maxPop);
+    // Starting forces chosen in the menu (see START_PRESETS): the same for everyone, or an
+    // array with one entry per player. null is the usual start. Never more than the player's limit.
+    const startOf = (id) => (battle ? null : cleanStartForces(Array.isArray(start) ? start[id] : start, limitOf(id) - 2));
     this.time = 0;
     this.nextId = 1;
     this.entities = [];
@@ -34,19 +37,26 @@ class Game {
     this.visionT = 0;
     this.lastAlert = {};
     this.dirtyNodes = new Set(); // nodes whose amount changed (for network sync)
+    this.movedDeer = new Set(); // deer that stepped to another tile (for network sync)
     // Whose eyes the fog of war uses: the first human by default, -1 for no fog.
     this.viewer = viewer !== undefined ? viewer : ai.indexOf(false);
+    // Fog of war mode chosen in the menu (FOG_MODES): explore, reveal or dark.
+    this.fog = cleanFog(fog);
+    // Cheat codes allowed in this game (menu option; the host's choice in multiplayer).
+    this.cheats = !!cheats;
     this.defCache = new Map();
     this.pathCache = new Map(); // recent long paths, shared by nearby units
     this.market = { ...MARKET.base }; // gold per lot, shared by everyone
 
-    const usedColors = [];
+    // Banner colors picked in the menu (colors[i], or null for the empire's own); never two the same.
+    const banner = resolveColors(empires, colors || []);
     this.players = empires.map((key, id) => ({
-      id, empireKey: key, empire: EMPIRES[key], trim: EMPIRES[key].trim, team: teams[id],
-      // Players sharing an empire get distinct banner colors.
-      color: pickColor(EMPIRES[key].color, usedColors),
+      id, empireKey: key, empire: EMPIRES[key], trim: trimFor(banner[id], EMPIRES[key].trim), team: teams[id],
+      color: banner[id],
+      // The leader's name picked in the menu, or the empire's own leader.
+      leader: cleanLeaderName((leaders || [])[id]) || EMPIRES[key].leader,
       res: { ...START_RES }, techs: {},
-      pop: 0, popCap: 0, defeated: false, ai: ai[id],
+      pop: 0, popCap: 0, maxPop: limitOf(id), start: startOf(id), defeated: false, ai: ai[id],
       stats: { trained: 0, killed: 0, lost: 0, gathered: 0, built: 0 },
     }));
     // The Free Lords hold every town nobody has taken yet. They only defend themselves.
@@ -67,7 +77,7 @@ class Game {
       const s = this.map.starts[p.id];
       const tc = this.addBuilding(p.id, 'towncenter', s.x - 2, s.y - 2, true);
       const toCenter = Math.atan2(this.map.h * TILE / 2 - tc.y, this.map.w * TILE / 2 - tc.x);
-      if (this.start) this.addStartForces(p, tc, toCenter);
+      if (p.start) this.addStartForces(p, tc, toCenter);
       else {
         // Two men and two women to work the land, and the leader: the player in the game.
         for (let i = 0; i < 4; i++) {
@@ -76,7 +86,7 @@ class Game {
         }
       }
       p.leaderId = this.addUnit(p.id, 'leader', tc.x + Math.cos(toCenter) * 4 * TILE, tc.y + Math.sin(toCenter) * 4 * TILE).id;
-      if (this.realm && !this.start) this.addGroup(p.id, ROYAL_GUARD_REALM, tc.x + Math.cos(toCenter) * 6 * TILE, tc.y + Math.sin(toCenter) * 6 * TILE);
+      if (this.realm && !p.start) this.addGroup(p.id, ROYAL_GUARD_REALM, tc.x + Math.cos(toCenter) * 6 * TILE, tc.y + Math.sin(toCenter) * 6 * TILE);
     }
     if (this.realm) this.setupRealm();
     this.ais = this.players.map((p) => (p.ai ? new AIController(this, p.id) : null));
@@ -136,6 +146,18 @@ class Game {
       tc.site = s.id;
       this.siteTC[s.id] = tc.id;
     }
+    // Who the viewer believes holds each town (-1: never seen it, so it looks like any other town).
+    // Players start at random places, so the others' capitals stay hidden until someone finds them.
+    this.siteKnown = map.sites.map((s) => (this.viewerAlly(s.capital) ? s.capital : -1));
+  }
+  // Is this player the viewer or the viewer's ally?
+  viewerAlly(pid) { return pid >= 0 && this.viewer >= 0 && this.players[pid] && !this.players[pid].neutral && this.isAlly(pid, this.viewer); }
+  // Who the viewer knows to hold a town: the real holder once the town has been seen, -1 before.
+  // With no fog (or no viewer, on the server) everything is known.
+  knownOwner(site) {
+    const o = this.provinceOwner(site);
+    if (!this.siteKnown || this.viewer < 0 || this.fog === 'reveal' || this.viewerAlly(o)) return o;
+    return this.siteKnown[site];
   }
 
   // Place a block of troops around a point.
@@ -155,10 +177,10 @@ class Game {
   // The starting forces chosen in the menu: men and women in rings around the Town Center,
   // soldiers in a block between it and the middle of the map.
   addStartForces(p, tc, toCenter) {
-    const { men, women, army } = this.start;
+    const { men, women, army } = p.start;
     // A big start comes with houses enough for everyone (and room for 5 more), so the
     // Town Center can still train villagers.
-    const people = men + women + Object.values(army).reduce((a, n) => a + n, 0) + 1;
+    const people = men + women + Object.values(army).reduce((a, n) => a + n, 0) + 2; // + the leader and their horse
     let houses = Math.ceil((people + 5 - (tc.def.pop || 0)) / BUILDINGS.house.pop);
     for (let r = 4; r < 14 && houses > 0; r++) {
       for (let dy = -r; dy <= r && houses > 0; dy += 3) for (let dx = -r; dx <= r && houses > 0; dx += 3) {
@@ -235,7 +257,7 @@ class Game {
     if (winTeam !== null && !this.over) {
       const winner = this.players.find((p) => p.team === winTeam && !p.defeated);
       this.over = { winner: winner.id, team: winTeam, time: this.time,
-        reason: `The World Council of ${year} elects ${winner.name || winner.empire.leader} World Leader (${v.byTeam.get(winTeam)} of ${v.total} votes)` };
+        reason: `The World Council of ${year} elects ${winner.name || this.leaderName(winner.id)} World Leader (${v.byTeam.get(winTeam)} of ${v.total} votes)` };
     }
   }
   realmStep(dt) {
@@ -288,6 +310,7 @@ class Game {
     b.siege = 0;
     this.ejectGuest(b);
     if (to !== this.neutral) this.players[to].stats.built++;
+    if (this.siteKnown && (this.viewerAlly(prev) || this.viewerAlly(to))) this.siteKnown[b.site] = to;
     this.events.push({ type: 'captured', site: b.site, owner: to, prev, x: b.x, y: b.y });
   }
 
@@ -337,31 +360,44 @@ class Game {
     if (!d) {
       const mods = this.players[pid].empire.mods;
       d = { ...UNITS[type], type, mount };
-      d.speed *= (mods.unitSpeed || {})[type] || 1;
+      // A sergeant gets the same empire bonuses and weaknesses as his soldiers.
+      const mod = (m) => (m || {})[type] || (m || {})[UNITS[type].sergeant] || 0;
+      d.speed *= mod(mods.unitSpeed) || 1;
       if (d.worker) d.speed *= this.techEffect(pid, 'speed');
+      // Blacksmith research: soldiers and horses by class, plus an empire's own research by unit type.
+      const own = this.unitTech(pid, type);
+      d.atk += own.atk; d.armor += own.armor; d.range += own.range; d.speed *= own.speed; d.sight += own.sight;
       if (mount) {
         // The rider adds the horse's hp and armour and moves at the horse's pace.
-        const h = UNITS[mount];
+        const h = UNITS[mount], ht = this.unitTech(pid, mount);
         d.hp += h.hp;
-        d.armor += h.armor;
-        d.speed = h.speed * 0.93;
+        d.armor += h.armor + ht.armor;
+        d.speed = h.speed * ht.speed * 0.93;
         d.sight += 1;
         d.tags = [...d.tags.filter((t) => t !== 'infantry'), 'cavalry'];
       }
       d.speed *= UNIT_SPEED;
-      d.hp = Math.round(d.hp * ((mods.unitHp || {})[type] || 1));
-      d.range += (mods.unitRange || {})[type] || 0;
-      const cm = (mods.unitCost || {})[type] || 1;
+      d.hp = Math.round(d.hp * (mod(mods.unitHp) || 1));
+      d.range += mod(mods.unitRange);
+      const cm = mod(mods.unitCost) || 1;
       d.cost = Object.fromEntries(Object.entries(d.cost).map(([k, v]) => [k, Math.round(v * cm)]));
-      if (type === 'leader') d.name = this.players[pid].empire.leader;
+      if (type === 'leader') d.name = this.leaderName(pid);
       this.defCache.set(key, d);
     }
     return d;
   }
+  // The name of a player's leader (older saves have none stored: the empire's own leader).
+  leaderName(pid) { const p = this.players[pid]; return p.leader || p.empire.leader; }
   buildingCost(pid, type) {
     const mods = (this.players[pid].empire.mods.buildCost || {})[type] || {};
     const cost = {};
     for (const k in BUILDINGS[type].cost) cost[k] = Math.round(BUILDINGS[type].cost[k] * (mods[k] || 1));
+    return cost;
+  }
+  // What repairing `hp` health of building b costs its owner (fractions allowed).
+  repairCost(b, hp) {
+    const full = this.buildingCost(b.owner, b.type), cost = {};
+    for (const k in full) cost[k] = (full[k] * REPAIR_COST * hp) / b.maxHp;
     return cost;
   }
   buildTime(pid, type) {
@@ -389,16 +425,87 @@ class Game {
     }
     return v;
   }
+  // Which Blacksmith class a unit type belongs to: 'melee', 'ranged', 'horse' or null (villagers, siege).
+  unitClass(type) {
+    const d = UNITS[type];
+    if (!d || d.worker || d.siege) return null;
+    if (d.horse) return 'horse';
+    return d.projectile ? 'ranged' : 'melee';
+  }
+  // What a player's Blacksmith research adds to a unit type: atk, armor and range add, speed multiplies.
+  unitTech(pid, type) {
+    const out = { atk: 0, armor: 0, range: 0, speed: 1, sight: 0 };
+    const keys = [type, UNITS[type] && UNITS[type].sergeant, this.unitClass(type), 'all'].filter(Boolean);
+    for (const t in this.players[pid].techs) {
+      const u = TECHS[t].effect.unit;
+      if (!u) continue;
+      for (const k of keys) {
+        const e = u[k];
+        if (!e) continue;
+        out.atk += e.atk || 0; out.armor += e.armor || 0; out.range += e.range || 0; out.speed *= e.speed || 1; out.sight += e.sight || 0;
+      }
+    }
+    return out;
+  }
+  // What a player's University research adds to buildings: hp multiplies, armor/atk/range add,
+  // buildSpeed multiplies.
+  buildingTech(pid) {
+    const out = { hp: 1, armor: 0, atk: 0, range: 0, buildSpeed: 1 };
+    const p = this.players[pid];
+    if (!p) return out;
+    for (const t in p.techs) {
+      const e = TECHS[t].effect;
+      if (e.building) { out.hp *= e.building.hp || 1; out.armor += e.building.armor || 0; }
+      if (e.defense) { out.atk += e.defense.atk || 0; out.range += e.defense.range || 0; }
+      if (e.buildSpeed) out.buildSpeed *= e.buildSpeed;
+    }
+    return out;
+  }
+  buildingMaxHp(pid, type) { return Math.round(BUILDINGS[type].hp * this.buildingTech(pid).hp); }
+  buildingArmor(b) { return (b.def.armor || 0) + this.buildingTech(b.owner).armor; }
+  // A shooting building's attack with the owner's University research.
+  buildingAttack(b) {
+    const a = b.def.attack, bt = this.buildingTech(b.owner);
+    return bt.atk || bt.range ? { ...a, atk: a.atk + bt.atk, range: a.range + bt.range } : a;
+  }
+  // Give a player's buildings their (new) health limit, keeping each one's share of health.
+  refreshBuildingHp(pid) {
+    for (const b of this.entities) {
+      if (b.entity !== 'building' || b.owner !== pid || b.dead) continue;
+      const max = this.buildingMaxHp(pid, b.type);
+      if (max === b.maxHp) continue;
+      b.hp = Math.max(1, (b.hp * max) / b.maxHp);
+      b.maxHp = max;
+    }
+  }
+  // A tech's cost for this player's empire (some empires pay less or more for some research).
+  techCost(pid, tech) {
+    const m = (this.players[pid].empire.mods.techCost || {})[tech] || 1;
+    return Object.fromEntries(Object.entries(TECHS[tech].cost).map(([k, v]) => [k, Math.round(v * m)]));
+  }
+  // Whether this player's empire can ever research a tech (own techs, and ones an empire lacks).
+  techAllowed(pid, tech) {
+    const p = this.players[pid], def = TECHS[tech];
+    return (!def.empire || p.empireKey === def.empire) && !(p.empire.mods.noTech || []).includes(tech);
+  }
   // Techs a building can research right now (not done, not under way, prerequisites met).
   researchable(b) {
     const p = this.players[b.owner];
-    return Object.keys(TECHS).filter((t) => TECHS[t].at === b.type && !p.techs[t] && (!TECHS[t].requires || p.techs[TECHS[t].requires]) &&
+    return Object.keys(TECHS).filter((t) => TECHS[t].at === b.type && !p.techs[t] && this.techAllowed(b.owner, t) && (!TECHS[t].requires || p.techs[TECHS[t].requires]) &&
       !this.entities.some((e) => e.entity === 'building' && e.owner === b.owner && !e.dead && e.research && e.research.tech === t));
   }
   trainable(b) {
     if (!b.def.trains) return [];
-    return b.def.trains.map((t) => (t === '@unique' ? this.players[b.owner].empire.unique : t));
+    const unique = this.players[b.owner].empire.unique;
+    return b.def.trains.map((t) => (t === '@unique' ? unique : t === '@uniquesgt' ? SERGEANTS[unique] : t)).filter((t) => UNITS[t]);
   }
+  // Why a player can't train this unit yet ('' when they can): some units need research first.
+  unitLockReason(pid, type) {
+    const tech = UNITS[type] && UNITS[type].requiresTech;
+    if (!tech || this.players[pid].techs[tech]) return '';
+    return `Requires ${TECHS[tech].name} research at the ${BUILDINGS[TECHS[tech].at].name}`;
+  }
+  unitUnlocked(pid, type) { return !this.unitLockReason(pid, type); }
   // A man costs more than a woman: he can enlist at the Barracks.
   manCost(pid) {
     const cm = (this.players[pid].empire.mods.unitCost || {}).peasant || 1;
@@ -414,10 +521,20 @@ class Game {
   buildingUnlocked(pid, type) { return !this.lockReason(pid, type); }
   // Why a player can't build this yet ('' when they can): a building first, then a research.
   lockReason(pid, type) {
-    const def = BUILDINGS[type];
-    if (def.requires && !this.hasBuilding(pid, def.requires)) return `Requires ${BUILDINGS[def.requires].name}` + (def.requiresTech ? ` and ${TECHS[def.requiresTech].name} research there` : '');
+    const def = BUILDINGS[type], rr = def.requiresResearch;
+    const done = rr ? this.researchDone(pid, rr.at) : 0;
+    const some = rr ? `${rr.count} researches done at the ${BUILDINGS[rr.at].name}` : '';
+    const tech = def.requiresTech && !this.players[pid].techs[def.requiresTech] && TECHS[def.requiresTech];
+    if (def.requires && !this.hasBuilding(pid, def.requires)) return `Requires ${BUILDINGS[def.requires].name}` +
+      (tech ? ` and ${tech.name} research ${tech.at === def.requires ? 'there' : `at the ${BUILDINGS[tech.at].name}`}` : '') + (rr ? ` with ${some}` : '');
     if (def.requiresTech && !this.players[pid].techs[def.requiresTech]) return `Requires ${TECHS[def.requiresTech].name} research at the ${BUILDINGS[TECHS[def.requiresTech].at].name}`;
+    if (rr && done < rr.count) return `Requires ${some} (${done} of ${rr.count} done)`;
     return '';
+  }
+  // How many researches a player has finished at one kind of building.
+  researchDone(pid, at) {
+    const techs = this.players[pid].techs;
+    return Object.keys(techs).filter((t) => techs[t] && TECHS[t].at === at).length;
   }
 
   // ---------- entity creation ----------
@@ -425,13 +542,15 @@ class Game {
     const def = this.unitDef(pid, type, mount);
     const u = {
       id, entity: 'unit', type, def, mount, owner: pid, x, y, hp: def.hp, maxHp: def.hp,
-      radius: def.siege ? 12 : def.tags.includes('cavalry') || def.horse ? 10 : 7, order: null, path: [], finalPoint: null,
+      radius: def.siege ? 16 : def.tags.includes('cavalry') || def.horse ? 10 : 7, order: null, path: [], finalPoint: null,
       carry: { res: null, amount: 0 }, cooldown: 0, scanT: Math.random() * 0.5, repathT: 0,
       facing: 1, moving: false, anim: Math.random() * 10, lastHit: -99, attackAnim: 0,
     };
     // The workforce is men and women in turn.
     if (def.worker) { const p = this.players[pid]; u.female = (p.workers = (p.workers || 0) + 1) % 2 === 0; }
-    if (def.siege) { u.crew = []; u.manned = false; }
+    if (def.siege) { u.crew = []; u.manned = false; u.horse = 0; u.pulled = false; u.mode = 'move'; u.switching = null; }
+    if (def.sergeant) u.squad = [];
+    u.sgt = 0; // the sergeant whose squad this soldier is in
     this.entities.push(u);
     this.byId.set(u.id, u);
     return u;
@@ -443,9 +562,10 @@ class Game {
       id, entity: 'building', type, def, owner: pid, tx, ty, size: def.size,
       x: (tx + def.size / 2) * TILE, y: (ty + def.size / 2) * TILE,
       x0: tx * TILE, y0: ty * TILE, x1: (tx + def.size) * TILE, y1: (ty + def.size) * TILE,
-      maxHp: def.hp, hp: complete ? def.hp : Math.max(1, def.hp * 0.1), complete, progress: complete ? 1 : 0,
-      queue: [], research: null, rally: null, cooldown: 0, worker: null, lastHit: -99, blocked: false, guest: 0, recruits: [],
+      maxHp: this.buildingMaxHp(pid, type), hp: 0, complete, progress: complete ? 1 : 0,
+      queue: [], research: null, rally: null, cooldown: 0, worker: null, lastHit: -99, blocked: false, guest: 0, recruits: [], staff: [],
     };
+    b.hp = complete ? b.maxHp : Math.max(1, b.maxHp * 0.1);
     for (let y = ty; y < ty + def.size; y++) for (let x = tx; x < tx + def.size; x++) {
       const i = y * this.map.w + x;
       this.occupied[i] = b.id;
@@ -537,10 +657,13 @@ class Game {
 
   canMount(u) { return u.entity === 'unit' && !u.dead && !u.mount && !u.def.horse && !u.def.siege && u.type !== 'leader'; }
 
-  // ---------- siege engines and their crews ----------
-  // Men-at-arms and archers on foot can crew a catapult. Riders must dismount first.
+  // ---------- siege engines, their crews and horses ----------
+  // Two swordsmen on foot crew a catapult: without them it cannot shoot or switch modes.
+  // A riderless heavy horse pulls it: without one it cannot move. Riders must dismount first.
   canCrew(u) { return u.entity === 'unit' && !u.dead && !u.mount && SIEGE_CREW.includes(u.type); }
   isCrewOf(u, cat) { return !!u && !u.dead && u.order && u.order.type === 'crew' && u.order.target === cat; }
+  canHitch(h) { return !!h && h.entity === 'unit' && !h.dead && h.type === SIEGE_HORSE; }
+  isHitchedTo(h, cat) { return !!h && !h.dead && h.order && h.order.type === 'hitch' && h.order.target === cat; }
 
   // Send the nearest free soldiers to the empty seats of a siege engine.
   cmdCrew(units, cat) {
@@ -555,21 +678,38 @@ class Game {
     }
     return picked;
   }
-  pruneCrew(cat) { cat.crew = cat.crew.filter((id) => this.isCrewOf(this.byId.get(id), cat)); }
+  // Put the nearest heavy horse in front of a siege engine that has none.
+  cmdHitch(units, cat) {
+    if (!cat || cat.dead || !cat.def.siege) return null;
+    this.pruneCrew(cat);
+    if (cat.horse) return null;
+    const h = units.filter((u) => this.canHitch(u) && u.owner === cat.owner)
+      .sort((a, b) => dist(a.x, a.y, cat.x, cat.y) - dist(b.x, b.y, cat.x, cat.y))[0];
+    if (!h) return null;
+    this.setOrder(h, { type: 'hitch', target: cat });
+    cat.horse = h.id;
+    return h;
+  }
+  pruneCrew(cat) {
+    cat.crew = cat.crew.filter((id) => this.isCrewOf(this.byId.get(id), cat));
+    if (cat.horse && !this.isHitchedTo(this.byId.get(cat.horse), cat)) cat.horse = 0;
+  }
   leaveCrew(u) {
     const cat = u.order && u.order.target;
-    if (cat && cat.crew) cat.crew = cat.crew.filter((id) => id !== u.id);
+    if (!cat || !cat.crew) return;
+    if (u.order.type === 'hitch') { if (cat.horse === u.id) cat.horse = 0; } else cat.crew = cat.crew.filter((id) => id !== u.id);
   }
   // Ordering a siege engine together with its own crew moves the engine; the crew follows it.
   withoutCrew(units) {
-    return units.filter((u) => !(u.order && u.order.type === 'crew' && units.includes(u.order.target)));
+    return units.filter((u) => !(u.order && (u.order.type === 'crew' || u.order.type === 'hitch') && units.includes(u.order.target)));
   }
 
   // Where crew member i stands: behind the engine, one on each side. If trees or a wall
-  // are in the way, beside or in front of it instead.
+  // are in the way, beside or in front of it instead. The horse stands in front.
   crewSeat(cat, i) {
     const side = i === 0 ? -1 : 1, f = cat.facing;
-    const spots = [[-f * 20, side * 11], [0, side * 20], [f * 20, side * 11], [-f * 20, -side * 11], [0, -side * 20]];
+    const spots = i < 0 ? [[f * 50, 0], [f * 42, 22], [f * 42, -22], [0, 30], [0, -30]]
+      : [[-f * 32, side * 16], [0, side * 28], [f * 32, side * 16], [-f * 32, -side * 16], [0, -side * 28]];
     for (const [dx, dy] of spots) {
       const x = cat.x + dx, y = cat.y + dy;
       if (Pathfinder.passable(this.map, Math.floor(x / TILE), Math.floor(y / TILE))) return { x, y };
@@ -577,12 +717,13 @@ class Game {
     return { x: cat.x, y: cat.y };
   }
 
+  // A crew member or the horse keeps its place at the engine (order 'crew' or 'hitch').
   doCrew(u, o, dt) {
-    const cat = o.target;
-    if (!cat || cat.dead || cat.owner !== u.owner || !cat.crew.includes(u.id)) { this.setOrder(u, null); return; }
-    const seat = this.crewSeat(cat, cat.crew.indexOf(u.id));
+    const cat = o.target, horse = o.type === 'hitch';
+    if (!cat || cat.dead || cat.owner !== u.owner || (horse ? cat.horse !== u.id : !cat.crew.includes(u.id))) { this.setOrder(u, null); return; }
+    const seat = this.crewSeat(cat, horse ? -1 : cat.crew.indexOf(u.id));
     const d = dist(u.x, u.y, seat.x, seat.y);
-    if (d < 3) { u.facing = cat.facing; u.working = cat.moving || cat.attackAnim > 0; return; }
+    if (d < 3) { u.facing = cat.facing; u.working = cat.moving || cat.attackAnim > 0 || !!cat.switching; return; }
     if (d < 3 * TILE && !u.path.length) {
       const ox = u.x, oy = u.y;
       this.stepToward(u, seat.x, seat.y, dt);
@@ -600,13 +741,42 @@ class Game {
     if (this.follow(u, dt)) u.repathT = 0;
   }
 
-  // An engine works only while its full crew stands next to it.
+  // An engine shoots (and switches modes) only while its full crew stands next to it, and
+  // moves only while its horse is there too.
   updateCrew(cat) {
     this.pruneCrew(cat);
     let near = 0;
     for (const id of cat.crew) { const c = this.byId.get(id); if (dist(c.x, c.y, cat.x, cat.y) <= CREW_REACH) near++; }
     cat.manned = near >= cat.def.crew;
+    const h = cat.horse && this.byId.get(cat.horse);
+    cat.pulled = !!h && dist(h.x, h.y, cat.x, cat.y) <= CREW_REACH;
   }
+
+  // Start packing up (mode 'move') or setting up (mode 'attack'). Turning back halfway keeps
+  // the work done so far.
+  siegeMode(cat, mode) {
+    if (!cat || cat.dead || !cat.def.siege) return;
+    if (cat.switching) {
+      if (cat.switching.to !== mode) cat.switching = { to: mode, t: SIEGE_PACK_TIME - cat.switching.t };
+      return;
+    }
+    if (cat.mode !== mode) cat.switching = { to: mode, t: SIEGE_PACK_TIME };
+  }
+  // Mode buttons: set up where it stands, or pack up and wait for orders.
+  cmdSiegeMode(units, mode) {
+    for (const u of units) {
+      if (!u.def || !u.def.siege || u.dead) continue;
+      if (mode === 'attack' && u.order) this.setOrder(u, null);
+      this.siegeMode(u, mode);
+    }
+  }
+  // Can this siege engine roll right now? If not, it starts packing up when it was told to go.
+  siegeRolls(u) {
+    if (u.mode === 'move' && !u.switching) return u.pulled;
+    if (u.order && !u.order.auto) this.siegeMode(u, 'move');
+    return false;
+  }
+
   // ---------- shelter ----------
   // A leader can take shelter in their own Town Center or Castle: out of reach and healing fast,
   // while the building shoots more arrows. If the building falls or is taken, the leader is thrown out.
@@ -650,7 +820,8 @@ class Game {
   walkInto(u, b, dt) {
     if (this.edgeDist(u, b) <= INTERACT) return true;
     u.repathT -= dt;
-    if (this.edgeDist(u, b) < 1.5 * TILE) { this.stepToward(u, b.x, b.y, dt); return false; }
+    // Close by: straight at the door, unless something is in the way (then take the path).
+    if (this.edgeDist(u, b) < 1.5 * TILE && this.stepToward(u, b.x, b.y, dt)) return false;
     if (!u.path.length && u.repathT <= 0) {
       u.repathT = 0.8;
       this.pathToEntity(u, b);
@@ -658,6 +829,139 @@ class Game {
     }
     this.follow(u, dt);
     return false;
+  }
+
+  // ---------- workers in a Paddock or Siege Workshop, villagers upgrading a House ----------
+  // These buildings (BUILDINGS.x.staff) only produce while that many villagers, men or women,
+  // work inside. The workers stay villagers: they count as population and can be sent out again.
+  // A House or Big House (BUILDINGS.x.upgrade) takes villagers the same way, but once all its
+  // seats are full it grows into the next building and the villagers inside are used up.
+  seats(b) { return b.def.staff || (b.def.upgrade ? b.def.upgrade.workers : 0); }
+  canStaff(u, b) {
+    return !!u && !!b && u.entity === 'unit' && !u.dead && !!u.def.worker && !u.mount && !u.inside &&
+      b.entity === 'building' && !b.dead && b.owner === u.owner && b.complete && this.seats(b) > 0;
+  }
+  // Seats still free in b, less the villagers on their way.
+  staffWanted(b) {
+    const seats = this.seats(b);
+    if (!seats) return 0;
+    this.pruneStaff(b);
+    const coming = this.entities.filter((u) => u.entity === 'unit' && !u.dead && u.order && u.order.type === 'staff' && u.order.target === b).length;
+    return seats - b.staff.length - coming;
+  }
+  pruneStaff(b) { b.staff = b.staff.filter((id) => { const u = this.byId.get(id); return u && !u.dead && u.inside === b.id; }); }
+
+  // Send the nearest of these villagers to the free seats of b.
+  cmdStaff(units, b) {
+    const n = this.staffWanted(b);
+    if (n <= 0) return [];
+    const picked = units.filter((u) => this.canStaff(u, b) && !(u.order && u.order.type === 'staff'))
+      .sort((x, y) => dist(x.x, x.y, b.x, b.y) - dist(y.x, y.y, b.x, b.y)).slice(0, n);
+    for (const u of picked) this.setOrder(u, { type: 'staff', target: b });
+    return picked;
+  }
+
+  // Call workers: the nearest villagers, idle ones first, women before men (men can enlist).
+  cmdCallStaff(b) {
+    if (!b || !this.seats(b)) return { error: 'This building needs no workers' };
+    if (b.def.upgrade && !this.upgradeSpot(b)) return { error: `There is no room for a ${BUILDINGS[b.def.upgrade.to].name} here` };
+    if (this.staffWanted(b) <= 0) return { error: b.def.upgrade ? 'Enough villagers are already there or on their way' : 'Enough workers are already there or on their way' };
+    const pool = this.entities.filter((u) => this.canStaff(u, b) && !(u.order && (u.order.type === 'staff' || u.order.type === 'enlist')))
+      .sort((x, y) => (x.order ? 1 : 0) - (y.order ? 1 : 0) || (x.female ? 0 : 1) - (y.female ? 0 : 1) || dist(x.x, x.y, b.x, b.y) - dist(y.x, y.y, b.x, b.y));
+    if (!pool.length) return { error: 'You have no villagers on foot to send' };
+    const sent = this.cmdStaff(pool, b);
+    return { ok: true, sent: sent.length };
+  }
+
+  doStaff(u, o, dt) {
+    const b = o.target;
+    if (!this.canStaff(u, b)) { u.order = null; return; }
+    if (!this.walkInto(u, b, dt)) return;
+    this.pruneStaff(b);
+    if (b.staff.length >= this.seats(b)) { this.setOrder(u, null); return; } // somebody else was quicker
+    u.inside = b.id;
+    b.staff.push(u.id);
+    u.x = b.x; u.y = b.y;
+    u.path = [];
+    u.order = null;
+    this.releaseFarm(u);
+    this.events.push({ type: 'staffed', id: u.id, building: b.id, owner: u.owner });
+  }
+
+  // The workers in b come back out (button, or the building falls or is taken).
+  cmdReleaseStaff(b) { if (b && b.staff && b.staff.length) this.ejectStaff(b); }
+  ejectStaff(b) {
+    const ids = b.staff || [];
+    b.staff = [];
+    for (const id of ids) {
+      const u = this.byId.get(id);
+      if (u && !u.dead && u.inside === b.id) { u.inside = 0; this.putOutside(b, u); }
+    }
+  }
+
+  // Where the upgraded building of b would stand: [tx, ty], or null when there is no room. A
+  // bigger building grows around the old one, centred if it can, else shifted to a side.
+  upgradeSpot(b) {
+    const up = b.def.upgrade && BUILDINGS[b.def.upgrade.to];
+    if (!up) return null;
+    const grow = up.size - b.size;
+    if (grow <= 0) return [b.tx, b.ty];
+    const offs = [];
+    for (let oy = -grow; oy <= 0; oy++) for (let ox = -grow; ox <= 0; ox++) offs.push([ox, oy]);
+    offs.sort((p, q) => Math.abs(p[0] + grow / 2) + Math.abs(p[1] + grow / 2) - Math.abs(q[0] + grow / 2) - Math.abs(q[1] + grow / 2));
+    for (const [ox, oy] of offs) {
+      const tx = b.tx + ox, ty = b.ty + oy;
+      if (tx < 1 || ty < 1 || tx + up.size > this.map.w - 1 || ty + up.size > this.map.h - 1) continue;
+      let ok = true;
+      for (let y = ty; y < ty + up.size && ok; y++) for (let x = tx; x < tx + up.size && ok; x++) {
+        const i = y * this.map.w + x;
+        if (this.occupied[i] !== b.id && (this.map.block[i] !== B_FREE || this.occupied[i])) ok = false;
+      }
+      if (ok) return [tx, ty];
+    }
+    return null;
+  }
+
+  // All the villagers are inside: the House grows (after BUILDINGS.x.upgrade.time seconds).
+  updateUpgrade(b, dt) {
+    const up = b.def.upgrade;
+    this.pruneStaff(b);
+    if (b.staff.length < up.workers) { b.blocked = false; return; }
+    const spot = this.upgradeSpot(b);
+    if (!spot) { b.blocked = 'room'; return; }
+    b.blocked = false;
+    b.upgrading = (b.upgrading || 0) + dt / up.time;
+    if (b.upgrading < 1) return;
+    // The villagers inside are used up by the upgrade: not a loss.
+    for (const id of b.staff) { const u = this.byId.get(id); if (u) { u.dead = true; u.hp = 0; } }
+    b.staff = [];
+    b.upgrading = 0;
+    this.reshapeBuilding(b, up.to, spot[0], spot[1]);
+    this.events.push({ type: 'upgraded', owner: b.owner, btype: b.type, id: b.id, x: b.x, y: b.y });
+  }
+
+  // Turn building b into another type in place (also used by multiplayer clients).
+  reshapeBuilding(b, type, tx, ty) {
+    const def = BUILDINGS[type];
+    for (let y = b.ty; y < b.ty + b.size; y++) for (let x = b.tx; x < b.tx + b.size; x++) {
+      const i = y * this.map.w + x;
+      if (this.occupied[i] === b.id) { this.occupied[i] = 0; if (!b.def.walkable) this.map.block[i] = B_FREE; }
+    }
+    const frac = b.maxHp ? b.hp / b.maxHp : 1;
+    Object.assign(b, {
+      type, def, tx, ty, size: def.size,
+      x: (tx + def.size / 2) * TILE, y: (ty + def.size / 2) * TILE,
+      x0: tx * TILE, y0: ty * TILE, x1: (tx + def.size) * TILE, y1: (ty + def.size) * TILE,
+      maxHp: this.buildingMaxHp(b.owner, type), hp: 0,
+    });
+    b.hp = Math.max(1, b.maxHp * frac);
+    for (let y = ty; y < ty + def.size; y++) for (let x = tx; x < tx + def.size; x++) {
+      const i = y * this.map.w + x;
+      this.occupied[i] = b.id;
+      if (!def.walkable) this.map.block[i] = B_BUILDING;
+    }
+    if (this.pathCache) this.pathCache.clear();
+    if (!def.walkable) this.ejectUnits(b);
   }
 
   // ---------- enlisting ----------
@@ -712,6 +1016,7 @@ class Game {
   cmdReleaseRecruits(b) { if (b && b.recruits && b.recruits.length) this.ejectRecruits(b); }
 
   ejectRecruits(b) {
+    this.ejectStaff(b);
     const ids = b.recruits || [];
     b.recruits = [];
     for (const id of ids) {
@@ -761,8 +1066,14 @@ class Game {
     for (const u of units) {
       if (u.dead || u.entity !== 'unit') continue;
       // The same button releases a siege crew: from the engine, or one crew member.
-      if (u.def.siege) { for (const id of u.crew) { const c = this.byId.get(id); if (this.isCrewOf(c, u)) this.setOrder(c, null); } u.crew = []; continue; }
-      if (u.order && u.order.type === 'crew') { this.setOrder(u, null); continue; }
+      if (u.def.siege) {
+        for (const id of u.crew) { const c = this.byId.get(id); if (this.isCrewOf(c, u)) this.setOrder(c, null); }
+        const h = u.horse && this.byId.get(u.horse);
+        if (this.isHitchedTo(h, u)) this.setOrder(h, null);
+        u.crew = []; u.horse = 0;
+        continue;
+      }
+      if (u.order && (u.order.type === 'crew' || u.order.type === 'hitch')) { this.setOrder(u, null); continue; }
       if (!u.mount) continue;
       const ratio = u.hp / u.maxHp, mount = u.mount;
       const t = this.freeTileNear({ tx: Math.floor(u.x / TILE), ty: Math.floor(u.y / TILE), size: 1 }, u.x + TILE, u.y);
@@ -859,21 +1170,19 @@ class Game {
   }
 
   cmdAttack(units, target) {
-    for (const u of this.withoutCrew(units)) if (!u.def.horse) this.setOrder(u, { type: 'attack', target });
+    for (const u of this.withoutCrew(this.withSquads(units))) if (!u.def.horse) this.setOrder(u, { type: 'attack', target });
   }
 
   cmdStop(units) {
-    for (const u of this.withoutCrew(units)) this.setOrder(u, null);
+    for (const u of this.withoutCrew(this.withSquads(units))) this.setOrder(u, null);
   }
 
-  cmdMove(units, x, y, attackMove = false) {
-    units = this.withoutCrew(units);
-    // Spread the group in a loose square formation around the target point.
+  // facing (optional, {x, y}): the way the group should face once there, e.g. from a right-drag.
+  cmdMove(units, x, y, attackMove = false, facing = null) {
+    units = this.withoutCrew(this.withSquads(units));
     const n = units.length;
-    const cols = Math.ceil(Math.sqrt(n));
-    const spacing = 22;
+    if (!n) return;
     const cx = units.reduce((s, u) => s + u.x, 0) / n, cy = units.reduce((s, u) => s + u.y, 0) / n;
-    const order = units.slice().sort((a, b) => dist(a.x, a.y, x, y) - dist(b.x, b.y, x, y));
     // A long march: find the way once for the whole group, and let everyone fall in behind.
     let shared = null;
     if (n > 1 && dist(cx, cy, x, y) > 24 * TILE) {
@@ -884,25 +1193,249 @@ class Game {
       const path = Pathfinder.find(this.map, gx, gy, { x0: tx, y0: ty, x1: tx, y1: ty }, Pathfinder.passable(this.map, tx, ty) ? 0 : 1);
       if (path.length) shared = { from: [gx, gy], path };
     }
-    order.forEach((u, i) => {
-      let px = x, py = y;
-      if (n > 1) {
-        // Keep relative formation for nearby groups, otherwise use a grid.
-        const r = Math.floor(i / cols), c = i % cols;
-        px = x + (c - (cols - 1) / 2) * spacing;
-        py = y + (r - (Math.ceil(n / cols) - 1) / 2) * spacing;
-        if (dist(cx, cy, x, y) < 3 * TILE) { px = x + (u.x - cx) * 0.6; py = y + (u.y - cy) * 0.6; }
-      }
-      px = clamp(px, 4, this.map.w * TILE - 4);
-      py = clamp(py, 4, this.map.h * TILE - 4);
-      this.setOrder(u, { type: attackMove ? 'attackMove' : 'move', x: px, y: py }, shared);
+    const fl = facing ? Math.hypot(facing.x, facing.y) : 0;
+    const face = fl > 0 ? { x: facing.x / fl, y: facing.y / fl } : null;
+    const spots = this.formationSpots(units, x, y, undefined, face);
+    units.forEach((u, i) => {
+      const px = clamp(spots[i].x, 4, this.map.w * TILE - 4), py = clamp(spots[i].y, 4, this.map.h * TILE - 4);
+      const o = { type: attackMove ? 'attackMove' : 'move', x: px, y: py };
+      // Turn to the chosen side on arrival (sprites look left or right).
+      if (face && Math.abs(face.x) > 0.2) o.face = face.x < 0 ? -1 : 1;
+      this.setOrder(u, o, shared);
     });
+  }
+
+  // ---------- formations and squads ----------
+  // The formation a group marches in: its commander's, else its first soldier's, else a square.
+  groupFormation(units) {
+    const c = this.commanderOf(units);
+    const f = (c && c.formation) || (units.find((u) => u.formation) || {}).formation;
+    return FORMATIONS[f] ? f : 'square';
+  }
+  // Who leads a group: the leader, else the sergeant with the biggest squad.
+  commanderOf(units) {
+    return units.find((u) => u.type === 'leader') ||
+      units.filter((u) => u.def.sergeant).sort((a, b) => b.squad.length - a.squad.length)[0] || null;
+  }
+  isSoldier(u) { return u.entity === 'unit' && !u.def.worker && !u.def.horse && !u.def.siege; }
+
+  // Where each unit of a group stands once it reaches (x, y), facing the way it marched.
+  // Returns one spot per unit, in the order of units. Melee soldiers take the front ranks and
+  // archers the back ones; each takes the free spot closest to where he stands in the group now.
+  // keep: only look (a preview), don't change where the units face.
+  formationSpots(units, x, y, formation = this.groupFormation(units), facing = null, keep = false) {
+    const n = units.length;
+    if (n === 1) return [{ x, y }];
+    const cx = units.reduce((s, u) => s + u.x, 0) / n, cy = units.reduce((s, u) => s + u.y, 0) / n;
+    // Facing: the way the group marches, or (for a short step) the way it faced before.
+    let fx = x - cx, fy = y - cy, fl = Math.hypot(fx, fy);
+    if (facing) { fx = facing.x; fy = facing.y; fl = 1; } else if (fl < 2 * TILE) {
+      const c = this.commanderOf(units) || units[0];
+      fx = c.fdir ? c.fdir.x : 0; fy = c.fdir ? c.fdir.y : 1; fl = 1;
+    }
+    fx /= fl; fy /= fl;
+    const rx = -fy, ry = fx; // to the right of the way it faces
+    const gap = Math.max(...units.map((u) => u.radius)) * 2 + 16;
+    // Front spots go to melee soldiers (and anyone else), back spots to archers.
+    const rank = (u) => (u.def.tags.includes('ranged') ? 1 : 0);
+    // Spots as (side, back) in rows of tiles; row 0 is the front.
+    const local = [];
+    let commander = null;
+    if (formation === 'commander') {
+      const soldiers = units.filter((u) => this.isSoldier(u));
+      commander = this.commanderOf(units) || soldiers.sort((a, b) => b.maxHp - a.maxHp)[0] || units[0];
+      // Rings of a square grid around the middle, nearest first, front before back.
+      const cells = [];
+      for (let k = 1; cells.length < n - 1; k++) {
+        const ring = [];
+        for (let j = -k; j <= k; j++) for (let i = -k; i <= k; i++) if (Math.max(Math.abs(i), Math.abs(j)) === k) ring.push([i, j]);
+        ring.sort((a, b) => Math.hypot(a[0], a[1]) - Math.hypot(b[0], b[1]) || a[1] - b[1] || Math.abs(a[0]) - Math.abs(b[0]));
+        cells.push(...ring);
+      }
+      for (let i = 0; i < n - 1; i++) local.push(cells[i]);
+    } else if (formation === 'line') {
+      // One rank of melee soldiers (more if there are over 16), and the archers in a rank behind them.
+      const back = units.filter((u) => rank(u) === 1).length;
+      const rows = [];
+      for (const k of [n - back, back]) {
+        if (!k) continue;
+        const per = Math.ceil(k / Math.ceil(k / 16));
+        for (let left = k; left > 0; left -= per) rows.push(Math.min(per, left));
+      }
+      rows.forEach((inRow, r) => { for (let c = 0; c < inRow; c++) local.push([c - (inRow - 1) / 2, r - (rows.length - 1) / 2]); });
+    } else {
+      const cols = Math.ceil(Math.sqrt(n));
+      const rows = Math.ceil(n / cols);
+      for (let r = 0; r < rows; r++) {
+        const inRow = Math.min(cols, n - r * cols);
+        for (let c = 0; c < inRow; c++) local.push([c - (inRow - 1) / 2, r - (rows - 1) / 2]);
+      }
+    }
+    const world = ([side, back]) => ({ x: x + (rx * side - fx * back) * gap, y: y + (ry * side - fy * back) * gap });
+    const out = new Array(n);
+    const rest = units.map((u, i) => i).filter((i) => units[i] !== commander);
+    if (commander) out[units.indexOf(commander)] = { x, y };
+    rest.sort((a, b) => rank(units[a]) - rank(units[b]));
+    const order = local.map((l, i) => i).sort((a, b) => local[a][1] - local[b][1] || Math.abs(local[a][0]) - Math.abs(local[b][0]));
+    const free = new Set(order);
+    let at = 0;
+    for (let g = 0; g < rest.length;) {
+      // Units of one kind (melee, ranged, other) share the next run of spots.
+      let h = g;
+      while (h < rest.length && rank(units[rest[h]]) === rank(units[rest[g]])) h++;
+      const spots = order.slice(at, at + (h - g));
+      at += h - g;
+      for (const i of spots) free.delete(i);
+      const left = spots.slice();
+      for (const ui of rest.slice(g, h)) {
+        const u = units[ui], ox = u.x - cx, oy = u.y - cy;
+        let best = 0, bd = Infinity;
+        left.forEach((si, k) => {
+          const w = world(local[si]);
+          const d = (w.x - x - ox) ** 2 + (w.y - y - oy) ** 2;
+          if (d < bd) { bd = d; best = k; }
+        });
+        out[ui] = world(local[left[best]]);
+        left.splice(best, 1);
+      }
+      g = h;
+    }
+    if (!keep) for (const u of units) u.fdir = { x: fx, y: fy };
+    return out;
+  }
+
+  // Set the formation of soldiers (and the squads of any sergeants among them), and form up where they stand.
+  cmdFormation(units, formation) {
+    if (!FORMATIONS[formation]) return;
+    units = this.withSquads(units).filter((u) => !u.dead && this.isSoldier(u));
+    for (const u of units) u.formation = formation;
+    const idle = units.filter((u) => !u.order || u.order.type === 'move');
+    if (!idle.length) return;
+    // A group on the move forms up where it was going; otherwise where it stands. With a
+    // commander, he decides: around his spot (or where he is heading).
+    const n = idle.length, c = this.commanderOf(idle);
+    const going = c ? (c.order ? c : null) : idle.find((u) => u.order);
+    const at = going ? { x: going.order.x, y: going.order.y } : c || { x: idle.reduce((s, u) => s + u.x, 0) / n, y: idle.reduce((s, u) => s + u.y, 0) / n };
+    const spots = this.formationSpots(idle, at.x, at.y, formation, going ? null : (c || idle[0]).fdir || { x: 0, y: 1 });
+    idle.forEach((u, i) => this.setOrder(u, { type: 'move', x: clamp(spots[i].x, 4, this.map.w * TILE - 4), y: clamp(spots[i].y, 4, this.map.h * TILE - 4) }));
+  }
+
+  // The units plus every living member of the squads of the sergeants among them.
+  withSquads(units) {
+    if (!units.some((u) => u.def && u.def.sergeant && u.squad && u.squad.length)) return units;
+    const out = units.slice(), have = new Set(units);
+    for (const s of units) {
+      if (!s.def.sergeant || !s.squad) continue;
+      for (const id of s.squad) { const m = this.byId.get(id); if (m && !m.dead && !have.has(m)) { have.add(m); out.push(m); } }
+    }
+    return out;
+  }
+  squadOf(s) { return (s.squad || []).map((id) => this.byId.get(id)).filter((m) => m && !m.dead); }
+  canJoin(u, s) {
+    return u !== s && u.entity === 'unit' && !u.dead && !u.inside && u.owner === s.owner && s.def.sergeant === u.type && u.sgt !== s.id;
+  }
+  // Soldiers of the sergeant's kind join his squad while it has room. Returns those who joined.
+  joinSquad(units, s) {
+    if (!s || s.dead || !s.def.sergeant) return [];
+    s.squad = this.squadOf(s).map((m) => m.id);
+    const joined = [];
+    for (const u of units) {
+      if (s.squad.length >= SQUAD_SIZE) break;
+      if (!this.canJoin(u, s)) continue;
+      this.leaveSquad(u);
+      u.sgt = s.id;
+      u.formation = s.formation || u.formation;
+      s.squad.push(u.id);
+      joined.push(u);
+    }
+    if (joined.length) this.events.push({ type: 'squad', id: s.id, owner: s.owner, n: s.squad.length });
+    return joined;
+  }
+  leaveSquad(u) {
+    const s = u.sgt && this.byId.get(u.sgt);
+    if (s && s.squad) s.squad = s.squad.filter((id) => id !== u.id);
+    u.sgt = 0;
+  }
+  // Right-click a sergeant with soldiers: those of his kind join him and fall in around him.
+  cmdJoinSquad(units, s) {
+    const joined = this.joinSquad(units, s);
+    if (joined.length) this.regroup(s);
+    return joined;
+  }
+  // Each sergeant takes in the nearest soldiers of his kind who have no sergeant yet.
+  cmdFillSquad(sergeants) {
+    let n = 0;
+    for (const s of sergeants) {
+      if (s.dead || !s.def.sergeant) continue;
+      const room = SQUAD_SIZE - this.squadOf(s).length;
+      if (room <= 0) continue;
+      const near = this.entities.filter((u) => u.entity === 'unit' && u.type === s.def.sergeant && !u.sgt && this.canJoin(u, s) &&
+        (!u.order || u.order.type === 'move' || u.order.auto) && dist(u.x, u.y, s.x, s.y) < 20 * TILE)
+        .sort((a, b) => dist(a.x, a.y, s.x, s.y) - dist(b.x, b.y, s.x, s.y)).slice(0, room);
+      const joined = this.joinSquad(near, s);
+      n += joined.length;
+      if (joined.length) this.regroup(s);
+    }
+    return n;
+  }
+  // Sergeants let their squads go; soldiers leave their squads.
+  cmdLeaveSquad(units) {
+    for (const u of units) {
+      if (u.def.sergeant) { for (const m of this.squadOf(u)) m.sgt = 0; u.squad = []; } else if (u.sgt) this.leaveSquad(u);
+    }
+  }
+  // The squad's idle soldiers fall in around their sergeant in their formation.
+  regroup(s) {
+    if (s.order && s.order.type !== 'move') return;
+    const members = this.squadOf(s).filter((m) => !m.inside && (!m.order || m.order.type === 'move'));
+    if (!members.length) return;
+    const at = s.order ? { x: s.order.x, y: s.order.y } : { x: s.x, y: s.y };
+    const group = [s, ...members];
+    const f = s.formation || 'square';
+    const spots = this.formationSpots(group, at.x, at.y, f, s.order ? null : s.fdir || { x: 0, y: 1 });
+    // The sergeant stays on his course; his men take the spots around him.
+    const off = { x: at.x - spots[0].x, y: at.y - spots[0].y };
+    members.forEach((m, i) => {
+      const px = clamp(spots[i + 1].x + off.x, 4, this.map.w * TILE - 4), py = clamp(spots[i + 1].y + off.y, 4, this.map.h * TILE - 4);
+      if (!m.order && dist(m.x, m.y, px, py) < 0.6 * TILE) return;
+      this.setOrder(m, { type: 'move', x: px, y: py });
+    });
+  }
+  // Every half second: who stands in a sergeant's or the leader's aura (the stronger one counts),
+  // and idle squads that have drifted apart close up.
+  squadStep() {
+    for (const e of this.entities) if (e.entity === 'unit') e.boost = 0;
+    for (const s of this.entities) {
+      const level = s.entity !== 'unit' || s.dead || s.inside ? 0 : s.type === 'leader' ? 2 : s.def.sergeant ? 1 : 0;
+      if (!level) continue;
+      const r = AURAS[level].radius * TILE;
+      this.forEntitiesNear(s.x, s.y, r, (u) => {
+        if (u !== s && u.entity === 'unit' && u.owner === s.owner && this.isSoldier(u) && dist(u.x, u.y, s.x, s.y) <= r) u.boost = Math.max(u.boost || 0, level);
+      });
+    }
+    for (const s of this.entities) {
+      if (s.entity !== 'unit' || s.dead || !s.def.sergeant || s.inside || !s.squad.length) continue;
+      s.squad = this.squadOf(s).map((m) => m.id);
+      if (s.order || this.time - (s.regroupT || 0) < 2) continue;
+      // Fall in again once the fighting is over and someone is out of place.
+      const members = this.squadOf(s);
+      if (members.some((m) => m.order && m.order.type !== 'move')) continue;
+      if (members.some((m) => !m.order && dist(m.x, m.y, s.x, s.y) > 3 * TILE)) { s.regroupT = this.time; this.regroup(s); }
+    }
   }
 
   // Right-click style command: figure out what the player meant.
   cmdSmart(pid, units, x, y, target) {
-    units = this.withoutCrew(units.filter((u) => u.entity === 'unit' && u.owner === pid && !u.dead));
+    units = this.withoutCrew(this.withSquads(units.filter((u) => u.entity === 'unit' && u.owner === pid && !u.dead)));
     if (!units.length) return null;
+    // Right-click your own sergeant with soldiers of his kind: they join his squad.
+    if (target && target.entity === 'unit' && target.owner === pid && target.def.sergeant && !units.includes(target) &&
+        units.some((u) => this.canJoin(u, target))) {
+      const joined = this.cmdJoinSquad(units, target);
+      const rest = units.filter((u) => !joined.includes(u));
+      if (rest.length) this.cmdMove(rest, x, y);
+      if (joined.length) return 'squad';
+    }
     if (target && target.entity !== 'node' && this.isEnemy(pid, target.owner)) {
       this.cmdAttack(units, target);
       return 'attack';
@@ -923,12 +1456,22 @@ class Game {
       if (rest.length) this.cmdMove(rest, x, y);
       return 'mount';
     }
-    // Right-click your own siege engine with soldiers to crew it.
-    if (target && target.entity === 'unit' && target.owner === pid && target.def.siege && units.some((u) => this.canCrew(u))) {
+    // Right-click your own siege engine with swordsmen to crew it, or with a heavy horse to pull it.
+    if (target && target.entity === 'unit' && target.owner === pid && target.def.siege && units.some((u) => this.canCrew(u) || this.canHitch(u))) {
       const crew = this.cmdCrew(units, target);
+      const h = this.cmdHitch(units, target);
+      if (h) crew.push(h);
       const rest = units.filter((u) => !crew.includes(u) && u !== target);
       if (rest.length) this.cmdMove(rest, x, y);
-      return 'crew';
+      return h && crew.length === 1 ? 'hitch' : 'crew';
+    }
+    // Right-click your own Paddock or Siege Workshop with villagers to work there, or your own
+    // undamaged House or Big House to go in and upgrade it (a damaged one is repaired first).
+    if (target && target.entity === 'building' && target.owner === pid && target.complete &&
+        (target.def.staff || (target.def.upgrade && target.hp >= target.maxHp && this.upgradeSpot(target)))) {
+      const hands = this.cmdStaff(units, target);
+      units = units.filter((u) => !hands.includes(u));
+      if (!units.length) return 'staff';
     }
     // Right-click your own Barracks with men to enlist them; women go on as usual.
     if (target && target.entity === 'building' && target.owner === pid && target.def.enlist && target.complete) {
@@ -977,6 +1520,7 @@ class Game {
   cmdTrain(b, type, female) {
     const p = this.players[b.owner];
     if (!b.complete || !this.trainable(b).includes(type)) return { error: 'Cannot train that here' };
+    if (!this.unitUnlocked(b.owner, type)) return { error: this.unitLockReason(b.owner, type) };
     if (b.queue.length >= QUEUE_MAX) return { error: 'Queue is full' };
     const q = { type, progress: 0 };
     if (UNITS[type].worker) q.female = female === undefined || female === null ? true : !!female;
@@ -999,15 +1543,16 @@ class Game {
   cmdResearch(b, tech) {
     const p = this.players[b.owner], def = Object.prototype.hasOwnProperty.call(TECHS, tech) && TECHS[tech];
     if (!def || !b.complete || b.research || !this.researchable(b).includes(tech)) return { error: 'Cannot research that now' };
-    if (!canAfford(p.res, def.cost)) return { error: 'Not enough resources' };
-    pay(p.res, def.cost);
+    const cost = this.techCost(b.owner, tech);
+    if (!canAfford(p.res, cost)) return { error: 'Not enough resources' };
+    pay(p.res, cost);
     b.research = { tech, progress: 0 };
     return { ok: true };
   }
 
   cmdCancelResearch(b) {
     if (!b.research) return;
-    refund(this.players[b.owner].res, TECHS[b.research.tech].cost);
+    refund(this.players[b.owner].res, this.techCost(b.owner, b.research.tech));
     b.research = null;
   }
 
@@ -1036,6 +1581,18 @@ class Game {
     b.rally = { x, y, target: target || null };
   }
 
+  // A cheat code typed in the chat (CHEAT_CODES): only when this game allows cheats.
+  // Everyone hears about it (event 'cheat'), so nobody cheats in secret.
+  cmdCheat(pid, text) {
+    const code = cheatCode(text), p = this.players[pid];
+    if (!code || !p || p.neutral || p.defeated) return { error: 'That is not a cheat code' };
+    if (!this.cheats) return { error: 'Cheat codes are off in this game' };
+    const res = CHEAT_CODES[code];
+    p.res[res] += CHEAT_AMOUNT;
+    this.events.push({ type: 'cheat', owner: pid, code, res, amount: CHEAT_AMOUNT });
+    return { ok: true, res, amount: CHEAT_AMOUNT };
+  }
+
   cmdDelete(e) {
     if (e.type === 'leader') return; // a leader cannot abdicate
     if (e.site !== undefined) return; // towns are taken, never torn down
@@ -1045,7 +1602,7 @@ class Game {
 
   setOrder(u, order, shared) {
     this.releaseFarm(u);
-    if (u.order && u.order.type === 'crew' && u.order !== order) this.leaveCrew(u);
+    if (u.order && (u.order.type === 'crew' || u.order.type === 'hitch') && u.order !== order) this.leaveCrew(u);
     u.order = order;
     u.path = [];
     u.finalPoint = null;
@@ -1121,6 +1678,7 @@ class Game {
   // Move along the current path. Returns true once the path is exhausted.
   follow(u, dt) {
     if (!u.path.length) { u.moving = false; return true; }
+    if (u.def.siege && !this.siegeRolls(u)) { u.moving = false; return false; }
     const [tx, ty] = u.path[0];
     let px = (tx + 0.5) * TILE, py = (ty + 0.5) * TILE;
     if (u.path.length === 1 && u.finalPoint) { px = u.finalPoint.x; py = u.finalPoint.y; }
@@ -1141,7 +1699,10 @@ class Game {
       u.moving = true;
       return false;
     }
-    if (d <= step) u.path.shift();
+    // A waypoint on the way counts as passed close to its middle: when several units of a group
+    // crowd onto the same waypoint they push each other off it, and none would ever reach it.
+    if (d <= step || (u.path.length > 1 && d < TILE * 0.5 && u.crowdT > 0.5)) { u.path.shift(); u.crowdT = 0; }
+    else if (d < TILE * 0.5) u.crowdT = (u.crowdT || 0) + dt;
     u.x = nx; u.y = ny;
     if (Math.abs(dx) > 0.5) u.facing = dx < 0 ? -1 : 1;
     u.moving = true;
@@ -1153,6 +1714,7 @@ class Game {
   stepToward(u, x, y, dt) {
     const dx = x - u.x, dy = y - u.y, d = Math.hypot(dx, dy);
     if (d < 1) return true;
+    if (u.def.siege && !this.siegeRolls(u)) return false;
     const step = Math.min(d, u.def.speed * dt);
     const free = (px, py) => Pathfinder.passable(this.map, Math.floor(px / TILE), Math.floor(py / TILE));
     const sx = Math.sign(dx) * Math.min(Math.abs(dx), step), sy = Math.sign(dy) * Math.min(Math.abs(dy), step);
@@ -1212,8 +1774,12 @@ class Game {
       if (e.entity === 'unit') this.updateUnit(e, dt);
       else this.updateBuilding(e, dt);
     }
+    this.squadT = (this.squadT || 0) - dt;
+    if (this.squadT <= 0) { this.squadT = 0.5; this.squadStep(); }
     this.separate();
     this.updateProjectiles(dt);
+    this.wanderStep(dt);
+    this.animateDeer(dt);
     this.removeDead();
     this.visionT -= dt;
     if (this.visionT <= 0) { this.visionT = 0.25; this.computeVision(); }
@@ -1243,13 +1809,13 @@ class Game {
     for (const e of this.entities) {
       if (e.dead) continue;
       const p = this.players[e.owner];
-      // Riderless horses take no population.
-      if (e.entity === 'unit') { if (!e.def.horse && !e.def.siege) p.pop++; } else {
+      // A horse takes 1 population, ridden or not; a siege engine takes none (its crew does).
+      if (e.entity === 'unit') { if (!e.def.siege) p.pop += e.mount ? 2 : 1; } else {
         if (e.complete && e.def.pop) p.popCap += e.def.pop;
-        if (e.queue.length && e.queue[0].progress > 0 && !UNITS[e.queue[0].type].horse && !UNITS[e.queue[0].type].siege) p.pop++;
+        if (e.queue.length && e.queue[0].progress > 0 && !UNITS[e.queue[0].type].siege) p.pop++;
       }
     }
-    for (const p of this.players) p.popCap = Math.min(MAX_POP, p.popCap);
+    for (const p of this.players) p.popCap = Math.min(p.maxPop || MAX_POP, p.popCap);
   }
 
   updateUnit(u, dt) {
@@ -1261,14 +1827,24 @@ class Game {
     if (u.def.siege) {
       this.updateCrew(u);
       if (!u.manned) return; // keeps its orders and waits for a crew
+      if (u.switching) {
+        // The crew packs it up or sets it up; meanwhile it neither moves nor shoots.
+        u.switching.t -= dt;
+        if (u.switching.t <= 0) {
+          u.mode = u.switching.to;
+          u.switching = null;
+          this.events.push({ type: 'siegeMode', id: u.id, owner: u.owner, mode: u.mode });
+        }
+        return;
+      }
     }
     if (u.inside) {
       const b = this.byId.get(u.inside);
-      const recruit = b && b.recruits && b.recruits.includes(u.id);
+      const recruit = b && ((b.recruits && b.recruits.includes(u.id)) || (b.staff && b.staff.includes(u.id)));
       if (!b || b.dead || b.owner !== u.owner || (b.guest !== u.id && !recruit)) {
         if (b && b.guest === u.id) this.ejectGuest(b);
         else {
-          if (b && recruit) b.recruits = b.recruits.filter((id) => id !== u.id);
+          if (b && recruit) { b.recruits = b.recruits.filter((id) => id !== u.id); b.staff = (b.staff || []).filter((id) => id !== u.id); }
           u.inside = 0;
           if (b) this.putOutside(b, u); else this.setOrder(u, null);
         }
@@ -1283,7 +1859,7 @@ class Game {
     if (!o) return this.idle(u, dt);
     switch (o.type) {
       case 'move':
-        if (this.follow(u, dt)) u.order = null;
+        if (this.follow(u, dt)) { if (o.face) u.facing = o.face; u.order = null; }
         break;
       case 'attackMove': {
         u.scanT -= dt;
@@ -1301,7 +1877,8 @@ class Game {
       case 'build': this.doBuild(u, o, dt); break;
       case 'mount': this.doMount(u, o, dt); break;
       case 'haul': this.doHaul(u, o, dt); break;
-      case 'crew': this.doCrew(u, o, dt); break;
+      case 'crew': case 'hitch': this.doCrew(u, o, dt); break;
+      case 'staff': this.doStaff(u, o, dt); break;
       case 'shelter': this.doShelter(u, o, dt); break;
       case 'enlist': this.doEnlist(u, o, dt); break;
     }
@@ -1312,6 +1889,7 @@ class Game {
     if (u.scanT > 0) return;
     u.scanT = 0.5;
     if (u.def.worker || u.def.horse) return;
+    if (u.def.siege && u.mode !== 'attack') return; // packed up: it waits for orders
     const t = this.findEnemy(u, Math.max(u.def.sight, u.def.siege ? u.def.range : 0) * TILE);
     if (t) this.setOrder(u, { type: 'attack', target: t, auto: { x: u.x, y: u.y } });
   }
@@ -1359,15 +1937,19 @@ class Game {
     if (d <= range) {
       u.path = [];
       u.facing = t.x < u.x ? -1 : 1;
+      // A siege engine sets up before it shoots.
+      if (u.def.siege && u.mode !== 'attack') { this.siegeMode(u, 'attack'); return; }
       if (u.cooldown <= 0) {
         u.cooldown = u.def.cooldown;
         u.attackAnim = u.def.siege ? 0.6 : 0.25;
         if (u.def.splash) this.fireStone(u, t);
-        else if (u.def.projectile) this.fireArrow(u, t, this.damage(u.def, t), u.owner);
-        else this.applyDamage(u, t, this.damage(u.def, t));
+        else if (u.def.projectile) this.fireArrow(u, t, this.damage(u.def, t, u), u.owner);
+        else this.applyDamage(u, t, this.damage(u.def, t, u));
       }
       return;
     }
+    // A set-up engine does not pack up to chase what it spotted by itself.
+    if (u.def.siege && u.mode === 'attack' && o.auto) { u.order = null; return; }
     u.repathT -= dt;
     if (t.entity === 'unit' && d < 1.5 * TILE && this.stepToward(u, t.x, t.y, dt)) return;
     // Chasing a unit far away: keep the long path instead of searching again every moment.
@@ -1382,11 +1964,16 @@ class Game {
     this.follow(u, dt);
   }
 
-  damage(def, target) {
+  // attacker (optional) is the unit striking: near a sergeant it hits harder, and a target
+  // near one of its own sergeants has more armour.
+  damage(def, target, attacker = null) {
     let dmg = def.atk;
     const tags = target.entity === 'unit' ? target.def.tags : ['building'];
     if (def.bonus) for (const tag of tags) dmg += def.bonus[tag] || 0;
-    return Math.max(1, dmg - (target.def.armor || 0));
+    // Not rounded, so a small boost still counts on a weak blow (health is shown rounded up).
+    if (attacker && attacker.boost) dmg += Math.max(1, dmg * AURAS[attacker.boost].atk);
+    const armor = target.entity === 'building' ? this.buildingArmor(target) : target.def.armor || 0;
+    return Math.max(1, dmg - armor - (target.boost ? AURAS[target.boost].armor : 0));
   }
 
   fireArrow(src, target, dmg, owner) {
@@ -1470,6 +2057,8 @@ class Game {
     if (e.entity === 'unit') {
       p.stats.lost++;
       this.releaseFarm(e);
+      // A fallen sergeant's men carry on without him; a fallen soldier leaves a gap in the squad.
+      if (e.def.sergeant) this.cmdLeaveSquad([e]); else if (e.sgt) this.leaveSquad(e);
     } else {
       for (let y = e.ty; y < e.ty + e.size; y++) for (let x = e.tx; x < e.tx + e.size; x++) {
         const i = y * this.map.w + x;
@@ -1479,7 +2068,7 @@ class Game {
       for (const q of e.queue) if (q.progress === 0 && !killer) refund(p.res, this.queueCost(e.owner, q));
       this.ejectRecruits(e);
       e.queue = [];
-      if (e.research && !killer) refund(p.res, TECHS[e.research.tech].cost);
+      if (e.research && !killer) refund(p.res, this.techCost(e.owner, e.research.tech));
       e.research = null;
       if (e.guest) this.ejectGuest(e);
     }
@@ -1497,7 +2086,9 @@ class Game {
   // Soft collision between units.
   separate() {
     const units = this.entities.filter((e) => e.entity === 'unit' && !e.inside);
-    const cell = 2 * TILE, cols = Math.ceil(this.map.w / 2);
+    // One-tile cells: two units can only touch if they are at most (16 + 16) * 0.85 px apart,
+    // less than a tile, so the 3x3 cells around a unit hold everyone it can touch.
+    const cell = TILE, cols = this.map.w;
     const grid = new Map();
     for (const u of units) {
       const k = Math.floor(u.y / cell) * cols + Math.floor(u.x / cell);
@@ -1654,6 +2245,7 @@ class Game {
       u.carry.amount += amt;
       u.working = amt > 0; // a used-up farm waiting for wood to replant has nothing to give yet
       if (t.entity === 'node') {
+        if (t.kind === 'deer') t.heldUntil = this.time + 2;
         t.amount -= amt;
         this.dirtyNodes.add(t);
         if (t.amount <= 0.0001) this.depleteNode(t);
@@ -1664,6 +2256,8 @@ class Game {
       return;
     }
     u.working = false;
+    // A deer stops grazing once a hunter comes near, so the hunter can catch up with it.
+    if (t.kind === 'deer' && t.entity === 'node' && this.edgeDist(u, t) < DEER.wary) t.heldUntil = this.time + 2;
     if (!u.path.length) {
       if (t.entity === 'node' && this.edgeDist(u, t) < 1.5 * TILE && this.closeIn(u, t, dt)) return;
       this.pathToEntity(u, t);
@@ -1692,6 +2286,82 @@ class Game {
     this.map.nodes = this.map.nodes.filter((m) => m !== n);
     unindexNode(this.map, n);
     this.depleted.push(n);
+  }
+
+  // ---------- wandering deer ----------
+  // The deer still alive on the map (dead ones drop out as they are used up).
+  herd() {
+    if (!this.deer) this.deer = this.map.nodes.filter((n) => n.kind === 'deer' && !n.dead);
+    return this.deer;
+  }
+
+  // A grazing deer may step onto open grass or dirt that nothing else stands on.
+  deerCanStand(tx, ty) {
+    const m = this.map;
+    if (tx < 1 || ty < 1 || tx >= m.w - 1 || ty >= m.h - 1) return false;
+    const i = ty * m.w + tx, t = m.terrain[i];
+    if ((t !== T_GRASS && t !== T_DIRT) || m.block[i] !== B_FREE || m.nodeAt[i] || this.occupied[i]) return false;
+    let unit = false;
+    this.forEntitiesNear((tx + 0.5) * TILE, (ty + 0.5) * TILE, TILE, (e) => {
+      if (!unit && e.entity === 'unit' && Math.floor(e.x / TILE) === tx && Math.floor(e.y / TILE) === ty) unit = true;
+    });
+    return !unit;
+  }
+
+  // Move a node to another tile: its blocking, its map slot and its bucket go with it.
+  // Its drawn position (x, y) follows on its own (animateDeer).
+  moveNode(n, tx, ty) {
+    const m = this.map, i = n.ty * m.w + n.tx, j = ty * m.w + tx;
+    if (m.nodeAt[i] === n) m.nodeAt[i] = null;
+    if (m.block[i] === B_NODE) m.block[i] = B_FREE;
+    unindexNode(m, n);
+    n.tx = tx; n.ty = ty;
+    m.nodeAt[j] = n;
+    m.block[j] = B_NODE;
+    m.cells[Math.floor(ty / NODE_CELL) * m.cellCols + Math.floor(tx / NODE_CELL)].push(n);
+  }
+
+  wanderStep(dt) {
+    if (!this.deerRng) this.deerRng = mulberry32((this.map.seed | 0) ^ 0x5eed);
+    const rng = this.deerRng, list = this.herd();
+    let gone = false;
+    for (const n of list) {
+      if (n.dead) { gone = true; continue; }
+      if (n.hx === undefined) { n.hx = n.tx; n.hy = n.ty; n.restT = rng() * DEER.rest[1]; }
+      // Shot (some meat taken) or a hunter close by: it stays put.
+      if (n.amount < NODE_AMOUNT.deer || n.heldUntil > this.time) continue;
+      if (n.x !== (n.tx + 0.5) * TILE || n.y !== (n.ty + 0.5) * TILE) continue; // still walking
+      n.restT -= dt;
+      if (n.restT > 0) continue;
+      n.restT = DEER.rest[0] + rng() * (DEER.rest[1] - DEER.rest[0]);
+      const far = Math.max(Math.abs(n.tx - n.hx), Math.abs(n.ty - n.hy)) >= DEER.roam;
+      for (let k = 0; k < 3; k++) {
+        const d = Math.floor(rng() * 8), dx = [1, 1, 0, -1, -1, -1, 0, 1][d], dy = [0, 1, 1, 1, 0, -1, -1, -1][d];
+        const tx = n.tx + dx, ty = n.ty + dy;
+        // Far from home, only steps that lead back count.
+        if (far && Math.max(Math.abs(tx - n.hx), Math.abs(ty - n.hy)) >= Math.max(Math.abs(n.tx - n.hx), Math.abs(n.ty - n.hy))) continue;
+        if (Math.max(Math.abs(tx - n.hx), Math.abs(ty - n.hy)) > DEER.roam) continue;
+        if (!this.deerCanStand(tx, ty)) continue;
+        this.moveNode(n, tx, ty);
+        this.movedDeer.add(n);
+        break;
+      }
+    }
+    if (gone) this.deer = list.filter((n) => !n.dead);
+  }
+
+  // Walk each deer's drawn position toward the middle of its tile (also run by network clients).
+  animateDeer(dt) {
+    const step = DEER.speed * dt;
+    for (const n of this.herd()) {
+      const px = (n.tx + 0.5) * TILE, py = (n.ty + 0.5) * TILE, dx = px - n.x, dy = py - n.y;
+      if (!dx && !dy) { n.walking = false; continue; }
+      const d = Math.hypot(dx, dy);
+      if (d <= step) { n.x = px; n.y = py; } else { n.x += (dx / d) * step; n.y += (dy / d) * step; }
+      if (Math.abs(dx) > 0.5) n.facing = dx < 0 ? -1 : 1;
+      n.walking = true;
+      n.walkAnim = (n.walkAnim || 0) + dt;
+    }
   }
 
   doReturn(u, o, dt) {
@@ -1747,7 +2417,7 @@ class Game {
       u.working = true;
       u.facing = b.x < u.x ? -1 : 1;
       if (!b.complete) {
-        const t = this.buildTime(b.owner, b.type);
+        const t = this.buildTime(b.owner, b.type) / this.buildingTech(b.owner).buildSpeed;
         b.progress += dt / t;
         b.hp = Math.min(b.maxHp, b.hp + (b.maxHp * 0.9 * dt) / t);
         if (b.progress >= 1) {
@@ -1757,7 +2427,12 @@ class Game {
           this.events.push({ type: 'built', owner: b.owner, btype: b.type });
         }
       } else {
-        b.hp = Math.min(b.maxHp, b.hp + 15 * dt);
+        // Repairing: pay for each bit of health; with too little in the stockpile, wait for it.
+        const heal = Math.min(b.maxHp - b.hp, REPAIR_RATE * dt);
+        const cost = this.repairCost(b, heal), res = this.players[b.owner].res;
+        if (!canAfford(res, cost)) { u.working = false; return; }
+        pay(res, cost);
+        b.hp += heal;
       }
       return;
     }
@@ -1803,6 +2478,7 @@ class Game {
   // ---------- buildings ----------
   updateBuilding(b, dt) {
     if (!b.complete) return;
+    if (b.def.upgrade) this.updateUpgrade(b, dt);
     if (b.def.farm && b.waiting) this.farmEmpty(b);
     if (b.research) {
       const r = b.research;
@@ -1815,9 +2491,15 @@ class Game {
     if (b.queue.length) {
       const q = b.queue[0];
       const p = this.players[b.owner];
-      const horse = UNITS[q.type].horse || UNITS[q.type].siege; // no population of their own
+      const horse = UNITS[q.type].siege; // no population of its own
       let go = true;
-      if (q.progress === 0 && b.def.enlist) {
+      if (b.def.staff) {
+        // A Paddock or Siege Workshop works only with its workers inside.
+        this.pruneStaff(b);
+        if (b.staff.length < b.def.staff) go = false;
+      }
+      if (!go) b.blocked = 'staff';
+      else if (q.progress === 0 && b.def.enlist) {
         // A barracks soldier is trained from a man waiting inside; he already counts as population.
         go = this.takeRecruit(b);
         if (go) q.man = true;
@@ -1833,7 +2515,7 @@ class Game {
         }
       }
     }
-    const atk = b.def.attack;
+    const atk = b.def.attack && this.buildingAttack(b);
     if (atk) {
       b.cooldown -= dt;
       if (b.cooldown <= 0) {
@@ -1862,6 +2544,7 @@ class Game {
     // Speed techs change unit stats: rebuild this player's cached definitions.
     for (const k of [...this.defCache.keys()]) if (k.startsWith(pid + ':')) this.defCache.delete(k);
     for (const u of this.entities) if (u.entity === 'unit' && u.owner === pid) u.def = this.unitDef(pid, u.type, u.mount);
+    this.refreshBuildingHp(pid);
     this.events.push({ type: 'researched', owner: pid, tech });
   }
 
@@ -1906,8 +2589,10 @@ class Game {
   computeVision() {
     this.visionVersion = (this.visionVersion || 0) + 1;
     const human = this.viewer;
-    if (human < 0) { this.visible.fill(1); this.explored.fill(1); return; }
+    if (human < 0 || this.fog === 'reveal') { this.visible.fill(1); this.explored.fill(1); return; }
     this.visible.fill(0);
+    // In total darkness nothing is remembered: only what is in sight right now counts as known.
+    if (this.fog === 'dark') this.explored.fill(0);
     for (const e of this.entities) {
       if (e.dead || !this.isAlly(e.owner, human)) continue;
       const r = e.def.sight + (e.entity === 'building' ? e.size / 2 : 0);
@@ -1919,6 +2604,11 @@ class Game {
         const dx = x + 0.5 - cx, dy = y + 0.5 - cy;
         if (dx * dx + dy * dy <= r2) { const i = y * this.map.w + x; this.visible[i] = 1; this.explored[i] = 1; }
       }
+    }
+    // A town in sight shows who holds it, and is remembered that way.
+    // A town of ours that fell is news too, seen or not.
+    if (this.siteKnown) for (const s of this.map.sites) {
+      if (this.visible[s.y * this.map.w + s.x] || this.viewerAlly(this.siteKnown[s.id])) this.siteKnown[s.id] = this.provinceOwner(s.id);
     }
   }
 

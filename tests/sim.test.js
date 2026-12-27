@@ -23,8 +23,8 @@ test('empires apply their bonuses', () => {
   assert.strictEqual(g.unitDef(1, 'knight', 'mediumhorse').hp, S.UNITS.knight.hp + S.UNITS.mediumhorse.hp);
   assert.strictEqual(g.unitDef(1, 'archer').range, S.UNITS.archer.range + 1);
   assert.strictEqual(g.buildingCost(1, 'castle').stone, 480);
-  assert.strictEqual(JSON.stringify(g.trainable({ def: S.BUILDINGS.castle, owner: 0 })), JSON.stringify(['paladin']));
-  assert.strictEqual(JSON.stringify(g.trainable({ def: S.BUILDINGS.castle, owner: 1 })), JSON.stringify(['longbowman']));
+  assert.strictEqual(JSON.stringify(g.trainable({ def: S.BUILDINGS.castle, owner: 0 })), JSON.stringify(['paladin', 'paladinsgt']));
+  assert.strictEqual(JSON.stringify(g.trainable({ def: S.BUILDINGS.castle, owner: 1 })), JSON.stringify(['longbowman', 'longbowmansgt']));
 });
 
 test('a peasant gathers and drops off wood', () => {
@@ -130,6 +130,6 @@ test('empire weaknesses apply', () => {
   assert.strictEqual(g.unitDef(0, 'archer').cost.gold, Math.round(S.UNITS.archer.cost.gold * 1.25));
   assert.strictEqual(g.unitDef(1, 'mediumhorse').cost.gold, Math.round(S.UNITS.mediumhorse.cost.gold * 1.25));
   assert.strictEqual(g.unitDef(1, 'knight').cost.gold, S.UNITS.knight.cost.gold);
-  assert.ok(g.unitDef(0, 'manatarms').speed < S.UNITS.manatarms.speed);
+  assert.ok(g.unitDef(0, 'swordsman').speed < S.UNITS.swordsman.speed);
   assert.ok(g.gatherRate(1, 'farm') < g.gatherRate(0, 'farm'));
 });

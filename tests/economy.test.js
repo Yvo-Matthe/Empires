@@ -70,9 +70,9 @@ test('techs cost resources, speed up gathering and carry more', () => {
   p.res.food = p.res.wood = 1000;
   const tc = g.entities.find((e) => e.owner === 0 && e.type === 'towncenter');
   const mill = g.addBuilding(0, 'mill', tc.tx + 6, tc.ty, true);
-  assert.deepStrictEqual([...g.researchable(mill)].sort(), ['farming', 'foraging'], 'Horse Collar needs Farming');
+  assert.deepStrictEqual([...g.researchable(mill)].sort(), ['farming', 'foraging', 'husbandry'], 'Horse Collar needs Farming');
   p.techs.farming = true;
-  assert.deepStrictEqual([...g.researchable(mill)].sort(), ['foraging', 'horsecollar'], 'Heavy Plough needs Horse Collar');
+  assert.deepStrictEqual([...g.researchable(mill)].sort(), ['foraging', 'horsecollar', 'husbandry'], 'Heavy Plough needs Horse Collar');
   const farm = g.gatherRate(0, 'farm');
   assert.ok(g.cmdResearch(mill, 'horsecollar').ok);
   assert.strictEqual(p.res.food, 925);
@@ -139,7 +139,16 @@ const paddockGame = () => {
   const p = g.players[0];
   for (const r in p.res) p.res[r] = 2000;
   const tc = g.entities.find((e) => e.owner === 0 && e.type === 'towncenter');
-  return { g, p, tc, paddock: g.addBuilding(0, 'paddock', tc.tx + 6, tc.ty, true) };
+  const paddock = g.addBuilding(0, 'paddock', tc.tx + 6, tc.ty, true);
+  for (const t in S.UNLOCK_TECHS) p.techs[t] = true; // every horse and soldier researched
+  // A Paddock breeds only with two workers inside, and horses need room in the population.
+  for (const f of [true, false]) {
+    const w = g.addUnit(0, 'peasant', paddock.x, paddock.y);
+    w.female = f; w.inside = paddock.id; paddock.staff.push(w.id);
+  }
+  for (const dx of [-8, -5]) g.addBuilding(0, 'house', tc.tx + dx, tc.ty + 7, true);
+  g.updatePop();
+  return { g, p, tc, paddock };
 };
 
 test('horses are units bred at the paddock, and riders add their speed, hp and armour', () => {
@@ -149,7 +158,13 @@ test('horses are units bred at the paddock, and riders add their speed, hp and a
   run(g, 70);
   const horses = g.entities.filter((e) => e.owner === 0 && e.def.horse);
   assert.strictEqual(horses.length, 3);
-  assert.strictEqual(p.pop, pop, 'riderless horses take no population');
+  assert.strictEqual(p.pop, pop + 3, 'each horse takes 1 population');
+  const v = villager(g);
+  g.cmdSmart(0, [v], horses[0].x, horses[0].y, horses[0]);
+  run(g, 20);
+  assert.ok(v.mount);
+  g.updatePop();
+  assert.strictEqual(p.pop, pop + 3, 'a rider and horse take 2, the same as on their own');
   const [l, m, h] = ['lighthorse', 'mediumhorse', 'heavyhorse'].map((t) => S.UNITS[t]);
   assert.ok(l.speed > m.speed && m.speed > h.speed, 'light is fastest');
   assert.ok(l.armor < m.armor && m.armor < h.armor, 'heavy has the most armour');
@@ -209,7 +224,7 @@ test('a mounted hauler takes loads from gatherers so they work more', () => {
   assert.ok(hauled > alone * 1.15, `with a hauler ${hauled} wood, without ${alone}`);
 });
 
-test('knights leave the stable on foot, tougher than a man-at-arms, and ride once given a horse', () => {
+test('knights leave the stable on foot, tougher than a swordsman, and ride once given a horse', () => {
   const { g, tc } = paddockGame();
   const stable = g.addBuilding(0, 'stable', tc.tx - 6, tc.ty, true);
   g.addBuilding(0, 'house', tc.tx, tc.ty + 6, true);
@@ -224,7 +239,7 @@ test('knights leave the stable on foot, tougher than a man-at-arms, and ride onc
   assert.ok(k, 'a knight was trained');
   assert.strictEqual(k.mount, null, 'no horse yet');
   assert.ok(k.def.tags.includes('infantry'));
-  const maa = g.unitDef(1, 'manatarms'), kn = g.unitDef(1, 'knight');
+  const maa = g.unitDef(1, 'swordsman'), kn = g.unitDef(1, 'knight');
   assert.ok(kn.hp > maa.hp && kn.atk > maa.atk && kn.armor > maa.armor);
   const h = g.addUnit(0, 'mediumhorse', k.x + 20, k.y);
   g.cmdMount([k], h);
@@ -341,4 +356,62 @@ test('gatherers shoved aside by passing soldiers get back to work on their own',
       }
     }
   }
+});
+
+test('a Paddock or Siege Workshop produces nothing until two villagers work inside', () => {
+  const g = new S.Game({ seed: 5, ai: [false, false] });
+  const p = g.players[0];
+  for (const r in p.res) p.res[r] = 2000;
+  const tc = g.entities.find((e) => e.owner === 0 && e.type === 'towncenter');
+  g.addBuilding(0, 'house', tc.tx - 6, tc.ty + 7, true);
+  const paddock = g.addBuilding(0, 'paddock', tc.tx + 6, tc.ty, true);
+  assert.ok(g.cmdTrain(paddock, 'lighthorse').ok);
+  run(g, S.UNITS.lighthorse.time + 2);
+  assert.ok(!g.entities.some((e) => e.type === 'lighthorse'), 'no workers, no horse');
+  assert.strictEqual(paddock.blocked, 'staff');
+  assert.strictEqual(paddock.queue[0].progress, 0);
+
+  // One villager is not enough; men and women both work.
+  const vs = g.entities.filter((e) => e.owner === 0 && e.type === 'peasant');
+  const man = vs.find((v) => !v.female), woman = vs.find((v) => v.female);
+  assert.strictEqual(g.cmdSmart(0, [man], paddock.x, paddock.y, paddock), 'staff');
+  run(g, 25);
+  assert.strictEqual(man.inside, paddock.id, 'he went inside');
+  assert.strictEqual(JSON.stringify(paddock.staff), JSON.stringify([man.id]));
+  run(g, 5);
+  assert.strictEqual(paddock.queue[0].progress, 0, 'still waiting for a second worker');
+
+  // Call workers fills the last seat (and only that one).
+  const r = g.cmdCallStaff(paddock);
+  assert.ok(r.ok && r.sent === 1, JSON.stringify(r));
+  run(g, 25);
+  assert.strictEqual(paddock.staff.length, 2);
+  assert.ok(g.cmdCallStaff(paddock).error, 'full');
+  run(g, S.UNITS.lighthorse.time + 2);
+  assert.ok(g.entities.some((e) => e.type === 'lighthorse' && !e.dead), 'now the horse is bred');
+
+  // Workers stay villagers, count as population, and come back out.
+  const snap = S.makeSnapshot(g);
+  assert.strictEqual(snap.e.find((d) => d.i === paddock.id).sf, 2);
+  g.cmdReleaseStaff(paddock);
+  assert.strictEqual(paddock.staff.length, 0);
+  assert.ok(!man.inside && !woman.dead);
+  g.cmdTrain(paddock, 'lighthorse');
+  run(g, 3);
+  assert.strictEqual(paddock.blocked, 'staff', 'without them it stops again');
+
+  // A worker inside is thrown out alive when the building falls.
+  g.cmdStaff([man], paddock);
+  run(g, 25);
+  assert.strictEqual(man.inside, paddock.id);
+  g.kill(paddock, null);
+  run(g, 0.1);
+  assert.ok(!man.dead && !man.inside, 'the worker survives');
+
+  const ws = g.addBuilding(0, 'siegeworkshop', tc.tx - 8, tc.ty - 8, true);
+  assert.strictEqual(S.BUILDINGS.siegeworkshop.staff, 2);
+  p.techs.catapults = true;
+  assert.ok(g.cmdTrain(ws, 'catapult').ok);
+  run(g, 2);
+  assert.strictEqual(ws.blocked, 'staff');
 });

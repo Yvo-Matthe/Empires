@@ -24,7 +24,12 @@ asks about the firewall, allow private networks so friends can join.
   the address (for example `192.168.1.20:8080`), then create a room or world as usual.
 - **Join:** press **Multiplayer > Join a Friend's PC...** and type the host's address. Friends can
   also just open that address in a web browser.
-- Multiplayer worlds are saved in `%APPDATA%\Empires\worlds`.
+- **Saves and settings** (saved Realms, the World Campaign, your menu choices and multiplayer
+  worlds) are kept in an `Empires Data` folder next to `Empires.exe`, so keep the .exe in its own
+  folder (for example `C:\Users\<you>\Games\Empires`). Move or back up that folder and your saves go
+  with it. Saves from older versions (in `%APPDATA%\Empires`) are copied over the first time; the old
+  copy is left where it was. If Windows won't let the game write next to the .exe (for example in
+  Program Files), it keeps using `%APPDATA%\Empires`.
 
 Build the .exe yourself with `npm install` and `npm run dist` (it lands in `dist/`; this works on
 Windows and on Linux), Every change merged into `main` builds a new .exe on GitHub and publishes it as a new release (`v0.1.<n>`; the **Windows .exe** workflow in the Actions tab). `npm run desktop`
@@ -107,6 +112,12 @@ example a reverse proxy) so passwords are not sent in plain text.
   enemy leader also wins, and a fallen ruler's towns go back to the Free Lords. Zoom out with the mouse
   wheel, or press `M`, to see the whole realm from above, with provinces in their holder's colour, and
   give orders from there. Realms can also be played in multiplayer battle rooms (the host picks the map).
+  **Saving:** in a single player Realm, open the Menu (`P`) and choose **Save Game**. The game also
+  autosaves every 5 minutes and when you quit. Your saves are listed under **Saved Realms** on the
+  Realm tab: load, download (a backup file, or to play on another PC) or delete them, or load a
+  downloaded save with **Load from file**. Save Game lets you name a save and keep it in a new slot,
+  or overwrite one of the realm's earlier saves, so a realm can have as many saves as you like. There
+  is one shared autosave.
 - **World Campaign:** rule a country on a real-time world map. The calendar runs (pause it or
   speed it up in single player); your provinces pay gold every month. Recruit troops, then
   right-click any province to march an army there along the roads. Right-click another army, even
@@ -133,7 +144,7 @@ example a reverse proxy) so passwords are not sent in plain text.
 
 | Empire | Leader | Strengths | Weaknesses | Unique unit |
 | --- | --- | --- | --- | --- |
-| **Kingdom of Aldermark** (blue) | King Edric | Knights and Paladins +20% HP · farmers +15% · Castles built 25% faster | Archers cost 25% more · Spearmen and Men-at-Arms 10% slower | **Royal Paladin**: elite heavy cavalry |
+| **Kingdom of Aldermark** (blue) | King Edric | Knights and Paladins +20% HP · farmers +15% · Castles built 25% faster | Archers cost 25% more · Spearmen and Swordsmen 10% slower | **Royal Paladin**: elite heavy cavalry |
 | **Duchy of Valmont** (red) | Duchess Isolde | Lumberjacks +15% · Towers and Castles cost 20% less stone · archers +1 range | Knights cost 25% more · farmers 10% slower | **Longbowman**: very long range archer |
 
 New empires are a single entry in `EMPIRES` in [`js/data.js`](js/data.js) (plus a unit in `UNITS`
@@ -144,7 +155,7 @@ if it has a unique unit).
 - **Start:** a Town Center, two men and two women villagers, and your leader.
 - **Economy:** five resources. Villagers gather **food** (berry bushes, hunting deer, fishing
   shoals from the shore, and farms, which never run out), **wood** (trees), **stone**, **gold** and
-  **iron** (iron veins pay for armoured troops: Men-at-Arms, Knights and Paladins), and carry it to
+  **iron** (iron veins pay for armoured troops: Swordsmen, Knights and Paladins), and carry it to
   a Town Center or a Mill / Lumber Camp / Mining Camp. Houses raise your population cap. The top bar
   shows how many villagers work each resource, and the 💤 button jumps to idle villagers.
 - **Economic upgrades:** Handcarts (Town Center: carry more, walk faster), Horse Collar and Heavy
@@ -152,6 +163,9 @@ if it has a unique unit).
   (Lumber Camp), Iron Picks and Shaft Mining (Mining Camp: stone, gold, iron).
 - **Market:** buy and sell food, wood, stone and iron for gold in lots of 100. Prices are shared by
   every player: buying raises them, selling lowers them, and they drift back over time.
+- **Workers:** the Paddock and the Siege Workshop only produce while **two villagers** (men or
+  women) work inside. Right-click the building with villagers or press **Call workers** (`Z`);
+  **Send workers out** (`X`) brings them back. Workers still count as population.
 - **Horses:** a Paddock breeds light, medium and heavy horses. They are units of their own that
   stand on the map. Right-click a horse with a villager or soldier to mount it, and press
   **Dismount** (`C`) to get off. A rider adds the horse's hp and armour and moves at its speed:
@@ -161,18 +175,28 @@ if it has a unique unit).
   right-click one of your gatherers, and the rider waits there, takes the gatherers' loads and rides
   them to a drop-off, so they keep working. Ordering a rider to gather anything else (or to build)
   makes it get off the horse first; the horse waits where it was left. Knights and Royal Paladins
-  leave their building already mounted and can dismount to fight on foot. Riderless horses take no
-  population.
+  leave their building already mounted and can dismount to fight on foot. Every horse takes
+  **1 population**, so a rider on a horse takes 2.
+- **Repair:** every building has health and is destroyed at 0. Right-click a damaged building with
+  villagers to repair it (15 hp per second each). Repairs are paid in the building's own resources
+  (wood for a House, stone and gold for a Castle): a full repair from nothing costs half of what the
+  building cost. Short on them, the villagers wait until you have them. Selecting a damaged building
+  shows what a full repair costs.
 - **Build menu:** villagers have an economy page and a military page; `X` flips between them.
-- **Army:** Barracks (Spearman, Man-at-Arms), Archery Range (Archer), Stable (Knight, on a medium horse) and the
+- **Army:** Barracks (Militia, Spearman, Swordsman after research), Archery Range (Archer), Stable (Knight, on a medium horse) and the
   Castle (your empire's unique unit). Spearmen counter cavalry, cavalry counters archers,
   archers counter infantry. Watch Towers, Town Centers and Castles shoot arrows.
-- **Catapults:** a Siege Workshop (needs a Barracks) builds catapults. A catapult only moves and
-  shoots while **two crew** stand by it: right-click it with men-at-arms or archers (on foot). Move
-  or attack with the catapult and its crew follows; **Release crew** (`C`) frees them, and ordering a
-  crew member elsewhere frees their seat. Stones fly 10 tiles in an arc and land where the target
+- **Catapults:** a Siege Workshop (needs a Barracks) builds catapults. A catapult only shoots while
+  **two swordsmen** (on foot) crew it, and only moves while a **heavy horse** pulls it as well:
+  right-click it with the swordsmen and with a riderless heavy horse. It has two modes:
+  **Move mode** (`W`, packed up: can travel, cannot shoot) and **Attack mode** (`E`, set up: shoots
+  at anything in range, cannot move). Switching takes 10 seconds and needs the crew; ordering it to
+  move packs it up by itself, and ordering it to attack sets it up once it is in range. Move or
+  attack with the catapult and its crew and horse follow; **Release crew** (`C`) frees them, and
+  ordering a crew member elsewhere frees their seat. Stones fly 10 tiles in an arc and land where the target
   stood, hurting every enemy close by; they wreck buildings but cannot hit enemies within 3 tiles.
-  The engine takes no population of its own. The computer builds, crews and uses catapults too.
+  The engine takes no population of its own. The computer staffs its workshops, builds, crews and
+  hitches catapults and uses them too.
 - **Victory:** kill the enemy leader (or destroy everything they have). When a leader dies, that
   player's realm crumbles. In team games the last team standing wins.
 

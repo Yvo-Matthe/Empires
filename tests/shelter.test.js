@@ -19,7 +19,7 @@ test('the leader rides into the Town Center, is out of reach, heals, and comes o
   assert.ok(g.events.some((e) => e.type === 'sheltered'));
 
   // Enemies next to the building cannot find or hit the leader.
-  const foe = g.addUnit(1, 'manatarms', tc.x, tc.y1 + 20);
+  const foe = g.addUnit(1, 'swordsman', tc.x, tc.y1 + 20);
   assert.ok(g.findEnemy(foe, 10 * S.TILE) !== ld);
   g.cmdAttack([foe], ld);
   ld.hp = 100;
@@ -63,7 +63,7 @@ test('when the building falls the leader is thrown out alive', () => {
   const ld = leaderOf(g, 0), tc = tcOf(g, 0);
   g.cmdShelter([ld], tc);
   run(g, 10);
-  const foe = g.addUnit(1, 'manatarms', tc.x, tc.y1 + 20);
+  const foe = g.addUnit(1, 'swordsman', tc.x, tc.y1 + 20);
   g.applyDamage(foe, tc, tc.hp + 1);
   assert.ok(tc.dead);
   assert.ok(!ld.dead && !ld.inside);
@@ -87,7 +87,7 @@ test('an AI leader shelters when enemies close in, and comes out once it is quie
   const g = new S.Game({ seed: 4, ai: [false, true] });
   const ld = leaderOf(g, 1);
   const raiders = [];
-  for (let i = 0; i < 5; i++) raiders.push(g.addUnit(0, 'manatarms', ld.x + 40 + i * 10, ld.y + 30));
+  for (let i = 0; i < 5; i++) raiders.push(g.addUnit(0, 'swordsman', ld.x + 40 + i * 10, ld.y + 30));
   g.cmdStop(raiders);
   for (const r of raiders) r.def = { ...r.def, atk: 0 }; // they only stand there
   let inside = false;

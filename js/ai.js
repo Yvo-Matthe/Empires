@@ -1,6 +1,9 @@
 'use strict';
 // A scripted opponent: grows an economy, builds an army and attacks in waves.
 
+// How long (seconds) the computer saves up for one unlock research before other research may go first.
+const UNLOCK_SAVE = 180;
+
 class AIController {
   constructor(game, pid) {
     this.g = game;
@@ -46,8 +49,9 @@ class AIController {
     if (p.defeated) return;
     const mine = g.entities.filter((e) => e.owner === pid && !e.dead);
     const units = mine.filter((e) => e.entity === 'unit');
-    // Men inside a Barracks or on their way to enlist are no longer part of the workforce.
-    const peasants = units.filter((u) => u.def.worker && !u.inside && !(u.order && u.order.type === 'enlist'));
+    // Men inside a Barracks or on their way to enlist, and villagers working in a Paddock or
+    // Siege Workshop (or on their way there), are no longer part of the gathering workforce.
+    const peasants = units.filter((u) => u.def.worker && !u.inside && !(u.order && (u.order.type === 'enlist' || u.order.type === 'staff')));
     // Soldiers crewing a catapult follow it, so they get no orders of their own.
     let army = units.filter((u) => !u.def.worker && !u.def.horse && u.type !== 'leader' && !(u.order && u.order.type === 'crew'));
     const leader = units.find((u) => u.type === 'leader');
@@ -64,6 +68,8 @@ class AIController {
     this.guardLeader(leader, home);
     this.trainPeasants();
     this.ensureBuilders();
+    this.staffBuildings();
+    this.upgradeHouses();
     this.planBuildings();
     this.assignIdle();
     this.research();
@@ -150,6 +156,9 @@ class AIController {
     // Extra villagers cut the wood that keeps the farms replanted.
     const extra = Math.ceil(this.replantWorkers(blds.filter((b) => b.type === 'farm' && b.complete).length));
     if (peasants.length + queued >= this.diff.workers + extra) return;
+    // Saving food for an unlock research: with most of the workforce there, new men (who would only
+    // enlist) wait until it is paid for.
+    if (this.unlockFood && peasants.length >= this.diff.workers * 0.8 && this.ctx.p.res.food < this.unlockFood + 60) return;
     // As many men as women at first; once there is a Barracks, two men for every woman,
     // because men enlist there.
     const ratio = blds.some((b) => b.def.enlist && b.complete) ? 2 : 1;
@@ -167,6 +176,8 @@ class AIController {
     const { peasants, blds } = this.ctx;
     for (const b of blds) {
       if (b.complete && b.hp >= b.maxHp * 0.6) continue;
+      // Repairs cost resources; don't tie villagers up waiting for what we don't have.
+      if (b.complete && !canAfford(this.ctx.p.res, this.g.repairCost(b, b.maxHp * 0.1))) continue;
       const working = peasants.filter((u) => u.order && u.order.type === 'build' && u.order.target === b).length;
       const want = b.complete ? 1 : b.size >= 3 ? 2 : 1;
       if (working >= want) continue;
@@ -192,7 +203,7 @@ class AIController {
     const n = peasants.length, t = g.time;
     const want = [];
     const houseBuilding = blds.some((b) => b.type === 'house' && !b.complete);
-    if (p.popCap - p.pop <= 4 && p.popCap < MAX_POP && !houseBuilding) want.push('house');
+    if (p.popCap - p.pop <= 4 && p.popCap < (p.maxPop || MAX_POP) && !houseBuilding) want.push('house');
     if (n >= 5 && !this.count('lumbercamp')) want.push('lumbercamp');
     // The Mill also unlocks farms, so build one even with no wild food nearby.
     if (n >= 7 && !this.count('mill') && (n >= 8 || this.nearest('food', home, 14))) want.push('mill');
@@ -201,14 +212,17 @@ class AIController {
     if (this.needFarm()) want.push('farm');
     if (n >= 13 && !this.count('archeryrange')) want.push('archeryrange');
     if (n >= 16 && !this.count('stable')) want.push('stable');
+    if (n >= 16 && t > 480 && !this.count('blacksmith')) want.push('blacksmith');
     if (n >= 12 && this.count('miningcamp') < 2) want.push('miningcamp');
     if (t > 540 && this.count('miningcamp') < 3) want.push('miningcamp');
     if (t > 660 && !this.count('market')) want.push('market');
-    if ((t > 600 || this.count('stable')) && !this.count('paddock')) want.push('paddock');
+    if ((t > 600 || this.count('stable') || this.count('siegeworkshop')) && !this.count('paddock')) want.push('paddock');
     if (t > 600 && this.count('tower') < 2) want.push('tower');
     // The workshop goes before the castle: saving up for a castle would hold it back for ages.
     if (t > 660 && !this.count('siegeworkshop')) want.push('siegeworkshop');
     if (t > 780 && !this.count('castle')) want.push('castle');
+    // The University opens once the Blacksmith has done its first researches.
+    if (t > 840 && this.count('blacksmith') && !this.count('university') && g.buildingUnlocked(this.pid, 'university')) want.push('university');
     if (t > 720 && this.count('barracks') < 2 && p.res.wood > 350) want.push('barracks');
     if (t > 900 && this.count('lumbercamp') < 2) want.push('lumbercamp');
     // Hard opponents build a second and third set of production buildings to field bigger armies.
@@ -353,15 +367,62 @@ class AIController {
     const mill = blds.find((b) => b.type === 'mill' && b.complete && !b.research);
     if (mill && g.researchable(mill).includes('farming')) { g.cmdResearch(mill, 'farming'); return; }
     if (peasants.length < 10) return;
+    // Research that unlocks soldiers, horses and buildings comes next, each once it is wanted.
+    if (this.unlockResearch()) return;
     for (const b of blds) {
       if (!b.complete || b.research) continue;
       for (const tech of g.researchable(b)) {
-        const cost = TECHS[tech].cost;
+        if (UNLOCK_TECHS[tech]) continue;
+        // Blacksmith research waits until there is an army worth arming.
+        if ((b.type === 'blacksmith' || b.type === 'university') && this.ctx.army.length < 6) break;
+        // At the University, Siegecraft (for catapults) comes first.
+        if (b.type === TECHS.siegecraft.at && !p.techs.siegecraft) break;
+        const cost = g.techCost(this.pid, tech);
         // Bigger farms mean fewer replants, so those come first and need no spare food or wood.
         const spare = TECHS[tech].effect.farmFood ? 0 : 120;
         if (RESOURCES.every((r) => p.res[r] - (cost[r] || 0) >= (r === 'food' || r === 'wood' ? spare : 0))) { g.cmdResearch(b, tech); return; }
       }
     }
+  }
+
+  // Start the unlock research (UNLOCK_TECHS) that is wanted by now. True when one was started or is
+  // being saved for (then no other research starts).
+  unlockResearch() {
+    if (!this.unlockSince) this.unlockSince = {};
+    this.unlockFood = 0;
+    const g = this.g, { p, blds, army } = this.ctx, t = g.time;
+    const has = (type) => this.count(type) > 0;
+    const want = {
+      swordsmen: true,
+      chivalry: true,
+      husbandry: t > 540 || has('stable'),
+      horsebreeding: army.some((u) => u.type === 'knight' || u.type === 'paladin' || u.type === 'knightsgt'),
+      warhorses: has('siegeworkshop') || army.some((u) => u.type === 'paladin'),
+      siegecraft: t > 600,
+      catapults: true,
+      fortifications: t > 720,
+    };
+    // Siegecraft is learned at the University, which opens after UNIVERSITY_NEEDS researches at the
+    // Blacksmith: once siege is wanted, those count as unlock research too.
+    const uni = BUILDINGS.university.requiresResearch;
+    const toUniversity = want.siegecraft && !p.techs.siegecraft && g.researchDone(this.pid, uni.at) < uni.count;
+    for (const b of blds) {
+      if (!b.complete || b.research) continue;
+      for (const tech of g.researchable(b)) {
+        if (!(UNLOCK_TECHS[tech] && want[tech]) && !(toUniversity && b.type === uni.at)) continue;
+        const cost = g.techCost(this.pid, tech);
+        if (RESOURCES.every((r) => p.res[r] - (cost[r] || 0) >= (r === 'food' || r === 'wood' ? 30 : 0)) && g.cmdResearch(b, tech).ok) return true;
+        // Save up for it for a while: hold back army training (unless a building is already being
+        // saved for) and other research. After UNLOCK_SAVE seconds other research may go first, so a
+        // research it can't pay for (short of food, say) does not hold up everything else.
+        const since = this.unlockSince[tech] === undefined ? (this.unlockSince[tech] = g.time) : this.unlockSince[tech];
+        if (g.time - since > UNLOCK_SAVE) continue;
+        if (!this.saveFor) this.saveFor = cost;
+        this.unlockFood = cost.food || 0;
+        return true;
+      }
+    }
+    return false;
   }
 
   // Two villagers on light horses haul wood for the lumberjacks.
@@ -389,13 +450,17 @@ class AIController {
     // Only knights that are not fighting walk off to fetch a horse.
     const knights = army.filter((u) => (u.type === 'knight' || u.type === 'paladin') && !u.mount &&
       (!u.order || u.order.type === 'move' || u.order.type === 'attackMove' || u.order.type === 'mount'));
-    const horses = g.entities.filter((e) => e.owner === this.pid && !e.dead && (e.type === 'mediumhorse' || e.type === 'heavyhorse'));
+    // Heavy horses pulling a catapult, or wanted for one, are not for riding.
+    const catNeedsHorse = army.some((u) => u.def.siege && !u.horse);
+    const horses = g.entities.filter((e) => e.owner === this.pid && !e.dead && (e.type === 'mediumhorse' || (e.type === 'heavyhorse' && !catNeedsHorse)) &&
+      !(e.order && e.order.type === 'hitch'));
     const free = horses.filter((h) => !army.some((u) => u.order && u.order.type === 'mount' && u.order.target === h));
     const queued = paddock.queue.filter((q) => q.type !== 'lighthorse').length;
     if (knights.length > free.length + queued && paddock.queue.length < 2) {
-      const type = knights.some((u) => u.type === 'paladin') ? 'heavyhorse' : 'mediumhorse';
+      let type = knights.some((u) => u.type === 'paladin') && g.unitUnlocked(this.pid, 'heavyhorse') ? 'heavyhorse' : 'mediumhorse';
       const cost = g.unitDef(this.pid, type).cost;
-      if (RESOURCES.every((r) => p.res[r] >= (cost[r] || 0))) g.cmdTrain(paddock, type);
+      // Until Horse Breeding is done the knights stay on foot.
+      if (g.unitUnlocked(this.pid, type) && RESOURCES.every((r) => p.res[r] >= (cost[r] || 0))) g.cmdTrain(paddock, type);
     }
     for (const h of free) {
       const riders = knights.filter((u) => !(u.order && u.order.type === 'mount'));
@@ -439,8 +504,18 @@ class AIController {
       }
       const options = g.trainable(b);
       let type = options[0];
-      if (b.type === 'barracks') type = enemyCav > 3 && this.rng() < 0.6 ? 'spearman' : this.rng() < 0.65 ? 'manatarms' : 'spearman';
-      if (!options.includes(type)) continue;
+      if (b.type === 'barracks') {
+        // Militia until Swordsmen are researched (and now and then after, they are cheap and quick).
+        const sword = g.unitUnlocked(this.pid, 'swordsman') && this.rng() < 0.8 ? 'swordsman' : 'militia';
+        type = enemyCav > 3 && this.rng() < 0.6 ? 'spearman' : this.rng() < 0.65 ? sword : 'spearman';
+      }
+      if (!options.includes(type) || !g.unitUnlocked(this.pid, type)) continue;
+      // A sergeant for every eight soldiers of a kind: he leads them and boosts those around him.
+      const sgt = SERGEANTS[type];
+      if (sgt && options.includes(sgt)) {
+        const count = (t) => army.filter((u) => u.type === t).length + blds.reduce((s, x) => s + x.queue.filter((q) => q.type === t).length, 0);
+        if (count(type) >= 8 * (count(sgt) + 1)) type = sgt;
+      }
       const cost = g.unitDef(this.pid, type).cost;
       let ok = true;
       for (const k in cost) if (p.res[k] - cost[k] < reserve[k]) ok = false;
@@ -469,23 +544,77 @@ class AIController {
     }
   }
 
-  // Every catapult needs two men-at-arms or archers: take the nearest ones not out fighting.
-  crewSiege() {
-    const g = this.g, { army } = this.ctx;
-    for (const cat of army) {
-      if (!cat.def.siege) continue;
-      g.pruneCrew(cat);
-      if (cat.crew.length >= cat.def.crew) continue;
-      const cands = army.filter((u) => g.canCrew(u) && !this.wave.has(u.id) && (!u.order || u.order.type === 'move') &&
-        dist(u.x, u.y, cat.x, cat.y) < 30 * TILE);
-      g.cmdCrew(cands, cat);
+  // The Paddock and Siege Workshop need two workers inside: send women first (men can enlist),
+  // idle ones before those gathering what the AI has most of. Builders stay at work.
+  staffBuildings() {
+    const g = this.g, { p, blds, peasants } = this.ctx;
+    for (const b of blds) {
+      if (!b.complete || !b.def.staff || peasants.length < 6) continue;
+      const n = g.staffWanted(b);
+      if (n <= 0) continue;
+      const res = (u) => (u.order && u.order.target ? (u.order.target.entity === 'node' ? u.order.target.res : 'food') : null);
+      const score = (u) => (!u.order ? -1e9 : u.order.type === 'build' ? 1e9 : -(p.res[res(u)] || 0)) + (u.female ? 0 : 40) + dist(u.x, u.y, b.x, b.y) / TILE;
+      const hands = peasants.filter((u) => g.canStaff(u, b)).sort((x, y) => score(x) - score(y)).slice(0, n);
+      g.cmdStaff(hands, b);
+      for (const u of hands) peasants.splice(peasants.indexOf(u), 1);
     }
+  }
+
+  // A full workforce with food to spare grows a second Town Center out of a House: 5 villagers
+  // make it a Big House, 10 more a Town Center (they are used up; the Town Center trains more).
+  upgradeHouses() {
+    const g = this.g, { p, blds, peasants, home } = this.ctx;
+    if (blds.filter((b) => b.type === 'towncenter').length >= 2 || peasants.length < this.diff.workers || p.res.food < 500) return;
+    const ok = (b) => b.complete && b.def.upgrade && b.hp >= b.maxHp && g.upgradeSpot(b);
+    const b = blds.find((e) => ok(e) && e.staff.length) || blds.find((e) => ok(e) && e.type === 'bighouse') ||
+      blds.filter((e) => ok(e) && g.upgradeSpot({ ...e, def: BUILDINGS.bighouse }))
+        .sort((x, y) => dist(x.x, x.y, home.x, home.y) - dist(y.x, y.y, home.x, home.y))[0];
+    if (!b) return;
+    const n = g.staffWanted(b);
+    if (n <= 0) return;
+    const score = (u) => (!u.order ? -1e9 : u.order.type === 'build' ? 1e9 : 0) + (u.female ? 0 : 40) + dist(u.x, u.y, b.x, b.y) / TILE;
+    const hands = peasants.filter((u) => g.canStaff(u, b)).sort((x, y) => score(x) - score(y)).slice(0, n);
+    g.cmdStaff(hands, b);
+    for (const u of hands) peasants.splice(peasants.indexOf(u), 1);
+  }
+
+  // Every catapult needs two swordsmen to shoot (take the nearest ones not out fighting) and
+  // a heavy horse to move (breed one at the Paddock if none is free).
+  crewSiege() {
+    const g = this.g, { p, army, blds } = this.ctx;
+    const cats = army.filter((u) => u.def.siege);
+    if (!cats.length) return;
+    const free = g.entities.filter((e) => e.owner === this.pid && !e.dead && g.canHitch(e) && !(e.order && (e.order.type === 'hitch' || e.order.type === 'mount')) &&
+      !g.entities.some((u) => u.entity === 'unit' && !u.dead && u.order && u.order.type === 'mount' && u.order.target === e));
+    let lacking = 0;
+    for (const cat of cats) {
+      g.pruneCrew(cat);
+      if (cat.crew.length < cat.def.crew) {
+        const cands = army.filter((u) => g.canCrew(u) && !this.wave.has(u.id) && (!u.order || u.order.type === 'move') &&
+          dist(u.x, u.y, cat.x, cat.y) < 30 * TILE);
+        g.cmdCrew(cands, cat);
+      }
+      if (!cat.horse) {
+        const h = g.cmdHitch(free, cat);
+        if (h) free.splice(free.indexOf(h), 1); else lacking++;
+      }
+    }
+    const paddock = blds.find((b) => b.type === 'paddock' && b.complete);
+    if (!lacking || !paddock) return;
+    const queued = paddock.queue.filter((q) => q.type === SIEGE_HORSE).length;
+    const cost = g.unitDef(this.pid, SIEGE_HORSE).cost;
+    if (queued < lacking && paddock.queue.length < 3 && RESOURCES.every((r) => p.res[r] >= (cost[r] || 0))) g.cmdTrain(paddock, SIEGE_HORSE);
   }
 
   useArmy() {
     const g = this.g, { home } = this.ctx;
-    // A catapult without its crew cannot go anywhere yet.
-    const army = this.ctx.army.filter((u) => (!u.def.siege || u.manned) && !(u.order && u.order.type === 'crew'));
+    // Sergeants with room in their squads take in soldiers who have none.
+    if (g.time - (this.squadT || 0) > 5) {
+      this.squadT = g.time;
+      g.cmdFillSquad(this.ctx.army.filter((u) => u.def.sergeant && !this.wave.has(u.id) && g.squadOf(u).length < SQUAD_SIZE));
+    }
+    // A catapult without its crew and its horse cannot go anywhere yet.
+    const army = this.ctx.army.filter((u) => (!u.def.siege || (u.manned && u.pulled)) && !(u.order && u.order.type === 'crew'));
     for (const id of this.wave) if (!g.byId.has(id)) this.wave.delete(id);
 
     // Defend the base.
@@ -528,8 +657,11 @@ class AIController {
   // Start position of the nearest player still in the fight against us.
   enemyStart() {
     const g = this.g, starts = g.map.starts, me = starts[this.pid];
-    const foes = g.players.filter((p) => g.isEnemy(this.pid, p.id) && !p.defeated && !p.neutral).map((p) => starts[p.id]);
-    if (!foes.length) return starts[(this.pid + 1) % starts.length];
+    // In a Realm the others start at random, unknown towns: only the ones found count, and
+    // until then the AI faces the middle of the map.
+    const blind = g.realm && !this.diff.omniscient;
+    const foes = g.players.filter((p) => g.isEnemy(this.pid, p.id) && !p.defeated && !p.neutral && (!blind || this.found.has(p.id))).map((p) => starts[p.id]);
+    if (!foes.length) return blind ? { x: g.map.w / 2, y: g.map.h / 2 } : starts[(this.pid + 1) % starts.length];
     return foes.sort((a, b) => dist(a.x, a.y, me.x, me.y) - dist(b.x, b.y, me.x, me.y))[0];
   }
 
@@ -603,8 +735,10 @@ class AIController {
       }
       if (!this.scoutGoals) {
         // The stack pops from the end: start positions first, then towns, then the random spots.
-        const towns = (g.map.sites || []).filter((s) => s.capital < 0).map((s) => ({ x: (s.x + 0.5) * TILE, y: (s.y + 0.5) * TILE + 4 * TILE }));
-        const starts = g.map.starts.filter((s, i) => i !== this.pid).map((s) => ({ x: (s.x + 0.5) * TILE, y: (s.y + 0.5) * TILE }));
+        // In a Realm players start at random towns nobody knows, so the scout simply tries every
+        // town, nearest first; the others' capitals are among them.
+        const towns = (g.map.sites || []).filter((s) => (g.realm ? s.capital !== this.pid : s.capital < 0)).map((s) => ({ x: (s.x + 0.5) * TILE, y: (s.y + 0.5) * TILE + 4 * TILE }));
+        const starts = g.realm ? [] : g.map.starts.filter((s, i) => i !== this.pid).map((s) => ({ x: (s.x + 0.5) * TILE, y: (s.y + 0.5) * TILE }));
         goals.push(...towns.sort(byDist), ...starts.sort(byDist));
       }
       this.scoutGoals = goals;

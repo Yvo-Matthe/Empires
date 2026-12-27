@@ -977,7 +977,7 @@ class Game {
   cmdTrain(b, type, female) {
     const p = this.players[b.owner];
     if (!b.complete || !this.trainable(b).includes(type)) return { error: 'Cannot train that here' };
-    if (b.queue.length >= 5) return { error: 'Queue is full' };
+    if (b.queue.length >= QUEUE_MAX) return { error: 'Queue is full' };
     const q = { type, progress: 0 };
     if (UNITS[type].worker) q.female = female === undefined || female === null ? true : !!female;
     const cost = this.queueCost(b.owner, q);

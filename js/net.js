@@ -199,7 +199,7 @@ function netCommands(net, game, pid) {
       if (UNITS[type].worker && female !== undefined) q.female = !!female;
       const cost = game.queueCost(pid, q);
       if (!canAfford(p.res, cost)) return { error: 'Not enough resources' };
-      if (b.queue.length >= 5) return { error: 'Queue is full' };
+      if (b.queue.length >= QUEUE_MAX) return { error: 'Queue is full' };
       pay(p.res, cost);
       b.queue.push(q);
       send('train', { b: b.id, type, female: q.female === undefined ? null : q.female });

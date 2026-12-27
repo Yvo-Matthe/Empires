@@ -51,6 +51,10 @@ const TECHS = {
     effect: { gather: { stone: 1.15, gold: 1.15, iron: 1.15 } }, desc: 'Miners dig another 15% faster.' },
 };
 
+// Units waiting in one building's training queue, and how many Shift+click adds at once.
+const QUEUE_MAX = 10;
+const QUEUE_SHIFT = 5;
+
 // The market trades in lots of 100. Prices are in gold per lot, shared by every player:
 // buying pushes a price up, selling pushes it down, and prices drift back over time.
 const MARKET = {

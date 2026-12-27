@@ -125,3 +125,13 @@ test('every soldier building trains from men: Archery Range, Stable and Castle t
   // Horses and catapults are not men.
   assert.ok(!S.BUILDINGS.paddock.enlist && !S.BUILDINGS.siegeworkshop.enlist);
 });
+
+test('a building queues up to QUEUE_MAX units, then says the queue is full', () => {
+  const g = new S.Game({ seed: 4, ai: [false, false] });
+  const tc = tcOf(g, 0);
+  g.players[0].res.food = 100000;
+  for (let i = 0; i < S.QUEUE_MAX; i++) assert.ok(g.cmdTrain(tc, 'peasant', true).ok, `unit ${i + 1} queues`);
+  assert.strictEqual(S.QUEUE_MAX, 10);
+  assert.strictEqual(tc.queue.length, 10);
+  assert.strictEqual(g.cmdTrain(tc, 'peasant', true).error, 'Queue is full');
+});

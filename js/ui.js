@@ -312,7 +312,7 @@ class UI {
     const slot = SLOT_KEYS.indexOf(k.toUpperCase());
     if (slot >= 0 && !e.ctrlKey && !e.metaKey) {
       const c = this.commands()[slot];
-      if (c && !c.disabled) c.action();
+      if (c && !c.disabled) c.action(e.shiftKey);
     }
   }
 
@@ -528,6 +528,16 @@ class UI {
     }
     // Queue in whichever selected building of this type is least busy.
     const leastBusy = () => mine.filter((x) => x.type === b.type && x.complete).sort((x, y) => x.queue.length - y.queue.length)[0];
+    // Shift+click queues several at once; stop at the first one that can't be queued.
+    const trainMany = (type, female, shift) => {
+      let done = 0, err = null;
+      for (let i = 0; i < (shift ? QUEUE_SHIFT : 1); i++) {
+        const r = this.cmd.train(leastBusy(), type, female);
+        if (r && r.error) { err = r.error; break; }
+        done++;
+      }
+      if (err) this.message(done ? `Queued ${done}. ${err}.` : err + '.', 'warn');
+    };
     for (const type of g.trainable(b)) {
       const def = g.unitDef(this.player, type);
       if (def.worker) {
@@ -538,20 +548,14 @@ class UI {
             icon: VILLAGER_ICON[female ? 'woman' : 'man'], label: female ? 'Woman' : 'Man', name: female ? 'Villager (woman)' : 'Villager (man)', cost,
             desc: female ? 'Gathers resources and constructs buildings.'
               : 'Gathers resources and constructs buildings. Costs more than a woman because he can enlist and become a soldier: every soldier is trained from a man.',
-            poor: !canAfford(this.me.res, cost), action: () => {
-              const r = this.cmd.train(leastBusy(), type, female);
-              if (r && r.error) this.message(r.error + '.', 'warn');
-            },
+            poor: !canAfford(this.me.res, cost), action: (shift) => trainMany(type, female, shift),
           });
         }
         continue;
       }
       out.push({
         icon: def.icon, name: def.name, cost: def.cost, desc: def.desc + ` (HP ${def.hp}, attack ${def.atk}, armor ${def.armor}${def.range > 1 ? `, range ${def.range}` : ''})`,
-        poor: !canAfford(this.me.res, def.cost), action: () => {
-          const r = this.cmd.train(leastBusy(), type);
-          if (r && r.error) this.message(r.error + '.', 'warn');
-        },
+        poor: !canAfford(this.me.res, def.cost), action: (shift) => trainMany(type, undefined, shift),
       });
     }
     for (const tech of g.researchable(b)) {
@@ -623,7 +627,7 @@ class UI {
           btn.innerHTML = `<span class="icon">${c.icon}</span><span class="key">${SLOT_KEYS[i]}</span>${c.label ? `<span class="lbl">${c.label}</span>` : ''}`;
           btn.classList.toggle('poor', !!c.poor);
           btn.disabled = !!c.disabled;
-          btn.onclick = () => c.action();
+          btn.onclick = (e) => c.action(e.shiftKey);
           btn.onmouseenter = () => this.showTip(btn, c, SLOT_KEYS[i]);
           btn.onmouseleave = () => this.hideTip();
         } else btn.classList.add('empty');

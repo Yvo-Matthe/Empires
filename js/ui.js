@@ -860,7 +860,7 @@ class UI {
         html += e.manned ? `<div class="status">👷 Crew ${n} / ${e.def.crew} swordsmen: ready</div>`
           : `<div class="warn">👷 Crew ${n} / ${e.def.crew} swordsmen: ${n < e.def.crew ? 'right-click it with swordsmen to crew it' : 'the crew is on its way'}. It cannot shoot or change mode until then.</div>`;
         html += e.pulled ? `<div class="status">🐎 A heavy horse pulls it</div>`
-          : `<div class="warn">🐎 No heavy horse: it cannot move. Select a heavy horse from the Paddock and right-click the catapult.</div>`;
+          : `<div class="warn">🐎 No heavy horse: it cannot move. Select a heavy horse from the Stable and right-click the catapult.</div>`;
         if (e.switching) html += `<div class="warn">⏳ ${e.switching.to === 'attack' ? 'Setting up for Attack mode' : 'Packing up for Move mode'}: ${Math.ceil(e.switching.t)} s</div>`;
         else html += e.mode === 'attack' ? `<div class="status">🎯 Attack mode: shoots, cannot move</div>` : `<div class="status">🛞 Move mode: can travel, cannot shoot</div>`;
       }
@@ -885,7 +885,7 @@ class UI {
           if (e.blocked === 'staff') html += `<div class="warn">Needs ${e.def.staff} workers inside: right-click it with villagers, or press Call workers.</div>`;
           else if (e.blocked === 'men') html += `<div class="warn">Waiting for a man: right-click this building with a male villager, or press Call men.</div>`;
           else if (e.blocked) html += `<div class="warn">Need more houses!</div>`;
-        } else if (e.def.trains) html += `<div class="status">Right-click to set a rally point.${e.type === 'stable' || e.type === 'castle' || e.type === 'barracks' ? ' Right-click one of your horses and new soldiers ride it straight away.' : ''}</div>`;
+        } else if (e.def.trains) html += `<div class="status">Right-click to set a rally point.${e.type === 'castle' || e.type === 'barracks' ? ' Right-click one of your horses and new soldiers ride it straight away.' : ''}</div>`;
         if (e.research) {
           const t = TECHS[e.research.tech];
           html += `<div class="queue"><button class="rq" title="Click to cancel">${t.icon}<i style="width:${Math.floor(e.research.progress * 100)}%"></i></button> Researching ${t.name}</div>`;

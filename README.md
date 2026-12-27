@@ -163,10 +163,11 @@ if it has a unique unit).
   (Lumber Camp), Iron Picks and Shaft Mining (Mining Camp: stone, gold, iron).
 - **Market:** buy and sell food, wood, stone and iron for gold in lots of 100. Prices are shared by
   every player: buying raises them, selling lowers them, and they drift back over time.
-- **Workers:** the Paddock and the Siege Workshop only produce while **two villagers** (men or
+- **Workers:** the Stable and the Siege Workshop only produce while **two villagers** (men or
   women) work inside. Right-click the building with villagers or press **Call workers** (`Z`);
   **Send workers out** (`X`) brings them back. Workers still count as population.
-- **Horses:** a Paddock breeds light, medium and heavy horses. They are units of their own that
+- **Horses:** the Stable (needs a Mill and the Animal Husbandry research there) breeds light horses,
+  and medium and heavy horses after research at the Stable. They are units of their own that
   stand on the map. Right-click a horse with a villager or soldier to mount it, and press
   **Dismount** (`C`) to get off. A rider adds the horse's hp and armour and moves at its speed:
   **light** horses are fastest with no armour, **medium** ones slower with some armour, **heavy**
@@ -175,7 +176,7 @@ if it has a unique unit).
   right-click one of your gatherers, and the rider waits there, takes the gatherers' loads and rides
   them to a drop-off, so they keep working. Ordering a rider to gather anything else (or to build)
   makes it get off the horse first; the horse waits where it was left. Knights and Royal Paladins
-  leave their building already mounted and can dismount to fight on foot. Every horse takes
+  leave their building on foot: give them a horse from the Stable to make cavalry. Every horse takes
   **1 population**, so a rider on a horse takes 2.
 - **Repair:** every building has health and is destroyed at 0. Right-click a damaged building with
   villagers to repair it (15 hp per second each). Repairs are paid in the building's own resources
@@ -183,7 +184,7 @@ if it has a unique unit).
   building cost. Short on them, the villagers wait until you have them. Selecting a damaged building
   shows what a full repair costs.
 - **Build menu:** villagers have an economy page and a military page; `X` flips between them.
-- **Army:** Barracks (Militia, Spearman, Swordsman after research), Archery Range (Archer), Stable (Knight, on a medium horse) and the
+- **Army:** Barracks (Militia, Spearman, and Swordsman and Knight after research there), Archery Range (Archer) and the
   Castle (your empire's unique unit). Spearmen counter cavalry, cavalry counters archers,
   archers counter infantry. Watch Towers, Town Centers and Castles shoot arrows.
 - **Catapults:** a Siege Workshop (needs a Barracks) builds catapults. A catapult only shoots while

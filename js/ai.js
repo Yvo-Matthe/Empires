@@ -49,7 +49,7 @@ class AIController {
     if (p.defeated) return;
     const mine = g.entities.filter((e) => e.owner === pid && !e.dead);
     const units = mine.filter((e) => e.entity === 'unit');
-    // Men inside a Barracks or on their way to enlist, and villagers working in a Paddock or
+    // Men inside a Barracks or on their way to enlist, and villagers working in a Stable or
     // Siege Workshop (or on their way there), are no longer part of the gathering workforce.
     const peasants = units.filter((u) => u.def.worker && !u.inside && !(u.order && (u.order.type === 'enlist' || u.order.type === 'staff')));
     // Soldiers crewing a catapult follow it, so they get no orders of their own.
@@ -211,12 +211,12 @@ class AIController {
     if (n >= 10 && !this.count('barracks')) want.push('barracks');
     if (this.needFarm()) want.push('farm');
     if (n >= 13 && !this.count('archeryrange')) want.push('archeryrange');
-    if (n >= 16 && !this.count('stable')) want.push('stable');
     if (n >= 16 && t > 480 && !this.count('blacksmith')) want.push('blacksmith');
     if (n >= 12 && this.count('miningcamp') < 2) want.push('miningcamp');
     if (t > 540 && this.count('miningcamp') < 3) want.push('miningcamp');
     if (t > 660 && !this.count('market')) want.push('market');
-    if ((t > 600 || this.count('stable') || this.count('siegeworkshop')) && !this.count('paddock')) want.push('paddock');
+    // The Stable breeds horses: for hauling, for knights and to pull catapults.
+    if ((n >= 16 || t > 600 || this.count('siegeworkshop')) && !this.count('stable')) want.push('stable');
     if (t > 600 && this.count('tower') < 2) want.push('tower');
     // The workshop goes before the castle: saving up for a castle would hold it back for ages.
     if (t > 660 && !this.count('siegeworkshop')) want.push('siegeworkshop');
@@ -230,7 +230,6 @@ class AIController {
       if (t > 420 && this.count('barracks') < 2) want.push('barracks');
       if (t > 600 && this.count('archeryrange') < 2) want.push('archeryrange');
       if (t > 900 && this.count('barracks') < 3 && p.res.wood > 250) want.push('barracks');
-      if (t > 1000 && this.count('stable') < 2) want.push('stable');
     }
 
     for (const type of want) {
@@ -395,7 +394,7 @@ class AIController {
     const want = {
       swordsmen: true,
       chivalry: true,
-      husbandry: t > 540 || has('stable'),
+      husbandry: t > 540 || has('siegeworkshop') || army.some((u) => u.type === 'knight' || u.type === 'paladin'),
       horsebreeding: army.some((u) => u.type === 'knight' || u.type === 'paladin' || u.type === 'knightsgt'),
       warhorses: has('siegeworkshop') || army.some((u) => u.type === 'paladin'),
       siegecraft: t > 600,
@@ -428,12 +427,12 @@ class AIController {
   // Two villagers on light horses haul wood for the lumberjacks.
   haulers() {
     const g = this.g, { p, blds, peasants } = this.ctx;
-    const paddock = blds.find((b) => b.type === 'paddock' && b.complete);
-    if (!paddock) return;
+    const stable = blds.find((b) => b.type === 'stable' && b.complete);
+    if (!stable) return;
     const horses = g.entities.filter((e) => e.owner === this.pid && !e.dead && e.type === 'lighthorse');
     const riding = peasants.filter((u) => u.mount);
-    const queued = paddock.queue.length;
-    if (horses.length + riding.length + queued < 2 && p.res.food > 150) g.cmdTrain(paddock, 'lighthorse');
+    const queued = stable.queue.length;
+    if (horses.length + riding.length + queued < 2 && p.res.food > 150) g.cmdTrain(stable, 'lighthorse');
     for (const h of horses) {
       if (peasants.some((u) => u.order && u.order.type === 'mount' && u.order.target === h)) continue;
       const rider = peasants.filter((u) => !u.mount && u.order && u.order.type === 'gather' && u.order.target && u.order.target.res === 'wood' && u.carry.amount < 3)
@@ -445,8 +444,8 @@ class AIController {
   // Knights and paladins leave their buildings on foot: breed warhorses and put them in the saddle.
   warhorses() {
     const g = this.g, { p, army, blds } = this.ctx;
-    const paddock = blds.find((b) => b.type === 'paddock' && b.complete);
-    if (!paddock) return;
+    const stable = blds.find((b) => b.type === 'stable' && b.complete);
+    if (!stable) return;
     // Only knights that are not fighting walk off to fetch a horse.
     const knights = army.filter((u) => (u.type === 'knight' || u.type === 'paladin') && !u.mount &&
       (!u.order || u.order.type === 'move' || u.order.type === 'attackMove' || u.order.type === 'mount'));
@@ -455,12 +454,12 @@ class AIController {
     const horses = g.entities.filter((e) => e.owner === this.pid && !e.dead && (e.type === 'mediumhorse' || (e.type === 'heavyhorse' && !catNeedsHorse)) &&
       !(e.order && e.order.type === 'hitch'));
     const free = horses.filter((h) => !army.some((u) => u.order && u.order.type === 'mount' && u.order.target === h));
-    const queued = paddock.queue.filter((q) => q.type !== 'lighthorse').length;
-    if (knights.length > free.length + queued && paddock.queue.length < 2) {
+    const queued = stable.queue.filter((q) => q.type !== 'lighthorse').length;
+    if (knights.length > free.length + queued && stable.queue.length < 2) {
       let type = knights.some((u) => u.type === 'paladin') && g.unitUnlocked(this.pid, 'heavyhorse') ? 'heavyhorse' : 'mediumhorse';
       const cost = g.unitDef(this.pid, type).cost;
       // Until Horse Breeding is done the knights stay on foot.
-      if (g.unitUnlocked(this.pid, type) && RESOURCES.every((r) => p.res[r] >= (cost[r] || 0))) g.cmdTrain(paddock, type);
+      if (g.unitUnlocked(this.pid, type) && RESOURCES.every((r) => p.res[r] >= (cost[r] || 0))) g.cmdTrain(stable, type);
     }
     for (const h of free) {
       const riders = knights.filter((u) => !(u.order && u.order.type === 'mount'));
@@ -496,7 +495,7 @@ class AIController {
     const queued = blds.reduce((s, b) => s + (b.type === 'towncenter' ? 0 : b.queue.length), 0);
     if (army.length + queued >= this.diff.armyCap) return;
     for (const b of blds) {
-      if (!b.complete || !b.def.trains || b.type === 'towncenter' || b.type === 'paddock' || b.queue.length >= 2) continue;
+      if (!b.complete || !b.def.trains || b.type === 'towncenter' || b.type === 'stable' || b.queue.length >= 2) continue;
       if (b.type === 'siegeworkshop') {
         // A catapult for every eight soldiers or so, at most three.
         const cats = army.filter((u) => u.def.siege).length + blds.reduce((s, x) => s + x.queue.filter((q) => UNITS[q.type].siege).length, 0);
@@ -508,6 +507,8 @@ class AIController {
         // Militia until Swordsmen are researched (and now and then after, they are cheap and quick).
         const sword = g.unitUnlocked(this.pid, 'swordsman') && this.rng() < 0.8 ? 'swordsman' : 'militia';
         type = enemyCav > 3 && this.rng() < 0.6 ? 'spearman' : this.rng() < 0.65 ? sword : 'spearman';
+        // Knights after Chivalry: about one in three, more against many archers.
+        if (g.unitUnlocked(this.pid, 'knight') && this.rng() < (enemyArch > 3 ? 0.45 : 0.3)) type = 'knight';
       }
       if (!options.includes(type) || !g.unitUnlocked(this.pid, type)) continue;
       // A sergeant for every eight soldiers of a kind: he leads them and boosts those around him.
@@ -544,7 +545,7 @@ class AIController {
     }
   }
 
-  // The Paddock and Siege Workshop need two workers inside: send women first (men can enlist),
+  // The Stable and Siege Workshop need two workers inside: send women first (men can enlist),
   // idle ones before those gathering what the AI has most of. Builders stay at work.
   staffBuildings() {
     const g = this.g, { p, blds, peasants } = this.ctx;
@@ -579,7 +580,7 @@ class AIController {
   }
 
   // Every catapult needs two swordsmen to shoot (take the nearest ones not out fighting) and
-  // a heavy horse to move (breed one at the Paddock if none is free).
+  // a heavy horse to move (breed one at the Stable if none is free).
   crewSiege() {
     const g = this.g, { p, army, blds } = this.ctx;
     const cats = army.filter((u) => u.def.siege);
@@ -599,11 +600,11 @@ class AIController {
         if (h) free.splice(free.indexOf(h), 1); else lacking++;
       }
     }
-    const paddock = blds.find((b) => b.type === 'paddock' && b.complete);
-    if (!lacking || !paddock) return;
-    const queued = paddock.queue.filter((q) => q.type === SIEGE_HORSE).length;
+    const stable = blds.find((b) => b.type === 'stable' && b.complete);
+    if (!lacking || !stable) return;
+    const queued = stable.queue.filter((q) => q.type === SIEGE_HORSE).length;
     const cost = g.unitDef(this.pid, SIEGE_HORSE).cost;
-    if (queued < lacking && paddock.queue.length < 3 && RESOURCES.every((r) => p.res[r] >= (cost[r] || 0))) g.cmdTrain(paddock, SIEGE_HORSE);
+    if (queued < lacking && stable.queue.length < 3 && RESOURCES.every((r) => p.res[r] >= (cost[r] || 0))) g.cmdTrain(stable, SIEGE_HORSE);
   }
 
   useArmy() {

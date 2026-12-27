@@ -134,27 +134,27 @@ test('snapshots carry techs, research and market prices', () => {
   assert.strictEqual(snap.mk.food, 140);
 });
 
-const paddockGame = () => {
+const stableGame = () => {
   const g = new S.Game({ seed: 5, ai: [false, false] });
   const p = g.players[0];
   for (const r in p.res) p.res[r] = 2000;
   const tc = g.entities.find((e) => e.owner === 0 && e.type === 'towncenter');
-  const paddock = g.addBuilding(0, 'paddock', tc.tx + 6, tc.ty, true);
+  const stable = g.addBuilding(0, 'stable', tc.tx + 6, tc.ty, true);
   for (const t in S.UNLOCK_TECHS) p.techs[t] = true; // every horse and soldier researched
-  // A Paddock breeds only with two workers inside, and horses need room in the population.
+  // A Stable breeds only with two workers inside, and horses need room in the population.
   for (const f of [true, false]) {
-    const w = g.addUnit(0, 'peasant', paddock.x, paddock.y);
-    w.female = f; w.inside = paddock.id; paddock.staff.push(w.id);
+    const w = g.addUnit(0, 'peasant', stable.x, stable.y);
+    w.female = f; w.inside = stable.id; stable.staff.push(w.id);
   }
   for (const dx of [-8, -5]) g.addBuilding(0, 'house', tc.tx + dx, tc.ty + 7, true);
   g.updatePop();
-  return { g, p, tc, paddock };
+  return { g, p, tc, stable };
 };
 
-test('horses are units bred at the paddock, and riders add their speed, hp and armour', () => {
-  const { g, p, paddock } = paddockGame();
+test('horses are units bred at the stable, and riders add their speed, hp and armour', () => {
+  const { g, p, stable } = stableGame();
   const pop = p.pop;
-  for (const h of ['lighthorse', 'mediumhorse', 'heavyhorse']) assert.ok(g.cmdTrain(paddock, h).ok);
+  for (const h of ['lighthorse', 'mediumhorse', 'heavyhorse']) assert.ok(g.cmdTrain(stable, h).ok);
   run(g, 70);
   const horses = g.entities.filter((e) => e.owner === 0 && e.def.horse);
   assert.strictEqual(horses.length, 3);
@@ -175,8 +175,8 @@ test('horses are units bred at the paddock, and riders add their speed, hp and a
 });
 
 test('a villager mounts a horse, cannot build mounted, hauls, and dismounts again', () => {
-  const { g, p, paddock, tc } = paddockGame();
-  g.cmdTrain(paddock, 'mediumhorse');
+  const { g, p, stable, tc } = stableGame();
+  g.cmdTrain(stable, 'mediumhorse');
   run(g, 23);
   const horse = g.entities.find((e) => e.type === 'mediumhorse');
   const v = villager(g);
@@ -203,12 +203,12 @@ test('a villager mounts a horse, cannot build mounted, hauls, and dismounts agai
 
 test('a mounted hauler takes loads from gatherers so they work more', () => {
   const wood = (haul) => {
-    const { g, p, paddock } = paddockGame();
+    const { g, p, stable } = stableGame();
     p.res.wood = 0;
     const vs = g.entities.filter((e) => e.owner === 0 && e.type === 'peasant');
     const tree = g.findGatherTarget(vs[1], 'wood', vs[1].x, vs[1].y, 40 * S.TILE);
     if (haul) {
-      g.cmdTrain(paddock, 'lighthorse');
+      g.cmdTrain(stable, 'lighthorse');
       run(g, 16);
       const horse = g.entities.find((e) => e.type === 'lighthorse');
       g.cmdSmart(0, [vs[0]], horse.x, horse.y, horse);
@@ -224,16 +224,16 @@ test('a mounted hauler takes loads from gatherers so they work more', () => {
   assert.ok(hauled > alone * 1.15, `with a hauler ${hauled} wood, without ${alone}`);
 });
 
-test('knights leave the stable on foot, tougher than a swordsman, and ride once given a horse', () => {
-  const { g, tc } = paddockGame();
-  const stable = g.addBuilding(0, 'stable', tc.tx - 6, tc.ty, true);
+test('knights leave the barracks on foot, tougher than a swordsman, and ride once given a horse', () => {
+  const { g, tc } = stableGame();
+  const barracks = g.addBuilding(0, 'barracks', tc.tx - 6, tc.ty, true);
   g.addBuilding(0, 'house', tc.tx, tc.ty + 6, true);
-  assert.ok(!g.cmdTrain(stable, 'knight').error);
-  // Every soldier is trained from a man: put one inside the Stable.
-  const man = g.addUnit(0, 'peasant', stable.x, stable.y);
+  assert.ok(!g.cmdTrain(barracks, 'knight').error);
+  // Every soldier is trained from a man: put one inside the Barracks.
+  const man = g.addUnit(0, 'peasant', barracks.x, barracks.y);
   man.female = false;
-  man.inside = stable.id;
-  stable.recruits.push(man.id);
+  man.inside = barracks.id;
+  barracks.recruits.push(man.id);
   run(g, 19);
   const k = g.entities.find((e) => e.type === 'knight');
   assert.ok(k, 'a knight was trained');
@@ -261,10 +261,9 @@ test('only the leader starts in the saddle: paladins also leave on foot', () => 
 });
 
 test('a castle rally point on heavy horses puts new paladins straight in the saddle', () => {
-  const { g, tc } = paddockGame();
+  const { g, tc } = stableGame();
   g.players[0].empire = S.EMPIRES.aldermark;
   g.defCache.clear();
-  g.addBuilding(0, 'stable', tc.tx - 6, tc.ty, true);
   const castle = g.addBuilding(0, 'castle', tc.tx - 6, tc.ty + 6, true);
   for (let i = 0; i < 3; i++) g.addBuilding(0, 'house', tc.tx + i * 2, tc.ty + 8, true);
   const h1 = g.addUnit(0, 'heavyhorse', castle.x + 4 * S.TILE, castle.y);
@@ -283,8 +282,8 @@ test('a castle rally point on heavy horses puts new paladins straight in the sad
 });
 
 test('a mounted villager hunts deer from the saddle but gets off the horse to gather anything else', () => {
-  const { g, paddock } = paddockGame();
-  g.cmdTrain(paddock, 'lighthorse');
+  const { g, stable } = stableGame();
+  g.cmdTrain(stable, 'lighthorse');
   run(g, 16);
   const horse = g.entities.find((e) => e.type === 'lighthorse');
   const v = villager(g);
@@ -307,8 +306,8 @@ test('a mounted villager hunts deer from the saddle but gets off the horse to ga
 });
 
 test('right-clicking a gatherer with a mounted villager hauls for it', () => {
-  const { g, paddock } = paddockGame();
-  g.cmdTrain(paddock, 'mediumhorse');
+  const { g, stable } = stableGame();
+  g.cmdTrain(stable, 'mediumhorse');
   run(g, 23);
   const horse = g.entities.find((e) => e.type === 'mediumhorse');
   const [rider, worker] = g.entities.filter((e) => e.owner === 0 && e.type === 'peasant');
@@ -358,53 +357,53 @@ test('gatherers shoved aside by passing soldiers get back to work on their own',
   }
 });
 
-test('a Paddock or Siege Workshop produces nothing until two villagers work inside', () => {
+test('a Stable or Siege Workshop produces nothing until two villagers work inside', () => {
   const g = new S.Game({ seed: 5, ai: [false, false] });
   const p = g.players[0];
   for (const r in p.res) p.res[r] = 2000;
   const tc = g.entities.find((e) => e.owner === 0 && e.type === 'towncenter');
   g.addBuilding(0, 'house', tc.tx - 6, tc.ty + 7, true);
-  const paddock = g.addBuilding(0, 'paddock', tc.tx + 6, tc.ty, true);
-  assert.ok(g.cmdTrain(paddock, 'lighthorse').ok);
+  const stable = g.addBuilding(0, 'stable', tc.tx + 6, tc.ty, true);
+  assert.ok(g.cmdTrain(stable, 'lighthorse').ok);
   run(g, S.UNITS.lighthorse.time + 2);
   assert.ok(!g.entities.some((e) => e.type === 'lighthorse'), 'no workers, no horse');
-  assert.strictEqual(paddock.blocked, 'staff');
-  assert.strictEqual(paddock.queue[0].progress, 0);
+  assert.strictEqual(stable.blocked, 'staff');
+  assert.strictEqual(stable.queue[0].progress, 0);
 
   // One villager is not enough; men and women both work.
   const vs = g.entities.filter((e) => e.owner === 0 && e.type === 'peasant');
   const man = vs.find((v) => !v.female), woman = vs.find((v) => v.female);
-  assert.strictEqual(g.cmdSmart(0, [man], paddock.x, paddock.y, paddock), 'staff');
+  assert.strictEqual(g.cmdSmart(0, [man], stable.x, stable.y, stable), 'staff');
   run(g, 25);
-  assert.strictEqual(man.inside, paddock.id, 'he went inside');
-  assert.strictEqual(JSON.stringify(paddock.staff), JSON.stringify([man.id]));
+  assert.strictEqual(man.inside, stable.id, 'he went inside');
+  assert.strictEqual(JSON.stringify(stable.staff), JSON.stringify([man.id]));
   run(g, 5);
-  assert.strictEqual(paddock.queue[0].progress, 0, 'still waiting for a second worker');
+  assert.strictEqual(stable.queue[0].progress, 0, 'still waiting for a second worker');
 
   // Call workers fills the last seat (and only that one).
-  const r = g.cmdCallStaff(paddock);
+  const r = g.cmdCallStaff(stable);
   assert.ok(r.ok && r.sent === 1, JSON.stringify(r));
   run(g, 25);
-  assert.strictEqual(paddock.staff.length, 2);
-  assert.ok(g.cmdCallStaff(paddock).error, 'full');
+  assert.strictEqual(stable.staff.length, 2);
+  assert.ok(g.cmdCallStaff(stable).error, 'full');
   run(g, S.UNITS.lighthorse.time + 2);
   assert.ok(g.entities.some((e) => e.type === 'lighthorse' && !e.dead), 'now the horse is bred');
 
   // Workers stay villagers, count as population, and come back out.
   const snap = S.makeSnapshot(g);
-  assert.strictEqual(snap.e.find((d) => d.i === paddock.id).sf, 2);
-  g.cmdReleaseStaff(paddock);
-  assert.strictEqual(paddock.staff.length, 0);
+  assert.strictEqual(snap.e.find((d) => d.i === stable.id).sf, 2);
+  g.cmdReleaseStaff(stable);
+  assert.strictEqual(stable.staff.length, 0);
   assert.ok(!man.inside && !woman.dead);
-  g.cmdTrain(paddock, 'lighthorse');
+  g.cmdTrain(stable, 'lighthorse');
   run(g, 3);
-  assert.strictEqual(paddock.blocked, 'staff', 'without them it stops again');
+  assert.strictEqual(stable.blocked, 'staff', 'without them it stops again');
 
   // A worker inside is thrown out alive when the building falls.
-  g.cmdStaff([man], paddock);
+  g.cmdStaff([man], stable);
   run(g, 25);
-  assert.strictEqual(man.inside, paddock.id);
-  g.kill(paddock, null);
+  assert.strictEqual(man.inside, stable.id);
+  g.kill(stable, null);
   run(g, 0.1);
   assert.ok(!man.dead && !man.inside, 'the worker survives');
 

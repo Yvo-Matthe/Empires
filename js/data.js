@@ -134,16 +134,16 @@ const UNLOCK_TECHS = {
     effect: { unlocks: ['siegeworkshop'] }, desc: 'Your villagers learn to build a Siege Workshop.' },
   catapults: { name: 'Catapults', icon: '☄️', at: 'siegeworkshop', cost: { wood: 200, gold: 150 }, time: 45,
     effect: { unlocks: ['catapult'] }, desc: 'The Siege Workshop can build catapults.' },
-  chivalry: { name: 'Chivalry', icon: '🗡️', at: 'stable', cost: { food: 100, gold: 150, iron: 50 }, time: 45,
-    effect: { unlocks: ['knight'] }, desc: 'Knightly orders: the Stable can train Knights (and Knight Sergeants).' },
+  chivalry: { name: 'Chivalry', icon: '🗡️', at: 'barracks', cost: { food: 100, gold: 150, iron: 50 }, time: 45,
+    effect: { unlocks: ['knight'] }, desc: 'Knightly orders: the Barracks can train Knights (and Knight Sergeants).' },
   fortifications: { name: 'Fortifications', icon: '🏰', at: 'towncenter', cost: { food: 100, stone: 200, gold: 150 }, time: 60,
     effect: { unlocks: ['castle'] }, desc: 'Your masons learn to raise great keeps: unlocks building a Castle (it also needs a Stable).' },
   husbandry: { name: 'Animal Husbandry', icon: '🐴', at: 'mill', cost: { food: 75, wood: 100 }, time: 30,
-    effect: { unlocks: ['paddock'] }, desc: 'Your villagers learn to keep horses: unlocks building a Paddock (light horses).' },
-  horsebreeding: { name: 'Horse Breeding', icon: '🐎', at: 'paddock', cost: { food: 100, gold: 75 }, time: 35,
-    effect: { unlocks: ['mediumhorse'] }, desc: 'The Paddock can breed Medium Horses.' },
-  warhorses: { name: 'Warhorses', icon: '🏇', at: 'paddock', cost: { food: 150, gold: 100, iron: 75 }, time: 50, requires: 'horsebreeding',
-    effect: { unlocks: ['heavyhorse'] }, desc: 'The Paddock can breed Heavy Horses: warhorses for knights, and the only horse that pulls a catapult.' },
+    effect: { unlocks: ['stable'] }, desc: 'Your villagers learn to keep horses: unlocks building a Stable (light horses).' },
+  horsebreeding: { name: 'Horse Breeding', icon: '🐎', at: 'stable', cost: { food: 100, gold: 75 }, time: 35,
+    effect: { unlocks: ['mediumhorse'] }, desc: 'The Stable can breed Medium Horses.' },
+  warhorses: { name: 'Warhorses', icon: '🏇', at: 'stable', cost: { food: 150, gold: 100, iron: 75 }, time: 50, requires: 'horsebreeding',
+    effect: { unlocks: ['heavyhorse'] }, desc: 'The Stable can breed Heavy Horses: warhorses for knights, and the only horse that pulls a catapult.' },
 };
 for (const k in UNLOCK_TECHS) TECHS[k] = UNLOCK_TECHS[k];
 
@@ -197,14 +197,14 @@ const UNITS = {
     sight: 7, cost: { wood: 25, gold: 35 }, time: 14, tags: ['ranged'], bonus: { infantry: 2 },
     projectile: true, desc: 'Ranged unit. Strong against infantry, weak against cavalry. Trained from a man who enlists at the Archery Range.',
   },
-  // Knights leave the Stable on foot. Mounted cavalry is a knight who gets a horse from the Paddock
+  // Knights leave the Barracks on foot. Mounted cavalry is a knight who gets a horse from the Stable
   // (right-click the horse). Only the leader starts in the saddle.
   knight: {
     name: 'Knight', icon: '🗡️', hp: 95, atk: 11, armor: 3, range: 0.4, cooldown: 1.8, speed: 50,
     sight: 7, cost: { gold: 50, iron: 35 }, time: 18, tags: ['infantry'], bonus: { ranged: 4, infantry: 2 }, requiresTech: 'chivalry',
-    desc: 'A knight in full plate who leaves the Stable on foot, tougher than a Swordsman. Give him a horse from the Paddock and he becomes cavalry that runs down archers.',
+    desc: 'A knight in full plate who leaves the Barracks on foot, tougher than a Swordsman. Give him a horse from the Stable and he becomes cavalry that runs down archers.',
   },
-  // Horses are units of their own, bred at the Paddock. Each horse takes 1 population, with or
+  // Horses are units of their own, bred at the Stable. Each horse takes 1 population, with or
   // without a rider (a rider on a horse takes 2). Any villager or soldier can mount one
   // (right-click the horse) and dismount again. A rider adds the horse's hp and armour and
   // moves at its speed. Mounted villagers cannot gather or build, but they haul resources.
@@ -240,7 +240,7 @@ const UNITS = {
   paladin: {
     name: 'Royal Paladin', icon: '🛡️', hp: 100, atk: 13, armor: 3, range: 0.4, cooldown: 1.7, speed: 52,
     sight: 7, cost: { food: 20, gold: 80, iron: 30 }, time: 24, tags: ['infantry'], bonus: { ranged: 5, infantry: 2 },
-    unique: true, desc: 'Aldermark unique unit. Elite holy knight in gilded plate. Leaves the Castle on foot: give him a heavy horse from the Paddock.',
+    unique: true, desc: 'Aldermark unique unit. Elite holy knight in gilded plate. Leaves the Castle on foot: give him a heavy horse from the Stable.',
   },
   longbowman: {
     name: 'Longbowman', icon: '🎯', hp: 40, atk: 6, armor: 1, range: 7, cooldown: 2, speed: 54,
@@ -331,15 +331,12 @@ const BUILDINGS = {
   market: { name: 'Market', icon: '⚖️', size: 3, hp: 1400, armor: 2, cost: { wood: 175 }, time: 40, sight: 5, market: true,
     requires: 'mill', desc: 'Buy and sell food, wood, stone and iron for gold. Prices move with every trade.' },
   barracks: { name: 'Barracks', icon: '⚔️', size: 3, hp: 1200, armor: 2, cost: { wood: 175 }, time: 35, sight: 5,
-    trains: ['militia', 'spearman', 'swordsman', 'militiasgt', 'spearmansgt', 'swordsmansgt'], enlist: true,
-    desc: 'Turns men into militia, spearmen and (after research) swordsmen. Queue a soldier (you pay only his gear), then right-click the Barracks with a male villager: he goes in and comes out a soldier.' },
+    trains: ['militia', 'spearman', 'swordsman', 'knight', 'militiasgt', 'spearmansgt', 'swordsmansgt', 'knightsgt'], enlist: true,
+    desc: 'Turns men into militia, spearmen and (after research here) swordsmen and knights. Knights come out on foot: mount them on horses from the Stable to make cavalry. Queue a soldier (you pay only his gear), then right-click the Barracks with a male villager: he goes in and comes out a soldier.' },
   archeryrange: { name: 'Archery Range', icon: '🏹', size: 3, hp: 1200, armor: 2, cost: { wood: 175, gold: 25 },
     time: 35, sight: 5, trains: ['archer', 'archersgt'], requires: 'barracks', enlist: true,
     desc: 'Turns men into archers. Queue an archer (you pay only his bow), then right-click it with a male villager or press Call men.' },
-  stable: { name: 'Stable', icon: '🐎', size: 3, hp: 1200, armor: 2, cost: { wood: 175, stone: 50 }, time: 35,
-    sight: 5, trains: ['knight', 'knightsgt'], requires: 'barracks', enlist: true,
-    desc: 'Turns men into knights, after the Chivalry research here. Queue a knight (you pay only his plate), then send in a male villager. Knights come out on foot: mount them on horses from the Paddock to make cavalry.' },
-  paddock: { name: 'Paddock', icon: '🐴', size: 3, hp: 700, armor: 1, cost: { wood: 120 }, time: 25, sight: 4,
+  stable: { name: 'Stable', icon: '🐎', size: 3, hp: 1200, armor: 2, cost: { wood: 175, stone: 50 }, time: 35, sight: 5,
     trains: ['lighthorse', 'mediumhorse', 'heavyhorse'], requires: 'mill', requiresTech: 'husbandry', staff: 2,
     desc: 'Needs a Mill and the Animal Husbandry research there. Breeds light horses, and medium and heavy horses after research here. Needs two villagers (men or women) working inside: right-click it with them or press Call workers. Each horse takes 1 population. Right-click a horse with a villager or soldier to mount it.' },
   siegeworkshop: { name: 'Siege Workshop', icon: '🛠️', size: 3, hp: 1200, armor: 2, cost: { wood: 200, iron: 50 }, time: 40,
@@ -365,7 +362,7 @@ const BUILDINGS = {
 // The villager build menu has two pages (grid slots Q W E R / A S D F / Z X C V; X flips
 // the page and V is Stop).
 const BUILD_MENU = {
-  economy: ['house', 'farm', 'mill', 'lumbercamp', 'miningcamp', 'market', 'paddock', 'towncenter'],
+  economy: ['house', 'farm', 'mill', 'lumbercamp', 'miningcamp', 'market', 'towncenter'],
   military: ['blacksmith', 'university', 'barracks', 'archeryrange', 'stable', 'siegeworkshop', 'tower', 'castle'],
 };
 
@@ -578,8 +575,8 @@ function cleanPlayerSetup(s) {
 // Turns any input (from the menu or the network) into valid starting forces, or null for the usual start.
 // limit: most people in all (never more than START_MAX_TOTAL).
 // Names that changed: old saves (Realm saves, World Campaign, multiplayer worlds, menu settings) are
-// converted when they are opened. Men-at-Arms became Swordsmen.
-const RENAMED = { manatarms: 'swordsman', manatarmssgt: 'swordsmansgt', menatarms: 'swordsmen' };
+// converted when they are opened. Men-at-Arms became Swordsmen; the Paddock became part of the Stable.
+const RENAMED = { manatarms: 'swordsman', manatarmssgt: 'swordsmansgt', menatarms: 'swordsmen', paddock: 'stable' };
 // A copy of v with every old name changed: string values (also dotted paths like 'UNITS.manatarms')
 // and object keys. Anything else is copied as it is.
 function renameOld(v) {

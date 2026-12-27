@@ -1,5 +1,5 @@
 'use strict';
-// Militia, and the research that unlocks swordsmen, knights, horses, the Paddock, the Siege Workshop,
+// Militia, and the research that unlocks swordsmen, knights, horses, the Stable, the Siege Workshop,
 // catapults and the Castle.
 const test = require('node:test');
 const assert = require('node:assert');
@@ -46,8 +46,8 @@ test('swordsmen need the Swordsmen research at the Barracks; militia do not', ()
 test('knights, medium and heavy horses and catapults are locked until researched', () => {
   const g = new S.Game({ seed: 4, ai: [false, false] });
   const p = g.players[0];
-  for (const [unit, tech, at] of [['knight', 'chivalry', 'stable'], ['knightsgt', 'chivalry', 'stable'], ['mediumhorse', 'horsebreeding', 'paddock'],
-    ['heavyhorse', 'warhorses', 'paddock'], ['catapult', 'catapults', 'siegeworkshop']]) {
+  for (const [unit, tech, at] of [['knight', 'chivalry', 'barracks'], ['knightsgt', 'chivalry', 'barracks'], ['mediumhorse', 'horsebreeding', 'stable'],
+    ['heavyhorse', 'warhorses', 'stable'], ['catapult', 'catapults', 'siegeworkshop']]) {
     assert.strictEqual(S.TECHS[tech].at, at);
     assert.ok(!g.unitUnlocked(0, unit), unit + ' locked');
     assert.match(g.unitLockReason(0, unit), new RegExp(S.TECHS[tech].name));
@@ -59,13 +59,13 @@ test('knights, medium and heavy horses and catapults are locked until researched
   assert.strictEqual(S.TECHS.warhorses.requires, 'horsebreeding', 'heavy horses come after medium ones');
 });
 
-test('the Paddock, Siege Workshop and Castle need research before they can be built', () => {
+test('the Stable, Siege Workshop and Castle need research before they can be built', () => {
   const g = new S.Game({ seed: 4, ai: [false, false] });
   const p = g.players[0];
   place(g, 0, 'mill');
-  assert.strictEqual(g.lockReason(0, 'paddock'), 'Requires Animal Husbandry research at the Mill');
+  assert.strictEqual(g.lockReason(0, 'stable'), 'Requires Animal Husbandry research at the Mill');
   p.techs.husbandry = true;
-  assert.ok(g.buildingUnlocked(0, 'paddock'));
+  assert.ok(g.buildingUnlocked(0, 'stable'));
   assert.strictEqual(g.lockReason(0, 'siegeworkshop'), 'Requires Barracks and Siegecraft research at the University');
   assert.strictEqual(g.lockReason(0, 'castle'), 'Requires Stable and Fortifications research at the Town Center');
   place(g, 0, 'barracks');
@@ -80,16 +80,16 @@ test('the computer researches what it needs: swordsmen, then knights and their h
   const g = new S.Game({ seed: 4, ai: [false, true], difficulty: 'hard' });
   const p = g.players[1], ai = g.ais[1];
   for (const r of S.RESOURCES) p.res[r] = 3000;
-  for (const t of ['mill', 'barracks', 'stable']) place(g, 1, t);
+  for (const t of ['mill', 'barracks']) place(g, 1, t);
   for (let i = 0; i < 10; i++) g.addUnitNear(1, 'peasant', tcOf(g, 1).x, tcOf(g, 1).y + 4 * S.TILE);
   const done = (t) => p.techs[t] || g.entities.some((e) => e.owner === 1 && e.research && e.research.tech === t);
-  for (let i = 0; i < 20 && !(done('swordsmen') && done('chivalry')); i++) { ai.think(); run(g, 1); }
+  for (let i = 0; i < 120 && !(done('swordsmen') && done('chivalry')); i++) { ai.think(); run(g, 1); }
   assert.ok(done('swordsmen'), 'Swordsmen researched');
   assert.ok(done('chivalry'), 'Chivalry researched');
-  // Knights waiting for horses make it research Horse Breeding at its Paddock.
+  // Knights waiting for horses make it research Horse Breeding at its Stable.
   run(g, 60);
   p.techs.husbandry = true;
-  place(g, 1, 'paddock');
+  place(g, 1, 'stable');
   // (Two knights: a Hard computer sends one soldier off to scout.)
   for (let i = 0; i < 2; i++) g.addUnitNear(1, 'knight', tcOf(g, 1).x, tcOf(g, 1).y + 5 * S.TILE);
   for (let i = 0; i < 20 && !done('horsebreeding'); i++) { ai.think(); run(g, 1); }
@@ -117,4 +117,34 @@ test('old saves with Men-at-Arms load as Swordsmen', () => {
   const w = new S.World({ state: { version: 3, armies: [{ units: { manatarms: 4, spearman: 2 } }] } });
   assert.deepStrictEqual(JSON.parse(JSON.stringify(w.s.armies[0].units)), { swordsman: 4, spearman: 2 });
   assert.deepStrictEqual(JSON.parse(JSON.stringify(S.cleanStartForces({ men: 1, army: { manatarms: 3 } }).army)), { swordsman: 3 });
+});
+
+test('old saves: the Paddock loads as a Stable, and knights queued at the old Stable are paid back', () => {
+  const g = new S.Game({ seed: 4, ai: [false, true] });
+  const p = g.players[0];
+  p.techs.husbandry = p.techs.chivalry = true;
+  place(g, 0, 'mill');
+  const stable = place(g, 0, 'stable');
+  for (const r of S.RESOURCES) p.res[r] = 1000;
+  // The old Stable trained knights from men: one knight waits in its queue, a man waits inside.
+  assert.ok(g.cmdTrain(stable, 'lighthorse').ok && g.cmdTrain(stable, 'lighthorse').ok);
+  stable.queue[1].type = 'knight';
+  const man = g.addUnit(0, 'peasant', stable.x, stable.y);
+  man.female = false; man.inside = stable.id; stable.recruits.push(man.id);
+  run(g, 1);
+  // An old save called the horse building a Paddock.
+  const old = JSON.stringify(S.encodeGame(g)).replace(/stable/g, 'paddock');
+  assert.ok(old.includes('paddock') && !old.includes('stable'));
+  const gold = p.res.gold, iron = p.res.iron;
+  const copy = S.decodeGame(JSON.parse(old));
+  const b = copy.entities.find((e) => e.id === stable.id);
+  assert.strictEqual(b.type, 'stable');
+  assert.strictEqual(b.def, S.BUILDINGS.stable);
+  assert.strictEqual(JSON.stringify(b.queue.map((q) => q.type)), '["lighthorse"]', 'the knight is taken off the queue');
+  const cost = S.UNITS.knight.cost;
+  assert.strictEqual(copy.players[0].res.gold, gold + cost.gold, 'and paid back');
+  assert.strictEqual(copy.players[0].res.iron, iron + cost.iron);
+  assert.strictEqual(b.recruits.length, 0);
+  assert.ok(!copy.byId.get(man.id).inside, 'the man came back out');
+  run(copy, 2);
 });

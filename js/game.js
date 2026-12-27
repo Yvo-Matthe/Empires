@@ -831,7 +831,7 @@ class Game {
     return false;
   }
 
-  // ---------- workers in a Paddock or Siege Workshop, villagers upgrading a House ----------
+  // ---------- workers in a Stable or Siege Workshop, villagers upgrading a House ----------
   // These buildings (BUILDINGS.x.staff) only produce while that many villagers, men or women,
   // work inside. The workers stay villagers: they count as population and can be sent out again.
   // A House or Big House (BUILDINGS.x.upgrade) takes villagers the same way, but once all its
@@ -1465,7 +1465,7 @@ class Game {
       if (rest.length) this.cmdMove(rest, x, y);
       return h && crew.length === 1 ? 'hitch' : 'crew';
     }
-    // Right-click your own Paddock or Siege Workshop with villagers to work there, or your own
+    // Right-click your own Stable or Siege Workshop with villagers to work there, or your own
     // undamaged House or Big House to go in and upgrade it (a damaged one is repaired first).
     if (target && target.entity === 'building' && target.owner === pid && target.complete &&
         (target.def.staff || (target.def.upgrade && target.hp >= target.maxHp && this.upgradeSpot(target)))) {
@@ -1529,6 +1529,18 @@ class Game {
     pay(p.res, cost);
     b.queue.push(q);
     return { ok: true };
+  }
+
+  // After loading an old save: a building no longer trains what is in its queue (knights moved
+  // from the Stable to the Barracks), so those are cancelled and paid back, and men waiting to
+  // enlist where nobody enlists any more come back out.
+  fixOldQueues() {
+    for (const b of this.entities) {
+      if (b.entity !== 'building' || b.dead) continue;
+      const ok = this.trainable(b);
+      for (let i = b.queue.length - 1; i >= 0; i--) if (!ok.includes(b.queue[i].type)) this.cmdCancel(b, i);
+      if (!b.def.enlist && b.recruits && b.recruits.length) this.ejectRecruits(b);
+    }
   }
 
   cmdCancel(b, index) {
@@ -2494,7 +2506,7 @@ class Game {
       const horse = UNITS[q.type].siege; // no population of its own
       let go = true;
       if (b.def.staff) {
-        // A Paddock or Siege Workshop works only with its workers inside.
+        // A Stable or Siege Workshop works only with its workers inside.
         this.pruneStaff(b);
         if (b.staff.length < b.def.staff) go = false;
       }

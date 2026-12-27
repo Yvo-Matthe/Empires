@@ -24,7 +24,7 @@ test('every soldier type has a sergeant, trained where his soldiers are', () => 
     assert.ok(S.UNITS[k].hp > S.UNITS[t].hp && S.UNITS[k].atk > S.UNITS[t].atk);
   }
   const g = new S.Game({ seed: 4, empires: ['aldermark', 'valmont'], ai: [false, false] });
-  const where = { barracks: ['spearmansgt', 'swordsmansgt'], archeryrange: ['archersgt'], stable: ['knightsgt'] };
+  const where = { barracks: ['spearmansgt', 'swordsmansgt', 'knightsgt'], archeryrange: ['archersgt'] };
   for (const [b, list] of Object.entries(where)) for (const k of list) assert.ok(S.BUILDINGS[b].trains.includes(k), `${k} at ${b}`);
   const castle0 = { def: S.BUILDINGS.castle, owner: 0 }, castle1 = { def: S.BUILDINGS.castle, owner: 1 };
   assert.deepStrictEqual([...g.trainable(castle0)], ['paladin', 'paladinsgt']);

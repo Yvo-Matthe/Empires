@@ -233,9 +233,9 @@ test('snapshots carry crews, horse, mode and catapult stones', () => {
   assert.ok(snap.pr.some((p) => p[2] === 0), 'a stone in flight');
 });
 
-test('the AI staffs its Siege Workshop and Paddock, crews and hitches catapults and throws stones', () => {
+test('the AI staffs its Siege Workshop and Stable, crews and hitches catapults and throws stones', () => {
   // Units start with a little randomness; pin it so the game plays the same every run.
-  // Both AIs start with a Barracks, a Siege Workshop, a Paddock, twelve swordsmen and some savings, so the
+  // Both AIs start with a Barracks, a Siege Workshop, a Stable, twelve swordsmen and some savings, so the
   // test reaches siege play quickly. (A whole game from the start was too fragile: any change to
   // the economy moved the first catapult past the end of the test.)
   let seed = 2;
@@ -244,7 +244,7 @@ test('the AI staffs its Siege Workshop and Paddock, crews and hitches catapults 
   const g = new S.Game({ seed: 7, ai: [true, true], difficulty: 'hard' });
   for (const pid of [0, 1]) {
     const tc = g.entities.find((e) => e.owner === pid && e.type === 'towncenter');
-    for (const type of ['barracks', 'siegeworkshop', 'paddock']) {
+    for (const type of ['barracks', 'siegeworkshop', 'stable']) {
       let placed = false;
       for (let r = 6; r < 20 && !placed; r++) for (let dy = -r; dy <= r && !placed; dy++) for (let dx = -r; dx <= r && !placed; dx++) {
         if (g.canPlace(pid, type, tc.tx + dx, tc.ty + dy)) { g.addBuilding(pid, type, tc.tx + dx, tc.ty + dy, true); placed = true; }

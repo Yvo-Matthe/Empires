@@ -299,14 +299,14 @@ const SIEGE_HORSE = 'heavyhorse';
 const SIEGE_PACK_TIME = 10;
 
 // Fighting skill (Yvo's rule, like Fate of the Dragon): a soldier leaves training at 100%. When he
-// has not fought for SKILL.grace seconds he slowly forgets: he loses SKILL.perMinute every minute
-// after that, down to SKILL.min. His attack is multiplied by his skill. Taking or dealing a blow
+// has not fought or trained for SKILL.grace seconds he slowly forgets: he loses SKILL.perMinute every
+// minute after that (Yvo: 1% every 10 minutes), down to SKILL.min. His attack is multiplied by his skill. Taking or dealing a blow
 // counts as fighting and stops the fading. Send him back into a building that trains his kind
 // (Retrain, or right-click it) and he comes out at 100% again: this takes RETRAIN_TIME times his
 // training time for every 100% he lost (at least RETRAIN_MIN seconds) and costs nothing.
 // A soldier can also go back into such a building to lay down his arms (Discharge): he comes out
 // as a man villager again. His gear is not paid back.
-const SKILL = { grace: 600, perMinute: 0.05, min: 0.5 };
+const SKILL = { grace: 600, perMinute: 0.001, min: 0.5 };
 const RETRAIN_TIME = 2;
 const RETRAIN_MIN = 5;
 // A leader sheltering in a Town Center or Castle (BUILDINGS.x.shelter) cannot be reached, heals

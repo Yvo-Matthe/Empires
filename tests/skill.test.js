@@ -35,7 +35,7 @@ test('skill fades after a long time without fighting, and fighting keeps it', ()
   run(g, S.SKILL.grace - 5);
   assert.strictEqual(idle.skill, 1, 'no fading during the grace time');
   run(g, 125);
-  assert.ok(idle.skill < 1 && idle.skill > 0.85, `fading slowly: ${idle.skill}`);
+  assert.ok(idle.skill < 1 && idle.skill > 0.99, `fading slowly: ${idle.skill}`);
   // A blow counts as fighting: the fading stops.
   const enemy = g.addUnit(1, 'militia', 10, 10);
   const before = idle.skill;
@@ -46,8 +46,9 @@ test('skill fades after a long time without fighting, and fighting keeps it', ()
   const fresh = soldierNear(g, b);
   assert.ok(g.damage(fresh.def, enemy, fresh) > g.damage(idle.def, enemy, idle));
   // Never below the minimum.
+  idle.skill = S.SKILL.min + 0.0005;
   idle.fought = -1e6;
-  run(g, 60 * 20);
+  run(g, 60);
   assert.strictEqual(idle.skill, S.SKILL.min);
 });
 

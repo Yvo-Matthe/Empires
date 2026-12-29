@@ -380,13 +380,14 @@ const Sound = {
     this.ambientT -= dt;
     if (this.ambientT > 0) return;
     this.ambientT = 0.5;
-    const c = renderer.cam, W = renderer.viewW, H = renderer.viewH, cx = c.x + W / 2, cy = c.y + H / 2;
-    const near = (e) => e.x >= c.x && e.y >= c.y && e.x <= c.x + W && e.y <= c.y + H;
+    const c = renderer.cam, W = renderer.canvas.width / c.zoom, H = renderer.canvas.height / c.zoom;
+    const mid = renderer.toWorld(renderer.canvas.width / 2, renderer.canvas.height / 2), cx = mid.x, cy = mid.y;
+    const near = (e) => renderer.onScreen(e.x, e.y);
     const tileSeen = (e) => {
       const i = Math.floor(e.y / TILE) * game.map.w + Math.floor(e.x / TILE);
       return game.visible ? !!game.visible[i] : true;
     };
-    const where = (e) => ({ pan: (e.x - cx) / (W / 2) * 0.8, vol: Math.max(0.25, 1 - Math.hypot(e.x - cx, e.y - cy) / Math.max(W, H)) * Math.min(1, c.zoom + 0.2) });
+    const where = (e) => ({ pan: clamp((renderer.toScreen(e.x, e.y).x / renderer.canvas.width - 0.5) * 1.6, -0.8, 0.8), vol: Math.max(0.25, 1 - Math.hypot(e.x - cx, e.y - cy) / Math.max(W, H)) * Math.min(1, c.zoom + 0.2) });
     const now = performance.now();
     // Grazing deer: soft steps while walking, now and then a call.
     for (const n of game.herd ? game.herd() : []) {

@@ -100,11 +100,7 @@ class UI {
     cv.addEventListener('mouseleave', () => { this.mouse.inside = false; });
     cv.addEventListener('wheel', (e) => {
       e.preventDefault();
-      const before = this.r.toWorld(e.offsetX, e.offsetY);
-      this.r.cam.zoom = clamp(this.r.cam.zoom * (e.deltaY < 0 ? 1.15 : 1 / 1.15), this.r.minZoom, 1.6);
-      this.r.cam.x = before.x - e.offsetX / this.r.cam.zoom;
-      this.r.cam.y = before.y - e.offsetY / this.r.cam.zoom;
-      this.r.clampCam();
+      this.r.zoomAt(e.offsetX, e.offsetY, e.deltaY < 0 ? 1.15 : 1 / 1.15);
     }, { passive: false });
     this.keyDown = (e) => this.onKey(e);
     this.keyUp = (e) => this.keys.delete(e.key);
@@ -114,7 +110,8 @@ class UI {
     const mm = $('minimap');
     const miniTo = (e) => {
       const rect = mm.getBoundingClientRect();
-      return { x: ((e.clientX - rect.left) / rect.width) * this.game.map.w * TILE, y: ((e.clientY - rect.top) / rect.height) * this.game.map.h * TILE };
+      const w = this.r.miniToWorld((e.clientX - rect.left) / rect.width, (e.clientY - rect.top) / rect.height);
+      return { x: clamp(w.x, 0, this.game.map.w * TILE - 1), y: clamp(w.y, 0, this.game.map.h * TILE - 1) };
     };
     mm.oncontextmenu = (e) => e.preventDefault();
     mm.onmousedown = (e) => {
@@ -204,10 +201,14 @@ class UI {
     const d = this.drag;
     this.drag = null;
     if (d.active) {
-      const a = this.r.toWorld(Math.min(d.sx, d.ex), Math.min(d.sy, d.ey));
-      const b = this.r.toWorld(Math.max(d.sx, d.ex), Math.max(d.sy, d.ey));
-      const inBox = this.game.entities.filter((u) => u.entity === 'unit' && u.owner === this.player && !u.inside &&
-        u.x + u.radius >= a.x && u.x - u.radius <= b.x && u.y + 6 >= a.y && u.y - 14 <= b.y);
+      // The box is drawn on the screen: test where each unit shows on screen.
+      const x0 = Math.min(d.sx, d.ex), x1 = Math.max(d.sx, d.ex), y0 = Math.min(d.sy, d.ey), y1 = Math.max(d.sy, d.ey);
+      const z = this.r.cam.zoom;
+      const inBox = this.game.entities.filter((u) => {
+        if (u.entity !== 'unit' || u.owner !== this.player || u.inside) return false;
+        const q = this.r.toScreen(u.x, u.y), rr = u.radius * z;
+        return q.x + rr >= x0 && q.x - rr <= x1 && q.y + 6 * z >= y0 && q.y - 14 * z <= y1;
+      });
       // Prefer soldiers over peasants when both are boxed.
       const army = inBox.filter((u) => !u.def.worker);
       const pick = this.withSquads(army.length && !d.shift ? army : inBox);
@@ -229,31 +230,41 @@ class UI {
     this.lastClick = { t: now, id: t && t.id };
   }
 
-  onScreen(e) {
-    const c = this.r.cam;
-    return e.x >= c.x && e.y >= c.y && e.x <= c.x + this.r.viewW && e.y <= c.y + this.r.viewH;
-  }
+  onScreen(e) { return this.r.onScreen(e.x, e.y); }
 
-  // Entity under a world point: units first, then buildings, then resources.
+  // Entity under a world point: units first, then buildings, then resources. Things stand up
+  // in the tilted view, so this looks at where they show on the screen.
   pick(x, y) {
-    const g = this.game;
+    const g = this.game, r = this.r, z = r.cam.zoom, m = r.toScreen(x, y);
     // Far out, troops are small dots: grab them from a little further away.
-    let best = null, bestD = Math.max(16, 7 / this.r.cam.zoom);
+    let best = null, bestD = Math.max(16 * z, 7);
     for (const e of g.entities) {
       if (e.entity !== 'unit' || e.inside || (e.owner !== this.player && !g.isVisible(e))) continue;
-      const d = dist(e.x, e.y - 6, x, y);
+      const q = r.toScreen(e.x, e.y);
+      const d = Math.hypot(q.x - m.x, q.y - 8 * z - m.y);
       if (d < bestD) { bestD = d; best = e; }
     }
     if (best) return best;
+    // Buildings: their picture on screen, the nearest (front-most) one first.
+    let bb = null, bbDepth = -Infinity;
+    for (const e of g.entities) {
+      if (e.entity !== 'building') continue;
+      const i = Math.floor(e.y / TILE) * g.map.w + Math.floor(e.x / TILE);
+      if (!g.explored[i] && e.owner !== this.player) continue;
+      const box = r.buildingScreenBox(e);
+      if (m.x < box.x0 || m.x > box.x1 || m.y < box.y0 || m.y > box.y1) continue;
+      if (e.x + e.y > bbDepth) { bbDepth = e.x + e.y; bb = e; }
+    }
+    if (bb) return bb;
     const tx = Math.floor(x / TILE), ty = Math.floor(y / TILE);
     if (tx < 0 || ty < 0 || tx >= this.game.map.w || ty >= this.game.map.h) return null;
     const i = ty * this.game.map.w + tx;
-    const bid = g.occupied[i];
-    if (bid && g.byId.get(bid) && (g.explored[i] || g.byId.get(bid).owner === this.player)) return g.byId.get(bid);
-    // Tall buildings: also check the tile below the cursor.
-    const below = ty + 1 < this.game.map.h ? g.occupied[i + this.game.map.w] : 0;
-    if (below && g.byId.get(below) && g.explored[i + this.game.map.w] && !g.byId.get(below).def.walkable) return g.byId.get(below);
     if (g.explored[i] && g.map.nodeAt[i]) return g.map.nodeAt[i];
+    // A tree's crown stands over the tiles behind it: try the tiles just in front too.
+    for (const [ox, oy] of [[1, 1], [1, 0], [0, 1]]) {
+      const j = (ty + oy) * this.game.map.w + tx + ox;
+      if (tx + ox < this.game.map.w && ty + oy < this.game.map.h && g.explored[j] && g.map.nodeAt[j] && g.map.nodeAt[j].kind === 'tree') return g.map.nodeAt[j];
+    }
     return null;
   }
 

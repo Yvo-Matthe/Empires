@@ -358,7 +358,7 @@ async function saveSession(s, auto, opts = {}) {
   s.saving = true;
   // Remember where the player was looking, to come back to the same spot.
   const r = s.renderer;
-  s.game.cam = { x: r.cam.x + r.viewW / 2, y: r.cam.y + r.viewH / 2 };
+  s.game.cam = r.toWorld(r.canvas.width / 2, r.canvas.height / 2);
   try {
     const meta = await SaveStore.save(s.game, { auto, ...opts });
     s.autoT = AUTOSAVE_EVERY;

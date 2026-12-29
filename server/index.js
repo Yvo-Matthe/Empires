@@ -137,6 +137,9 @@ class Match {
       case 'formation': if (typeof m.f === 'string' && Object.hasOwn(S.FORMATIONS, m.f)) g.cmdFormation(units, m.f); break;
       case 'fillSquad': g.cmdFillSquad(units); break;
       case 'leaveSquad': g.cmdLeaveSquad(units); break;
+      case 'retrain': g.cmdRetrain(units, own(b) && b.entity === 'building' ? b : null); break;
+      case 'discharge': g.cmdDischarge(units, own(b) && b.entity === 'building' ? b : null); break;
+      case 'releaseDrill': if (own(b) && b.entity === 'building') g.cmdReleaseDrill(b); break;
       case 'cancel': if (own(b) && b.entity === 'building') g.cmdCancel(b, num(m.i)); break;
       case 'research': if (own(b) && b.entity === 'building' && typeof m.tech === 'string') { const r = g.cmdResearch(b, m.tech); if (r.error) notice(r.error); } break;
       case 'cancelResearch': if (own(b) && b.entity === 'building') g.cmdCancelResearch(b); break;

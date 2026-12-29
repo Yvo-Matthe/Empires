@@ -551,6 +551,7 @@ class Game {
     if (def.siege) { u.crew = []; u.manned = false; u.horse = 0; u.pulled = false; u.mode = 'move'; u.switching = null; }
     if (def.sergeant) u.squad = [];
     u.sgt = 0; // the sergeant whose squad this soldier is in
+    if (this.hasSkill(u)) { u.skill = 1; u.fought = this.time; } // fresh from training: 100%
     this.entities.push(u);
     this.byId.set(u.id, u);
     return u;
@@ -563,7 +564,7 @@ class Game {
       x: (tx + def.size / 2) * TILE, y: (ty + def.size / 2) * TILE,
       x0: tx * TILE, y0: ty * TILE, x1: (tx + def.size) * TILE, y1: (ty + def.size) * TILE,
       maxHp: this.buildingMaxHp(pid, type), hp: 0, complete, progress: complete ? 1 : 0,
-      queue: [], research: null, rally: null, cooldown: 0, worker: null, lastHit: -99, blocked: false, guest: 0, recruits: [], staff: [],
+      queue: [], research: null, rally: null, cooldown: 0, worker: null, lastHit: -99, blocked: false, guest: 0, recruits: [], staff: [], drill: [],
     };
     b.hp = complete ? b.maxHp : Math.max(1, b.maxHp * 0.1);
     for (let y = ty; y < ty + def.size; y++) for (let x = tx; x < tx + def.size; x++) {
@@ -962,6 +963,103 @@ class Game {
     }
     if (this.pathCache) this.pathCache.clear();
     if (!def.walkable) this.ejectUnits(b);
+  }
+
+  // ---------- fighting skill, retraining and discharge ----------
+  // Every trained soldier (not the leader) has a fighting skill, 100% when he leaves training,
+  // fading when he does not fight for a long time (SKILL in data.js).
+  hasSkill(u) { return u.entity === 'unit' && !u.def.worker && !u.def.horse && !u.def.siege && u.type !== 'leader'; }
+  skillOf(u) { return u.skill === undefined ? 1 : u.skill; }
+  skillStep(dt) {
+    for (const u of this.entities) {
+      if (u.entity !== 'unit' || u.dead || u.skill === undefined || u.inside) continue;
+      if (u.fought === undefined) u.fought = this.time;
+      if (u.skill > SKILL.min && this.time - u.fought > SKILL.grace) u.skill = Math.max(SKILL.min, u.skill - SKILL.perMinute * dt / 60);
+    }
+  }
+  // A soldier retrains or lays down his arms in his own finished building that trains his kind.
+  canRetrainAt(u, b) {
+    return !!u && !!b && u.entity === 'unit' && !u.dead && this.hasSkill(u) && !u.inside &&
+      b.entity === 'building' && !b.dead && b.owner === u.owner && b.complete && !!b.def.enlist && this.trainable(b).includes(u.type);
+  }
+  nearestYard(u) {
+    let best = null, bestD = Infinity;
+    for (const b of this.entities) {
+      if (b.entity !== 'building' || !this.canRetrainAt(u, b)) continue;
+      const d = dist(b.x, b.y, u.x, u.y);
+      if (d < bestD) { bestD = d; best = b; }
+    }
+    return best;
+  }
+  // Seconds a soldier needs inside to get back to 100%.
+  retrainTime(u) {
+    return Math.max(RETRAIN_MIN, this.unitDef(u.owner, u.type).time * RETRAIN_TIME * (1 - this.skillOf(u)));
+  }
+  // Send soldiers to retrain at b, or (b left out, or not one of theirs) at their nearest building.
+  cmdRetrain(units, b) { return this.sendToYard(units, b, 'drill'); }
+  cmdDischarge(units, b) { return this.sendToYard(units, b, 'discharge'); }
+  sendToYard(units, b, type) {
+    const sent = [];
+    for (const u of units) {
+      if (!u || u.dead || !this.hasSkill(u) || u.inside) continue;
+      const yard = b && this.canRetrainAt(u, b) ? b : this.nearestYard(u);
+      if (!yard) continue;
+      this.setOrder(u, { type, target: yard });
+      sent.push(u);
+    }
+    return sent;
+  }
+  // At the door a rider leaves his horse outside (it waits there).
+  enterYard(u, o, dt) {
+    if (!this.canRetrainAt(u, o.target)) { u.order = null; return false; }
+    if (!this.walkInto(u, o.target, dt)) return false;
+    if (u.mount) this.cmdDismount([u]);
+    return true;
+  }
+  doDrill(u, o, dt) {
+    const b = o.target;
+    if (!this.enterYard(u, o, dt)) return;
+    if (!b.drill) b.drill = [];
+    u.inside = b.id;
+    b.drill.push(u.id);
+    u.drillT = this.retrainTime(u);
+    u.x = b.x; u.y = b.y;
+    u.path = [];
+    u.order = null;
+    this.events.push({ type: 'drilling', id: u.id, building: b.id, owner: u.owner });
+  }
+  drillStep(u, b, dt) {
+    u.drillT = (u.drillT || 0) - dt;
+    if (u.drillT > 0) return;
+    u.skill = 1;
+    u.fought = this.time;
+    u.drillT = 0;
+    b.drill = b.drill.filter((id) => id !== u.id);
+    u.inside = 0;
+    this.putOutside(b, u);
+    this.events.push({ type: 'retrained', id: u.id, building: b.id, owner: u.owner, utype: u.type });
+  }
+  // Soldiers retraining in b come out now, with the skill they had.
+  cmdReleaseDrill(b) {
+    if (!b || !b.drill) return;
+    const ids = b.drill;
+    b.drill = [];
+    for (const id of ids) {
+      const u = this.byId.get(id);
+      if (u && !u.dead && u.inside === b.id) { u.inside = 0; u.drillT = 0; this.putOutside(b, u); }
+    }
+  }
+  // The soldier walks in and a man villager walks out; his gear is not paid back.
+  doDischarge(u, o, dt) {
+    const b = o.target;
+    if (!this.enterYard(u, o, dt)) return;
+    if (u.def.sergeant) this.cmdLeaveSquad([u]); else if (u.sgt) this.leaveSquad(u);
+    u.dead = true; // he becomes a villager again; not a loss
+    u.hp = 0;
+    const m = this.addUnit(u.owner, 'peasant', b.x, b.y);
+    m.female = false;
+    this.putOutside(b, m);
+    this.events.push({ type: 'discharged', id: u.id, man: m.id, building: b.id, owner: u.owner, utype: u.type });
   }
 
   // ---------- enlisting ----------
@@ -1404,6 +1502,7 @@ class Game {
   // Every half second: who stands in a sergeant's or the leader's aura (the stronger one counts),
   // and idle squads that have drifted apart close up.
   squadStep() {
+    this.skillStep(0.5);
     for (const e of this.entities) if (e.entity === 'unit') e.boost = 0;
     for (const s of this.entities) {
       const level = s.entity !== 'unit' || s.dead || s.inside ? 0 : s.type === 'leader' ? 2 : s.def.sergeant ? 1 : 0;
@@ -1472,6 +1571,13 @@ class Game {
       const hands = this.cmdStaff(units, target);
       units = units.filter((u) => !hands.includes(u));
       if (!units.length) return 'staff';
+    }
+    // Right-click a building that trains their kind with soldiers who have lost fighting skill:
+    // they go in and retrain. The others go on as usual.
+    if (target && target.entity === 'building' && target.owner === pid && target.def.enlist && target.complete) {
+      const sent = this.cmdRetrain(units.filter((u) => this.canRetrainAt(u, target) && u.skill < 1), target);
+      units = units.filter((u) => !sent.includes(u));
+      if (!units.length) return 'retrain';
     }
     // Right-click your own Barracks with men to enlist them; women go on as usual.
     if (target && target.entity === 'building' && target.owner === pid && target.def.enlist && target.complete) {
@@ -1852,17 +1958,19 @@ class Game {
     }
     if (u.inside) {
       const b = this.byId.get(u.inside);
-      const recruit = b && ((b.recruits && b.recruits.includes(u.id)) || (b.staff && b.staff.includes(u.id)));
+      const drilling = !!b && !!b.drill && b.drill.includes(u.id);
+      const recruit = b && ((b.recruits && b.recruits.includes(u.id)) || (b.staff && b.staff.includes(u.id)) || drilling);
       if (!b || b.dead || b.owner !== u.owner || (b.guest !== u.id && !recruit)) {
         if (b && b.guest === u.id) this.ejectGuest(b);
         else {
-          if (b && recruit) { b.recruits = b.recruits.filter((id) => id !== u.id); b.staff = (b.staff || []).filter((id) => id !== u.id); }
+          if (b && recruit) { b.recruits = b.recruits.filter((id) => id !== u.id); b.staff = (b.staff || []).filter((id) => id !== u.id); b.drill = (b.drill || []).filter((id) => id !== u.id); }
           u.inside = 0;
           if (b) this.putOutside(b, u); else this.setOrder(u, null);
         }
         return;
       }
       u.x = b.x; u.y = b.y;
+      if (drilling) { this.drillStep(u, b, dt); return; }
       if (u.hp < u.maxHp) u.hp = Math.min(u.maxHp, u.hp + (u.def.regen || 1) * SHELTER_HEAL * dt);
       return;
     }
@@ -1893,6 +2001,8 @@ class Game {
       case 'staff': this.doStaff(u, o, dt); break;
       case 'shelter': this.doShelter(u, o, dt); break;
       case 'enlist': this.doEnlist(u, o, dt); break;
+      case 'drill': this.doDrill(u, o, dt); break;
+      case 'discharge': this.doDischarge(u, o, dt); break;
     }
   }
 
@@ -1982,6 +2092,8 @@ class Game {
     let dmg = def.atk;
     const tags = target.entity === 'unit' ? target.def.tags : ['building'];
     if (def.bonus) for (const tag of tags) dmg += def.bonus[tag] || 0;
+    // A soldier who has not fought for a long time has forgotten some of his training.
+    if (attacker && attacker.skill !== undefined) dmg *= attacker.skill;
     // Not rounded, so a small boost still counts on a weak blow (health is shown rounded up).
     if (attacker && attacker.boost) dmg += Math.max(1, dmg * AURAS[attacker.boost].atk);
     const armor = target.entity === 'building' ? this.buildingArmor(target) : target.def.armor || 0;
@@ -2045,6 +2157,9 @@ class Game {
     if (attacker && attacker.owner !== undefined && !this.isEnemy(attacker.owner, target.owner)) return; // e.g. an arrow at a town just taken
     target.hp -= amount;
     target.lastHit = this.time;
+    // Taking or dealing a blow keeps a soldier's fighting skill from fading.
+    if (target.entity === 'unit') target.fought = this.time;
+    if (attacker && attacker.entity === 'unit') attacker.fought = this.time;
     const owner = this.players[target.owner];
     if (target.hp <= 0 && target.site !== undefined) { this.capture(target, attacker); return; }
     if (!owner.ai && !owner.neutral && this.time - (this.lastAlert[owner.id] ?? -99) > 15) {

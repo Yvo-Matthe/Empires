@@ -253,7 +253,8 @@ class UI {
       if (!g.explored[i] && e.owner !== this.player) continue;
       const box = r.buildingScreenBox(e);
       if (m.x < box.x0 || m.x > box.x1 || m.y < box.y0 || m.y > box.y1) continue;
-      if (e.x + e.y > bbDepth) { bbDepth = e.x + e.y; bb = e; }
+      const dep = r.depthOf(e.x, e.y);
+      if (dep > bbDepth) { bbDepth = dep; bb = e; }
     }
     if (bb) return bb;
     const tx = Math.floor(x / TILE), ty = Math.floor(y / TILE);
@@ -359,6 +360,7 @@ class UI {
       return;
     }
     if (k === '.' || k === ',') { this.nextIdle(); return; }
+    if (k === '[' || k === ']') { this.r.turn(k === ']' ? 1 : -1); return; }
     if (k === 'm' || k === 'M') { this.toggleOverview(); return; }
     if (k === 'l' || k === 'L') {
       const ld = this.game.entities.find((u) => u.owner === this.player && u.type === 'leader');
@@ -486,8 +488,10 @@ class UI {
       <button class="res idle-btn" id="idle-btn" title="Idle villagers (.)">💤 <b id="res-idle">0</b></button>`}
       ${this.game.realm ? `<div class="res" id="res-prov" title="Provinces you hold">🏰 <b>0</b></div><div class="res where" id="where"></div>` : ''}
       <div class="clock" id="clock">00:00</div>
+      <button id="turn-btn" title="Turn the view a quarter turn ([ and ])">⟳ Turn view</button>
       <button id="menu-btn" title="Menu (P)">☰</button>`;
     $('menu-btn').onclick = () => this.onPause && this.onPause();
+    $('turn-btn').onclick = () => this.r.turn(1);
     if ($('idle-btn')) $('idle-btn').onclick = () => this.nextIdle();
   }
 

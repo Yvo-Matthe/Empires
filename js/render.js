@@ -38,6 +38,7 @@ class Renderer {
     this.W = game.map.w;
     this.H = game.map.h;
     this.cam = { x: 0, y: 0, zoom: 1 };
+    this.rot = 0; // view turned by this many quarter turns
     this.rng = mulberry32(game.seed + 99);
     this.tileNoise = new Float32Array(this.W * this.H).map(() => this.rng());
     this.ground = new Ground(game.map, game.seed);
@@ -66,8 +67,44 @@ class Renderer {
     return Math.min(0.5, Math.min(this.canvas.width / pw, this.canvas.height / ph) * 0.95);
   }
 
+  // The view can be turned in quarter turns ("Turn view"): world points are turned around the
+  // map before they are projected. rot 0..3.
+  rotate(wx, wy) {
+    const Wp = this.W * TILE, Hp = this.H * TILE;
+    switch (this.rot) {
+      case 1: return { x: Hp - wy, y: wx };
+      case 2: return { x: Wp - wx, y: Hp - wy };
+      case 3: return { x: wy, y: Wp - wx };
+      default: return { x: wx, y: wy };
+    }
+  }
+  unrotate(rx, ry) {
+    const Wp = this.W * TILE, Hp = this.H * TILE;
+    switch (this.rot) {
+      case 1: return { x: ry, y: Hp - rx };
+      case 2: return { x: Wp - rx, y: Hp - ry };
+      case 3: return { x: Wp - ry, y: rx };
+      default: return { x: rx, y: ry };
+    }
+  }
+  // The turn as a matrix: rotated = [m0 m1; m2 m3] * world + [m4, m5].
+  rotMatrix() {
+    const Wp = this.W * TILE, Hp = this.H * TILE;
+    return [[1, 0, 0, 1, 0, 0], [0, -1, 1, 0, Hp, 0], [-1, 0, 0, -1, Wp, Hp], [0, 1, -1, 0, 0, Wp]][this.rot || 0];
+  }
+  proj(wx, wy) { const r = this.rotate(wx, wy); return isoProject(r.x, r.y); }
+  // How far back a world point is (larger = nearer the viewer): things are drawn in this order.
+  depthOf(wx, wy) { const r = this.rotate(wx, wy); return r.x + r.y; }
+  // Turn the view a quarter turn (dir +1 or -1), keeping the middle of the screen in place.
+  turn(dir) {
+    const mid = this.toWorld(this.canvas.width / 2, this.canvas.height / 2);
+    this.rot = (((this.rot || 0) + dir) % 4 + 4) % 4;
+    this.layers = null; // per-chunk tree pictures were drawn for the old direction
+    this.centerOn(mid.x, mid.y);
+  }
+
   centerOn(x, y) {
-    const p = isoProject(x, y);
+    const p = this.proj(x, y);
     this.cam.x = p.x - this.viewW / 2;
     this.cam.y = p.y - this.viewH / 2;
     this.clampCam();
@@ -79,7 +116,7 @@ class Renderer {
     const mw = this.W * TILE, mh = this.H * TILE;
     const cx = clamp(mid.x, 0, mw), cy = clamp(mid.y, 0, mh);
     if (cx !== mid.x || cy !== mid.y) {
-      const p = isoProject(cx, cy);
+      const p = this.proj(cx, cy);
       this.cam.x = p.x - this.viewW / 2;
       this.cam.y = p.y - this.viewH / 2;
     }
@@ -94,7 +131,7 @@ class Renderer {
   }
   // Screen pixel of a world point.
   toScreen(wx, wy) {
-    const p = isoProject(wx, wy), z = this.cam.zoom;
+    const p = this.proj(wx, wy), z = this.cam.zoom;
     return { x: (p.x - this.cam.x) * z, y: (p.y - this.cam.y) * z };
   }
   // The world rectangle that holds everything on screen (the screen is a tilted square in the world).
@@ -112,7 +149,11 @@ class Renderer {
   // Draw on the ground: world coordinates, tilted into the diamond.
   groundTransform(c) {
     const z = this.cam.zoom;
-    c.setTransform(z * ISO_X, z * ISO_Y, -z * ISO_X, z * ISO_Y, -this.cam.x * z, -this.cam.y * z);
+    // screen = z * (Iso * (R * world + t) - cam), Iso = [X -X; Y Y]
+    const [r0, r1, r2, r3, t0, t1] = this.rotMatrix();
+    const a00 = ISO_X * r0 - ISO_X * r2, a01 = ISO_X * r1 - ISO_X * r3, a10 = ISO_Y * r0 + ISO_Y * r2, a11 = ISO_Y * r1 + ISO_Y * r3;
+    const ex = ISO_X * t0 - ISO_X * t1 - this.cam.x, ey = ISO_Y * t0 + ISO_Y * t1 - this.cam.y;
+    c.setTransform(z * a00, z * a10, z * a01, z * a11, ex * z, ey * z);
   }
   // Draw standing up at world point (ax, ay): drawing code still uses world coordinates around
   // that point, but upright and unskewed, so people, trees and buildings stand on the ground.
@@ -120,7 +161,7 @@ class Renderer {
     const q = this.toScreen(ax, ay), z = this.cam.zoom;
     c.setTransform(z * sx, 0, 0, z * sy, q.x - ax * z * sx, q.y - ay * z * sy);
   }
-  toWorld(sx, sy) { return isoUnproject(this.cam.x + sx / this.cam.zoom, this.cam.y + sy / this.cam.zoom); }
+  toWorld(sx, sy) { const r = isoUnproject(this.cam.x + sx / this.cam.zoom, this.cam.y + sy / this.cam.zoom); return this.unrotate(r.x, r.y); }
 
   // ---------- terrain ----------
   // The ground is drawn in chunks of CHUNK x CHUNK tiles, on demand, at full or half
@@ -522,7 +563,7 @@ class Renderer {
     if (ui.hover && !sel.includes(ui.hover) && !ui.hover.dead) this.drawSelection(c, ui.hover, 'rgba(255,255,255,0.5)');
 
     // Back to front: further up the diamond (smaller x + y) is further away.
-    const depth = (e) => (e.entity === 'node' && e.kind !== 'deer' ? (e.tx + 0.5) * TILE + (e.ty + 0.5) * TILE : e.x + e.y);
+    const depth = (e) => (e.entity === 'node' && e.kind !== 'deer' ? this.depthOf((e.tx + 0.5) * TILE, (e.ty + 0.5) * TILE) : this.depthOf(e.x, e.y));
     list.sort((a, b) => depth(a) - depth(b));
     for (const e of list) {
       if (e.entity === 'building') this.drawBuilding(c, e);
@@ -530,6 +571,34 @@ class Renderer {
         if (e.kind === 'deer') { this.uprightAt(c, e.x, e.y); this.drawDeer(c, e, e.x, e.y + 4); }
         else this.drawNodeSprite(c, e);
       } else { this.uprightAt(c, e.x, e.y); this.drawUnit(c, e); }
+    }
+
+    // Units hidden behind a building (or deep in a forest) show through as faint figures
+    // with a ring in their colour, so nothing gets lost behind a Town Center.
+    const fronts = list.filter((e) => e.entity === 'building');
+    for (const u of list) {
+      if (u.entity !== 'unit') continue;
+      const q = this.toScreen(u.x, u.y), d = this.depthOf(u.x, u.y);
+      let hidden = fronts.some((b) => {
+        if (this.depthOf(b.x, b.y) <= d) return false;
+        const box = this.buildingScreenBox(b);
+        return q.x > box.x0 + 4 && q.x < box.x1 - 4 && q.y - 10 * cam.zoom > box.y0 && q.y < box.y1;
+      });
+      if (!hidden) {
+        const tx = Math.floor(u.x / TILE), ty = Math.floor(u.y / TILE), m = g.map;
+        hidden = [[1, 1], [1, 0], [0, 1]].some(([ox, oy]) => {
+          const n = tx + ox < this.W && ty + oy < this.H && m.nodeAt[(ty + oy) * this.W + tx + ox];
+          return n && !n.dead && n.kind === 'tree';
+        });
+      }
+      if (!hidden) continue;
+      this.uprightAt(c, u.x, u.y);
+      c.globalAlpha = 0.45;
+      this.drawUnit(c, u);
+      c.globalAlpha = 0.9;
+      c.strokeStyle = g.players[u.owner].color; c.lineWidth = 2;
+      c.beginPath(); c.ellipse(u.x, u.y + 6, 9, 4.5, 0, 0, Math.PI * 2); c.stroke();
+      c.globalAlpha = 1;
     }
 
     // Projectiles: arrows fly along the ground plane, stones arc up.
@@ -691,9 +760,9 @@ class Renderer {
     let budget = 4;
     for (const [cx, cy] of order) {
       // The chunk's diamond on screen, with room above for tree crowns.
-      const left = isoProject(cx * CW, (cy + 1) * CW).x, top = isoProject(cx * CW, cy * CW).y;
-      const q = this.toScreen(cx * CW, cy * CW);
-      const sx = q.x - (isoProject(cx * CW, cy * CW).x - left) * z, sy = q.y;
+      const cs = [this.proj(cx * CW, cy * CW), this.proj((cx + 1) * CW, cy * CW), this.proj(cx * CW, (cy + 1) * CW), this.proj((cx + 1) * CW, (cy + 1) * CW)];
+      const left = Math.min(...cs.map((p) => p.x)), top = Math.min(...cs.map((p) => p.y));
+      const sx = (left - this.cam.x) * z, sy = (top - this.cam.y) * z;
       const pw = 2 * CW * ISO_X, ph = 2 * CW * ISO_Y;
       if (sx > cw || sx + pw * z < 0 || sy - 80 * z > chh || sy + ph * z < 0) continue;
       // How much of the chunk has been seen is part of the key: exploring draws it again.
@@ -714,15 +783,16 @@ class Renderer {
         // Draw the chunk's nodes back to front, as drawNodeSprite would on screen.
         const save = { x: this.cam.x, y: this.cam.y, zoom: this.cam.zoom };
         this.cam.zoom = z; this.cam.x = left - padSide / z; this.cam.y = top - padTop / z;
-        for (let s2 = 0; s2 <= 2 * CHUNK - 2; s2++) for (let tx = 0; tx < CHUNK; tx++) {
-          const ty = s2 - tx;
-          if (ty < 0 || ty >= CHUNK) continue;
+        const here = [];
+        for (let ty = 0; ty < CHUNK; ty++) for (let tx = 0; tx < CHUNK; tx++) {
           const gx = cx * CHUNK + tx, gy = cy * CHUNK + ty;
           if (gx >= this.W || gy >= this.H) continue;
           const n = map.nodeAt[gy * this.W + gx];
           if (!n || n.dead || n.kind === 'deer' || n.kind === 'fish' || n.tx !== gx || n.ty !== gy || !this.nodeSeen(gy * this.W + gx)) continue;
-          this.drawNodeSprite(lc, n);
+          here.push([this.depthOf((gx + 0.5) * TILE, (gy + 0.5) * TILE), n]);
         }
+        here.sort((a, b) => a[0] - b[0]);
+        for (const [, n] of here) this.drawNodeSprite(lc, n);
         Object.assign(this.cam, save);
         this.layers.set(key, ly);
         if (this.layers.size > 400) this.layers.delete(this.layers.keys().next().value);
@@ -735,16 +805,18 @@ class Renderer {
   // The screen rectangle a building covers: its diamond and the picture standing on it.
   buildingScreenBox(b) {
     const z = this.cam.zoom, s = b.size * TILE;
-    const l = this.toScreen(b.x0, b.y1), rr = this.toScreen(b.x1, b.y0), bot = this.toScreen(b.x1, b.y1);
-    const top = bot.y - (s * BUILDING_SCALE_Y + s * ISO_Y * 0.45 + (b.def.walkable ? 0 : s * 0.25)) * z;
-    return { x0: l.x, x1: rr.x, y0: b.def.walkable ? this.toScreen(b.x0, b.y0).y : top, y1: bot.y };
+    const cs = [this.toScreen(b.x0, b.y0), this.toScreen(b.x1, b.y0), this.toScreen(b.x0, b.y1), this.toScreen(b.x1, b.y1)];
+    const bot = Math.max(...cs.map((q) => q.y)), topG = Math.min(...cs.map((q) => q.y));
+    const top = bot - (s * BUILDING_SCALE_Y + s * ISO_Y * 0.45 + s * 0.25) * z;
+    return { x0: Math.min(...cs.map((q) => q.x)), x1: Math.max(...cs.map((q) => q.x)), y0: b.def.walkable ? topG : top, y1: bot };
   }
 
   // Where a standing building's front picture goes: its bottom middle sits near the front corner
   // of its diamond, widened to the diamond's width.
   buildingTransform(c, b) {
     const z = this.cam.zoom, s = b.size * TILE;
-    const q = this.toScreen(b.x1, b.y1);
+    // The corner nearest the viewer (lowest on screen).
+    const q = [this.toScreen(b.x0, b.y0), this.toScreen(b.x1, b.y0), this.toScreen(b.x0, b.y1), this.toScreen(b.x1, b.y1)].reduce((a, c2) => (c2.y > a.y ? c2 : a));
     const lift = s * ISO_Y * 0.45;
     const sx = BUILDING_SCALE_X, sy = BUILDING_SCALE_Y;
     c.setTransform(z * sx, 0, 0, z * sy, q.x - b.x * z * sx, q.y - lift * z - b.y1 * z * sy);
@@ -1736,10 +1808,12 @@ class Renderer {
     mc.clearRect(0, 0, size, size);
     // The minimap is the map turned like the main view: a diamond.
     const k = size / (this.W + this.H);
-    mc.setTransform(k, k, -k, k, size / 2, 0);
+    // mini = [k -k; k k] * (R * tile + t / TILE) + [size / 2, 0]
+    const [r0, r1, r2, r3, t0, t1] = this.rotMatrix();
+    mc.setTransform(k * (r0 - r2), k * (r0 + r2), k * (r1 - r3), k * (r1 + r3), k * (t0 - t1) / TILE + size / 2, k * (t0 + t1) / TILE);
     mc.drawImage(this.miniCanvas, 0, 0, this.W, this.H);
     mc.setTransform(1, 0, 0, 1, 0, 0);
-    const mini = (wx, wy) => ({ x: ((wx - wy) / TILE) * k + size / 2, y: ((wx + wy) / TILE) * k });
+    const mini = (wx, wy) => { const r = this.rotate(wx, wy); return { x: ((r.x - r.y) / TILE) * k + size / 2, y: ((r.x + r.y) / TILE) * k }; };
     mc.strokeStyle = '#fff';
     mc.lineWidth = 1;
     const cw = this.canvas.width, chh = this.canvas.height;
@@ -1757,8 +1831,8 @@ class Renderer {
 
   // World point under a spot on the minimap (fx, fy: 0..1 across its width and height).
   miniToWorld(fx, fy) {
-    const n = this.W + this.H, a = (fx - 0.5) * n, b = fy * n; // a = tx - ty, b = tx + ty
-    return { x: ((a + b) / 2) * TILE, y: ((b - a) / 2) * TILE };
+    const n = this.W + this.H, a = (fx - 0.5) * n, b = fy * n; // a = tx - ty, b = tx + ty (turned)
+    return this.unrotate(((a + b) / 2) * TILE, ((b - a) / 2) * TILE);
   }
 
 }

@@ -1,6 +1,8 @@
 'use strict';
 // How much bigger than its base drawing a catapult is shown.
 const CATAPULT_SCALE = 1.8;
+// How deep (in px) the side walls and roofs of buildings show: the slight 3D look.
+const BUILDING_DEPTH = 7;
 // Canvas renderer. All art is drawn procedurally, so the game ships without image assets.
 
 const SKIN = '#e8b98f';
@@ -9,10 +11,13 @@ const OVERVIEW = 4; // overview pixels per tile
 const OVERVIEW_ZOOM = 0.2; // below this zoom the map is shown as the painted overview
 const FULL_ZOOM = 0.6; // from this zoom up, terrain is drawn at full resolution
 
-function shade(hex, amt) {
-  const n = parseInt(hex.slice(1), 16);
+// Lighter (amt > 0) or darker version of a '#rrggbb' or 'rgb(r,g,b)' colour.
+function shade(color, amt) {
+  let r, g, b;
+  if (color[0] === '#') { const n = parseInt(color.slice(1), 16); r = n >> 16; g = (n >> 8) & 255; b = n & 255; }
+  else [r, g, b] = (color.match(/\d+(\.\d+)?/g) || [0, 0, 0]).map(Number);
   const f = (c) => clamp(Math.round(c + amt * 255), 0, 255);
-  return `rgb(${f(n >> 16)},${f((n >> 8) & 255)},${f(n & 255)})`;
+  return `rgb(${f(r)},${f(g)},${f(b)})`;
 }
 
 class Renderer {
@@ -841,11 +846,28 @@ class Renderer {
       c.fillStyle = 'rgba(0,0,0,0.22)';
       c.beginPath(); c.ellipse(x + w / 2 + 2, y + h - 3, w / 2 - 2, 5, 0, 0, Math.PI * 2); c.fill();
     };
+    // Seen from a little to the right and above, buildings show a shaded side wall and a lit
+    // top edge (DEPTH px deep), so they stand up from the ground instead of lying flat.
+    const D = BUILDING_DEPTH;
     const walls = (wx, wy, ww, wh, color) => {
+      c.fillStyle = shade(color, -0.22); // side wall, in shade
+      c.beginPath(); c.moveTo(wx + ww, wy); c.lineTo(wx + ww + D, wy - D * 0.6); c.lineTo(wx + ww + D, wy + wh - D * 0.6); c.lineTo(wx + ww, wy + wh); c.closePath(); c.fill();
+      c.fillStyle = 'rgba(0,0,0,0.12)';
+      c.beginPath(); c.moveTo(wx + ww, wy + wh - 5); c.lineTo(wx + ww + D, wy + wh - 5 - D * 0.6); c.lineTo(wx + ww + D, wy + wh - D * 0.6); c.lineTo(wx + ww, wy + wh); c.closePath(); c.fill();
+      c.fillStyle = shade(color, 0.12); // top of the wall, in the sun
+      c.beginPath(); c.moveTo(wx, wy); c.lineTo(wx + D, wy - D * 0.6); c.lineTo(wx + ww + D, wy - D * 0.6); c.lineTo(wx + ww, wy); c.closePath(); c.fill();
       c.fillStyle = color; c.fillRect(wx, wy, ww, wh);
+      // Light from the top left: a lit left edge, a darker foot.
+      c.fillStyle = 'rgba(255,255,255,0.12)'; c.fillRect(wx, wy, 2, wh);
       c.fillStyle = 'rgba(0,0,0,0.15)'; c.fillRect(wx, wy + wh - 4, ww, 4);
+      c.strokeStyle = 'rgba(0,0,0,0.3)'; c.lineWidth = 1; c.strokeRect(wx + 0.5, wy + 0.5, ww - 1, wh - 1);
     };
     const roof = (rx, ry, rw, rh, color) => {
+      // The roof's far slope and gable end show behind and to the right.
+      c.fillStyle = shade(color, -0.25);
+      c.beginPath(); c.moveTo(rx + rw * 0.82, ry); c.lineTo(rx + rw * 0.82 + D, ry - D * 0.6); c.lineTo(rx + rw + 3 + D, ry + rh - D * 0.6); c.lineTo(rx + rw + 3, ry + rh); c.closePath(); c.fill();
+      c.fillStyle = shade(color, 0.1);
+      c.beginPath(); c.moveTo(rx + rw * 0.18, ry); c.lineTo(rx + rw * 0.18 + D, ry - D * 0.6); c.lineTo(rx + rw * 0.82 + D, ry - D * 0.6); c.lineTo(rx + rw * 0.82, ry); c.closePath(); c.fill();
       c.fillStyle = color;
       c.beginPath(); c.moveTo(rx - 3, ry + rh); c.lineTo(rx + rw * 0.18, ry); c.lineTo(rx + rw * 0.82, ry); c.lineTo(rx + rw + 3, ry + rh); c.closePath(); c.fill();
       c.fillStyle = 'rgba(0,0,0,0.18)';

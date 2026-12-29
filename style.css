@@ -212,3 +212,6 @@ label.inline { display: inline; }
 .setup-players td { padding: 3px 8px; vertical-align: middle; white-space: nowrap; }
 .setup-players .custom-row td { padding-bottom: 8px; }
 .setup-players .forces-grid { justify-content: flex-start; }
+
+.sound-row input[type=range] { width: 120px; vertical-align: middle; }
+#pause .sound-row { margin: 8px 0; justify-content: center; }

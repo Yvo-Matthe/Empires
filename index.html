@@ -19,6 +19,8 @@
         title="The name of your king or queen in the game. Leave it empty to use your empire's own leader."><span class="hint">Leave empty for your empire's own leader</span></div>
       <div class="color-row"><span>Cheat codes</span><label class="inline" title="Lets you type foodstock, woodstock, stonestock, goldstock or ironstock in the chat for 1000 of that resource. In multiplayer the host decides for everyone."><input type="checkbox" id="cheats"> Enable cheat codes</label>
         <span id="cheats-hint" class="hint">In the game press Enter and type foodstock, woodstock, stonestock, goldstock or ironstock: +1000</span></div>
+      <div class="color-row sound-row"><span>Sound</span><select id="sound-mode" title="Voices are the computer's own speaking voices."></select>
+        <label class="inline" title="Volume">🔊 <input type="range" id="sound-volume" min="0" max="100" step="5"></label></div>
       <div class="tabs">
         <button class="tab active" data-tab="realm">Realm</button>
         <button class="tab" data-tab="cmp">World Campaign</button>
@@ -209,6 +211,8 @@
         <div id="save-status" class="hint hidden"></div>
         <button id="save-close">Back</button>
       </div>
+      <div class="color-row sound-row"><span>Sound</span><select id="pause-sound-mode" title="Voices are the computer's own speaking voices."></select>
+        <label class="inline" title="Volume">🔊 <input type="range" id="pause-sound-volume" min="0" max="100" step="5"></label></div>
       <button id="quit">Quit to Main Menu</button>
     </div>
   </div>
@@ -233,6 +237,7 @@
   <script src="js/campaign.js"></script>
   <script src="js/save.js"></script>
   <script src="js/savestore.js"></script>
+  <script src="js/sound.js"></script>
   <script src="js/render.js"></script>
   <script src="js/ui.js"></script>
   <script src="js/campaign-ui.js"></script>

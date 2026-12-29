@@ -72,6 +72,8 @@ function buildMenu() {
   $('leader-name').maxLength = LEADER_NAME_MAX;
   $('leader-name').value = App.leader || '';
   $('leader-name').oninput = () => selectLeaderName($('leader-name').value);
+  bindSound('');
+  bindSound('pause-');
   // Cheat codes (CHEAT_CODES), off unless ticked; in multiplayer the host's tick counts for everyone.
   try { App.cheats = localStorage.getItem('empires.cheats') === '1'; } catch { /* storage unavailable */ }
   $('cheats').checked = !!App.cheats;
@@ -211,6 +213,19 @@ function selectLeaderName(name) {
   try { localStorage.setItem('empires.leader', App.leader || ''); } catch { /* storage unavailable */ }
   if (App.net && App.lobby) App.net.send({ t: 'leader', leader: App.leader });
 }
+// Sound settings (Sound in js/sound.js), the same in the main menu and the pause menu.
+function bindSound(pre) {
+  const mode = $(pre + 'sound-mode'), vol = $(pre + 'sound-volume');
+  mode.innerHTML = Object.entries(SOUND_MODES).map(([k, name]) => `<option value="${k}">${name}</option>`).join('');
+  const show = () => {
+    for (const p of ['', 'pause-']) { $(p + 'sound-mode').value = Sound.mode; $(p + 'sound-volume').value = Math.round(Sound.volume * 100); }
+  };
+  mode.onchange = () => { Sound.setMode(mode.value); show(); Sound.click(); mode.blur(); };
+  vol.oninput = () => { Sound.setVolume(vol.value / 100); show(); };
+  vol.onchange = () => { Sound.click(); vol.blur(); };
+  show();
+}
+
 // The cheat code tick: your own choice, or the room host's (locked) in a multiplayer lobby.
 function showCheats(on, locked) {
   $('cheats').checked = !!on;
@@ -755,7 +770,7 @@ function launch(game, player, cmd, mode, { loaded = false } = {}) {
   if (loaded && game.cam) renderer.centerOn(game.cam.x, game.cam.y);
   else if (tc) renderer.centerOn(tc.x, tc.y + 40);
   else renderer.centerOn(mine.reduce((t, e) => t + e.x, 0) / mine.length + 200, mine.reduce((t, e) => t + e.y, 0) / mine.length - 150);
-  ui.select(game.entities.filter((e) => e.owner === player && e.entity === 'unit'));
+  ui.select(game.entities.filter((e) => e.owner === player && e.entity === 'unit'), { quiet: true });
   $('chat').classList.add('hidden');
   if (game.cheats) ui.message('🪄 Cheat codes are on in this game. Press Enter to type one.');
   if (loaded) ui.message(`Welcome back! The ${game.players[player].empire.name} carries on in ${game.realmDate().text}.`);

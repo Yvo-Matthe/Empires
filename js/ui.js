@@ -179,6 +179,7 @@ class UI {
       const t = this.pick(w.x, w.y);
       if (t && t.entity !== 'node' && this.game.isEnemy(this.player, t.owner)) this.cmd.smart(units, w.x, w.y, t);
       else this.cmd.move(units, w.x, w.y, true);
+      if (typeof Sound !== 'undefined') Sound.order(units, 'attack', t);
       this.r.markers.push({ x: w.x, y: w.y, t: performance.now(), color: '#ff5a5a' });
       if (!e.shiftKey) this.mode = null;
       return;
@@ -195,6 +196,7 @@ class UI {
       if (!d.active) { this.commandAt(d.x, d.y, d.target, d.shift); return; }
       // Dragged: go to where the drag began, in formation, facing the way it was drawn.
       this.cmd.move(units, d.x, d.y, false, { x: d.ex - d.x, y: d.ey - d.y });
+      if (typeof Sound !== 'undefined') Sound.order(units, 'move');
       this.r.markers.push({ x: d.x, y: d.y, t: performance.now(), color: '#7CFC6A' });
       return;
     }
@@ -284,6 +286,7 @@ class UI {
         this.message('Only men can enlist as soldiers.', 'warn');
       }
       const kind = this.cmd.smart(units, x, y, target);
+      if (typeof Sound !== 'undefined') Sound.order(units, kind || 'move', target);
       const color = target && target.entity !== 'node' && g.isEnemy(this.player, target.owner) ? '#ff5a5a' : target ? '#ffe680' : '#7CFC6A';
       this.r.markers.push({ x: target ? target.x : x, y: target ? target.y : y, t: performance.now(), color });
       return kind;
@@ -294,8 +297,12 @@ class UI {
     return null;
   }
 
-  select(list) {
+  // A new pick (not the same units again) is heard: units answer, buildings play their sound.
+  select(list, { quiet = false } = {}) {
+    const before = this.selection;
     this.selection = list.filter((e) => e && !e.dead).slice(0, 60);
+    const fresh = this.selection.length !== before.length || this.selection.some((e) => !before.includes(e));
+    if (!quiet && fresh && typeof Sound !== 'undefined') Sound.select(this.selection, this.player);
     this.placing = null;
     this.mode = null;
     this.panelSig = '';
@@ -441,6 +448,7 @@ class UI {
       if (this.mouse.y > H - m) dy += sp;
     }
     if (dx || dy) { this.r.cam.x += dx; this.r.cam.y += dy; this.r.clampCam(); }
+    if (typeof Sound !== 'undefined') Sound.ambient(dt, g, this.r);
     if (this.mouse.inside) {
       this.mouseWorld = this.r.toWorld(this.mouse.x, this.mouse.y);
       this.hover = this.placing ? null : this.pick(this.mouseWorld.x, this.mouseWorld.y);

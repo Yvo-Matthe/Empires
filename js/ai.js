@@ -53,7 +53,8 @@ class AIController {
     // Siege Workshop (or on their way there), are no longer part of the gathering workforce.
     const peasants = units.filter((u) => u.def.worker && !u.inside && !(u.order && (u.order.type === 'enlist' || u.order.type === 'staff')));
     // Soldiers crewing a catapult follow it, so they get no orders of their own.
-    let army = units.filter((u) => !u.def.worker && !u.def.horse && u.type !== 'leader' && !(u.order && u.order.type === 'crew'));
+    // Soldiers retraining (inside or on their way) rejoin the army once they come out.
+    let army = units.filter((u) => !u.def.worker && !u.def.horse && u.type !== 'leader' && !u.inside && !(u.order && (u.order.type === 'crew' || u.order.type === 'drill' || u.order.type === 'discharge')));
     const leader = units.find((u) => u.type === 'leader');
     const blds = mine.filter((e) => e.entity === 'building');
     if (g.battle) { this.battleThink(army, leader); return; }
@@ -523,6 +524,18 @@ class AIController {
       if (ok) g.cmdTrain(b, type);
     }
     this.enlistMen();
+    this.retrainArmy();
+  }
+
+  // Idle soldiers who have forgotten a good part of their training go back to retrain,
+  // a few at a time, when a building that trains them is close by.
+  retrainArmy() {
+    const g = this.g, { army } = this.ctx;
+    const rusty = army.filter((u) => !u.order && g.hasSkill(u) && g.skillOf(u) < 0.75).slice(0, 4);
+    for (const u of rusty) {
+      const b = g.nearestYard(u);
+      if (b && dist(u.x, u.y, b.x, b.y) < 30 * TILE) g.cmdRetrain([u], b);
+    }
   }
 
   // Barracks soldiers are trained from men: send men to every Barracks with soldiers waiting.

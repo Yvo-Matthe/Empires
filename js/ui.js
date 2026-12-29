@@ -66,6 +66,8 @@ class UI {
       this.message(ev.what === 'died' ? '🌾 A farm has run out of food and is gone. Turn on Auto-replant on a farm to keep it going.'
         : `🌾 A farm is used up and waits for ${this.game.replantCost(this.player).wood} wood to replant.`, 'warn');
       this.r.pings.push({ x: ev.x, y: ev.y, t: performance.now() });
+    } else if (ev.type === 'discharged' && ev.owner === this.player) {
+      this.message(`🧑‍🌾 A ${UNITS[ev.utype] ? UNITS[ev.utype].name.toLowerCase() : 'soldier'} has laid down his arms and is a villager again.`);
     } else if (ev.type === 'sheltered' && ev.owner === this.player) {
       this.message(`👑 ${this.game.leaderName(this.player)} has taken shelter. Select the building and press C to come out.`);
     } else if (ev.type === 'unsheltered' && ev.owner === this.player && ev.forced) {
@@ -563,6 +565,20 @@ class UI {
             action: () => this.cmd.formation(soldiers, key),
           };
         });
+        const trained = soldiers.filter((u) => g.hasSkill(u));
+        if (trained.length && !units.some((u) => u.def.siege)) {
+          const low = trained.filter((u) => g.skillOf(u) < 1);
+          out[1] = {
+            icon: '🎓', name: 'Retrain', disabled: !low.length,
+            desc: `The soldiers walk into the nearest building that trains their kind (or right-click one) and come out with 100% fighting skill. It takes longer the more they forgot, and costs nothing. Skill fades after ${Math.round(SKILL.grace / 60)} minutes without fighting.`,
+            action: () => { if (!this.cmd.retrain(low).length) this.message('There is no finished building of yours that trains them.', 'warn'); },
+          };
+          out[2] = {
+            icon: '🧑‍🌾', name: 'Discharge',
+            desc: 'The soldiers walk into the nearest building that trains their kind, lay down their arms and come back out as men villagers. Their gear is not paid back.',
+            action: () => { if (!this.cmd.discharge(trained).length) this.message('There is no finished building of yours that trains them.', 'warn'); },
+          };
+        }
         const sgts = soldiers.filter((u) => u.def.sergeant);
         if (sgts.length) {
           out[3] = {
@@ -735,6 +751,12 @@ class UI {
         };
       }
     }
+    if (b.drill && b.drill.length && !b.guest) {
+      out[10] = {
+        icon: '🚪', name: 'Send soldiers out', desc: 'The soldiers retraining inside come out now, with the fighting skill they have.',
+        action: () => this.cmd.releaseDrill(b),
+      };
+    }
     if (b.guest) {
       out[10] = {
         icon: '🚪', name: 'Leave shelter', desc: 'Your leader comes out of the building.',
@@ -842,6 +864,13 @@ class UI {
     }
     if (e.entity === 'unit') {
       html += `<div class="stats">⚔️ ${e.def.atk} &nbsp; 🛡️ ${e.def.armor}${e.def.range > 1 ? ` &nbsp; 🎯 ${e.def.range}` : ''} &nbsp; 👁️ ${e.def.sight}</div>`;
+      if (g.hasSkill(e) && e.owner === this.player) {
+        const sk = Math.round(g.skillOf(e) * 100);
+        html += sk >= 100 ? `<div class="status">🎓 Fighting skill: 100%</div>`
+          : `<div class="${sk < 75 ? 'warn' : 'status'}">🎓 Fighting skill: ${sk}% (attack ${sk}%). Press Retrain (W) or right-click a building that trains his kind.</div>`;
+        if (e.order && e.order.type === 'drill') html += `<div class="status">🎓 Going to retrain</div>`;
+        if (e.order && e.order.type === 'discharge') html += `<div class="status">🧑‍🌾 Going to lay down his arms</div>`;
+      }
       if (e.def.sergeant) {
         const n = g.squadOf(e).length;
         html += `<div class="status">🚩 Squad: ${n} / ${SQUAD_SIZE} ${escapeHtml(UNITS[e.def.sergeant].name.toLowerCase())}${e.owner === this.player && n < SQUAD_SIZE ? ' · right-click him with more, or press Fill squad (R)' : ''}</div>`;
@@ -912,6 +941,7 @@ class UI {
         if (e.def.enlist) {
           const n = e.recruits ? e.recruits.length : 0;
           html += `<div class="status">🧑 Men waiting to enlist: ${n}. Each queued soldier is trained from one of them.</div>`;
+          if (e.drill && e.drill.length) html += `<div class="status">🎓 Soldiers retraining inside: ${e.drill.length}</div>`;
         }
         if (e.def.pop) html += `<div class="status">Supports ${e.def.pop} population.</div>`;
         if (e.def.dropoff) html += `<div class="status">Accepts ${e.def.dropoff.map((r) => RES_ICON[r]).join(' ')}</div>`;

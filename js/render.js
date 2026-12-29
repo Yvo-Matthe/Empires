@@ -1,6 +1,18 @@
 'use strict';
 // How much bigger than its base drawing a catapult is shown.
 const CATAPULT_SCALE = 1.8;
+// How deep (in px) the side walls and roofs of buildings show: the slight 3D look.
+const BUILDING_DEPTH = 7;
+// The tilted (isometric) view: a world tile of TILE px becomes a diamond 2 * TILE * ISO_X wide
+// and 2 * TILE * ISO_Y high on screen.
+const ISO_X = 0.75, ISO_Y = 0.375;
+const BUILDING_SCALE_X = 1.3, BUILDING_SCALE_Y = 1.1; // front pictures of buildings, widened to their diamond
+const NODE_SCALE = 1.15; // trees and deposits, a little bigger to suit the tilted tiles
+const NODE_LAYER_ZOOM = 0.75; // below this zoom, trees are drawn a chunk at a time
+const UNIT_SCALE = 1.15; // people, animals and anything else standing up
+function cam_full(zoom) { return zoom >= FULL_ZOOM; }
+function isoProject(wx, wy) { return { x: (wx - wy) * ISO_X, y: (wx + wy) * ISO_Y }; }
+function isoUnproject(px, py) { const a = px / ISO_X, b = py / ISO_Y; return { x: (a + b) / 2, y: (b - a) / 2 }; }
 // Canvas renderer. All art is drawn procedurally, so the game ships without image assets.
 
 const SKIN = '#e8b98f';
@@ -9,10 +21,13 @@ const OVERVIEW = 4; // overview pixels per tile
 const OVERVIEW_ZOOM = 0.2; // below this zoom the map is shown as the painted overview
 const FULL_ZOOM = 0.6; // from this zoom up, terrain is drawn at full resolution
 
-function shade(hex, amt) {
-  const n = parseInt(hex.slice(1), 16);
+// Lighter (amt > 0) or darker version of a '#rrggbb' or 'rgb(r,g,b)' colour.
+function shade(color, amt) {
+  let r, g, b;
+  if (color[0] === '#') { const n = parseInt(color.slice(1), 16); r = n >> 16; g = (n >> 8) & 255; b = n & 255; }
+  else [r, g, b] = (color.match(/\d+(\.\d+)?/g) || [0, 0, 0]).map(Number);
   const f = (c) => clamp(Math.round(c + amt * 255), 0, 255);
-  return `rgb(${f(n >> 16)},${f((n >> 8) & 255)},${f(n & 255)})`;
+  return `rgb(${f(r)},${f(g)},${f(b)})`;
 }
 
 class Renderer {
@@ -23,6 +38,7 @@ class Renderer {
     this.W = game.map.w;
     this.H = game.map.h;
     this.cam = { x: 0, y: 0, zoom: 1 };
+    this.rot = 0; // view turned by this many quarter turns
     this.rng = mulberry32(game.seed + 99);
     this.tileNoise = new Float32Array(this.W * this.H).map(() => this.rng());
     this.ground = new Ground(game.map, game.seed);
@@ -39,23 +55,113 @@ class Renderer {
     this.miniBase = null;
   }
 
+  // The camera works in projected space: the map seen as a tilted diamond (like a classic
+  // isometric strategy game). cam.x / cam.y is the projected point at the top left of the
+  // screen, in projected pixels at zoom 1. World coordinates (the game's own, top-down) stay
+  // as they are; only drawing and the mouse go through the projection.
   get viewW() { return this.canvas.width / this.cam.zoom; }
   get viewH() { return this.canvas.height / this.cam.zoom; }
   // Zoomed far enough out to see the whole map, but no further.
-  get minZoom() { return Math.min(0.5, Math.min(this.canvas.width / (this.W * TILE), this.canvas.height / (this.H * TILE)) * 0.9); }
+  get minZoom() {
+    const pw = (this.W + this.H) * TILE * ISO_X, ph = (this.W + this.H) * TILE * ISO_Y;
+    return Math.min(0.5, Math.min(this.canvas.width / pw, this.canvas.height / ph) * 0.95);
+  }
+
+  // The view can be turned in quarter turns ("Turn view"): world points are turned around the
+  // map before they are projected. rot 0..3.
+  rotate(wx, wy) {
+    const Wp = this.W * TILE, Hp = this.H * TILE;
+    switch (this.rot) {
+      case 1: return { x: Hp - wy, y: wx };
+      case 2: return { x: Wp - wx, y: Hp - wy };
+      case 3: return { x: wy, y: Wp - wx };
+      default: return { x: wx, y: wy };
+    }
+  }
+  unrotate(rx, ry) {
+    const Wp = this.W * TILE, Hp = this.H * TILE;
+    switch (this.rot) {
+      case 1: return { x: ry, y: Hp - rx };
+      case 2: return { x: Wp - rx, y: Hp - ry };
+      case 3: return { x: Wp - ry, y: rx };
+      default: return { x: rx, y: ry };
+    }
+  }
+  // The turn as a matrix: rotated = [m0 m1; m2 m3] * world + [m4, m5].
+  rotMatrix() {
+    const Wp = this.W * TILE, Hp = this.H * TILE;
+    return [[1, 0, 0, 1, 0, 0], [0, -1, 1, 0, Hp, 0], [-1, 0, 0, -1, Wp, Hp], [0, 1, -1, 0, 0, Wp]][this.rot || 0];
+  }
+  proj(wx, wy) { const r = this.rotate(wx, wy); return isoProject(r.x, r.y); }
+  // How far back a world point is (larger = nearer the viewer): things are drawn in this order.
+  depthOf(wx, wy) { const r = this.rotate(wx, wy); return r.x + r.y; }
+  // Turn the view a quarter turn (dir +1 or -1), keeping the middle of the screen in place.
+  turn(dir) {
+    const mid = this.toWorld(this.canvas.width / 2, this.canvas.height / 2);
+    this.rot = (((this.rot || 0) + dir) % 4 + 4) % 4;
+    this.layers = null; // per-chunk tree pictures were drawn for the old direction
+    this.centerOn(mid.x, mid.y);
+  }
 
   centerOn(x, y) {
-    this.cam.x = x - this.viewW / 2;
-    this.cam.y = y - this.viewH / 2;
+    const p = this.proj(x, y);
+    this.cam.x = p.x - this.viewW / 2;
+    this.cam.y = p.y - this.viewH / 2;
     this.clampCam();
   }
+  // Keep the middle of the screen over the map.
   clampCam() {
     this.cam.zoom = clamp(this.cam.zoom, this.minZoom, 1.6);
+    const mid = this.toWorld(this.canvas.width / 2, this.canvas.height / 2);
     const mw = this.W * TILE, mh = this.H * TILE;
-    this.cam.x = this.viewW > mw ? (mw - this.viewW) / 2 : clamp(this.cam.x, -64, mw - this.viewW + 64);
-    this.cam.y = this.viewH > mh ? (mh - this.viewH) / 2 : clamp(this.cam.y, -64, mh - this.viewH + 64);
+    const cx = clamp(mid.x, 0, mw), cy = clamp(mid.y, 0, mh);
+    if (cx !== mid.x || cy !== mid.y) {
+      const p = this.proj(cx, cy);
+      this.cam.x = p.x - this.viewW / 2;
+      this.cam.y = p.y - this.viewH / 2;
+    }
   }
-  toWorld(sx, sy) { return { x: this.cam.x + sx / this.cam.zoom, y: this.cam.y + sy / this.cam.zoom }; }
+  // Zoom by `factor`, keeping the point under the mouse (screen sx, sy) where it is.
+  zoomAt(sx, sy, factor) {
+    const px = this.cam.x + sx / this.cam.zoom, py = this.cam.y + sy / this.cam.zoom;
+    this.cam.zoom = clamp(this.cam.zoom * factor, this.minZoom, 1.6);
+    this.cam.x = px - sx / this.cam.zoom;
+    this.cam.y = py - sy / this.cam.zoom;
+    this.clampCam();
+  }
+  // Screen pixel of a world point.
+  toScreen(wx, wy) {
+    const p = this.proj(wx, wy), z = this.cam.zoom;
+    return { x: (p.x - this.cam.x) * z, y: (p.y - this.cam.y) * z };
+  }
+  // The world rectangle that holds everything on screen (the screen is a tilted square in the world).
+  viewBox(pad = 0) {
+    const w = this.canvas.width, h = this.canvas.height;
+    const pts = [this.toWorld(0, 0), this.toWorld(w, 0), this.toWorld(0, h), this.toWorld(w, h)];
+    return { x0: Math.min(...pts.map((q) => q.x)) - pad, y0: Math.min(...pts.map((q) => q.y)) - pad,
+      x1: Math.max(...pts.map((q) => q.x)) + pad, y1: Math.max(...pts.map((q) => q.y)) + pad };
+  }
+  // Is a world point on screen (with a margin in screen pixels)?
+  onScreen(wx, wy, pad = 0) {
+    const q = this.toScreen(wx, wy);
+    return q.x > -pad && q.y > -pad && q.x < this.canvas.width + pad && q.y < this.canvas.height + pad;
+  }
+  // Draw on the ground: world coordinates, tilted into the diamond.
+  groundTransform(c) {
+    const z = this.cam.zoom;
+    // screen = z * (Iso * (R * world + t) - cam), Iso = [X -X; Y Y]
+    const [r0, r1, r2, r3, t0, t1] = this.rotMatrix();
+    const a00 = ISO_X * r0 - ISO_X * r2, a01 = ISO_X * r1 - ISO_X * r3, a10 = ISO_Y * r0 + ISO_Y * r2, a11 = ISO_Y * r1 + ISO_Y * r3;
+    const ex = ISO_X * t0 - ISO_X * t1 - this.cam.x, ey = ISO_Y * t0 + ISO_Y * t1 - this.cam.y;
+    c.setTransform(z * a00, z * a10, z * a01, z * a11, ex * z, ey * z);
+  }
+  // Draw standing up at world point (ax, ay): drawing code still uses world coordinates around
+  // that point, but upright and unskewed, so people, trees and buildings stand on the ground.
+  uprightAt(c, ax, ay, sx = UNIT_SCALE, sy = UNIT_SCALE) {
+    const q = this.toScreen(ax, ay), z = this.cam.zoom;
+    c.setTransform(z * sx, 0, 0, z * sy, q.x - ax * z * sx, q.y - ay * z * sy);
+  }
+  toWorld(sx, sy) { const r = isoUnproject(this.cam.x + sx / this.cam.zoom, this.cam.y + sy / this.cam.zoom); return this.unrotate(r.x, r.y); }
 
   // ---------- terrain ----------
   // The ground is drawn in chunks of CHUNK x CHUNK tiles, on demand, at full or half
@@ -93,7 +199,7 @@ class Renderer {
     for (let y = Math.max(0, y0); y <= Math.min(H - 1, y1); y++) for (let x = Math.max(0, x0); x <= Math.min(W - 1, x1); x++) this.drawGround(c, x, y);
     for (let y = Math.max(0, y0 - 1); y <= Math.min(H - 1, y1 + 1); y++) for (let x = Math.max(0, x0 - 1); x <= Math.min(W - 1, x1 + 1); x++) {
       const n = map.nodeAt[y * W + x];
-      if (n && !n.dead && n.kind !== 'deer') this.drawNode(c, n); // deer walk about: drawn each frame
+      if (n && !n.dead && n.kind === 'fish') this.drawNode(c, n); // everything else stands up: drawn each frame
     }
   }
 
@@ -354,6 +460,11 @@ class Renderer {
     const d = this.game.depleted;
     if (!d.length) return;
     for (const n of d) {
+      // Standing trees and rocks: drop the chunk's cached picture so it is drawn again without it.
+      if (this.layers) {
+        const pre = Math.floor(n.ty / CHUNK) * 10000 + Math.floor(n.tx / CHUNK) + '@';
+        for (const k of [...this.layers.keys()]) if (k.startsWith(pre)) this.layers.delete(k);
+      }
       // Repaint the tile (and its neighbours, whose art may overhang it) in every cached chunk.
       const cx = Math.floor(n.tx / CHUNK), cy = Math.floor(n.ty / CHUNK);
       for (const full of [0, 1]) {
@@ -396,12 +507,12 @@ class Renderer {
     c.setTransform(1, 0, 0, 1, 0, 0);
     c.fillStyle = '#0b0d10';
     c.fillRect(0, 0, this.canvas.width, this.canvas.height);
-    c.setTransform(cam.zoom, 0, 0, cam.zoom, -cam.x * cam.zoom, -cam.y * cam.zoom);
+    this.groundTransform(c);
     c.imageSmoothingEnabled = false;
     const far = cam.zoom < OVERVIEW_ZOOM;
     this.drawTerrain(c, far);
 
-    const inView = (e, pad) => e.x > cam.x - pad && e.x < cam.x + this.viewW + pad && e.y > cam.y - pad && e.y < cam.y + this.viewH + pad;
+    const inView = (e, pad) => this.onScreen(e.x, e.y, pad * cam.zoom + 20);
     const shown = (e) => !e.inside && (g.isAlly(e.owner, ui.player) || (e.entity === 'building' ? g.explored[Math.floor(e.y / TILE) * this.W + Math.floor(e.x / TILE)] : g.isVisible(e)));
     const sel = ui.selection;
 
@@ -422,58 +533,97 @@ class Renderer {
       return;
     }
 
-    // Ground-level things first.
+    // Flat things on the ground first (farms), then everything that stands up, back to front.
     const list = [];
     for (const e of g.entities) {
       if (!inView(e, 160) || !shown(e)) continue;
       if (e.entity === 'building' && e.def.walkable) this.drawBuilding(c, e);
       else list.push(e);
     }
-    // Deer roam, so they are drawn with the units rather than baked into the ground.
+    // Deer roam, so they are drawn with the units.
     for (const n of g.herd()) {
       if (!n.dead && inView(n, 64)) list.push(n); // the fog on top hides the ones nobody sees
     }
+    // Trees, bushes and stone stand up too, so close up they are drawn in turn with the units.
+    // Further out there are too many for that: each chunk's trees are drawn into one picture.
+    if (cam.zoom >= NODE_LAYER_ZOOM) for (const n of this.nodesInView()) list.push(n);
+    else this.drawNodeLayers(c);
+    this.groundTransform(c);
     // A selected sergeant or leader shows how far the boost reaches.
     for (const e of sel) {
       if (e.dead || !e.def || !(e.def.sergeant || e.type === 'leader') || e.inside || e.owner !== ui.player) continue;
       const ar = (e.type === 'leader' ? LEADER_AURA : SERGEANT_AURA).radius * TILE;
       c.strokeStyle = 'rgba(242,201,76,0.35)'; c.fillStyle = 'rgba(242,201,76,0.06)'; c.lineWidth = 1.5;
       c.setLineDash([6, 6]);
-      c.beginPath(); c.ellipse(e.x, e.y + 4, ar, ar, 0, 0, Math.PI * 2); c.fill(); c.stroke();
+      c.beginPath(); c.ellipse(e.x, e.y, ar, ar, 0, 0, Math.PI * 2); c.fill(); c.stroke();
       c.setLineDash([]);
     }
     // Selection rings under units.
     for (const e of sel) if (!e.dead) this.drawSelection(c, e, e.owner === ui.player ? '#7CFC6A' : e.owner === undefined ? '#ffe680' : g.isAlly(e.owner, ui.player) ? '#6ab0ff' : '#ff5a5a');
     if (ui.hover && !sel.includes(ui.hover) && !ui.hover.dead) this.drawSelection(c, ui.hover, 'rgba(255,255,255,0.5)');
 
-    list.sort((a, b) => (a.entity === 'building' ? a.y1 - 4 : a.y) - (b.entity === 'building' ? b.y1 - 4 : b.y));
+    // Back to front: further up the diamond (smaller x + y) is further away.
+    const depth = (e) => (e.entity === 'node' && e.kind !== 'deer' ? this.depthOf((e.tx + 0.5) * TILE, (e.ty + 0.5) * TILE) : this.depthOf(e.x, e.y));
+    list.sort((a, b) => depth(a) - depth(b));
     for (const e of list) {
       if (e.entity === 'building') this.drawBuilding(c, e);
-      else if (e.entity === 'node') this.drawDeer(c, e, e.x, e.y + 4);
-      else this.drawUnit(c, e);
+      else if (e.entity === 'node') {
+        if (e.kind === 'deer') { this.uprightAt(c, e.x, e.y); this.drawDeer(c, e, e.x, e.y + 4); }
+        else this.drawNodeSprite(c, e);
+      } else { this.uprightAt(c, e.x, e.y); this.drawUnit(c, e); }
     }
 
-    // Projectiles (arrows)
+    // Units hidden behind a building (or deep in a forest) show through as faint figures
+    // with a ring in their colour, so nothing gets lost behind a Town Center.
+    const fronts = list.filter((e) => e.entity === 'building');
+    for (const u of list) {
+      if (u.entity !== 'unit') continue;
+      const q = this.toScreen(u.x, u.y), d = this.depthOf(u.x, u.y);
+      let hidden = fronts.some((b) => {
+        if (this.depthOf(b.x, b.y) <= d) return false;
+        const box = this.buildingScreenBox(b);
+        return q.x > box.x0 + 4 && q.x < box.x1 - 4 && q.y - 10 * cam.zoom > box.y0 && q.y < box.y1;
+      });
+      if (!hidden) {
+        const tx = Math.floor(u.x / TILE), ty = Math.floor(u.y / TILE), m = g.map;
+        hidden = [[1, 1], [1, 0], [0, 1]].some(([ox, oy]) => {
+          const n = tx + ox < this.W && ty + oy < this.H && m.nodeAt[(ty + oy) * this.W + tx + ox];
+          return n && !n.dead && n.kind === 'tree';
+        });
+      }
+      if (!hidden) continue;
+      this.uprightAt(c, u.x, u.y);
+      c.globalAlpha = 0.45;
+      this.drawUnit(c, u);
+      c.globalAlpha = 0.9;
+      c.strokeStyle = g.players[u.owner].color; c.lineWidth = 2;
+      c.beginPath(); c.ellipse(u.x, u.y + 6, 9, 4.5, 0, 0, Math.PI * 2); c.stroke();
+      c.globalAlpha = 1;
+    }
+
+    // Projectiles: arrows fly along the ground plane, stones arc up.
+    this.groundTransform(c);
     c.strokeStyle = '#2b1d0e';
     c.lineWidth = 1.5;
     for (const p of g.projectiles) {
       const t = p.target;
-      if (!inView(p, 64)) continue;
-      if (p.stone) {
-        // A stone in flight, with its shadow on the ground below.
-        c.fillStyle = 'rgba(0,0,0,0.25)';
-        c.beginPath(); c.ellipse(p.x, p.y, 4, 2, 0, 0, Math.PI * 2); c.fill();
-        c.fillStyle = '#6f6a62';
-        c.beginPath(); c.arc(p.x, p.y - (p.h || 0), 4, 0, Math.PI * 2); c.fill();
-        c.fillStyle = '#9a948a';
-        c.beginPath(); c.arc(p.x - 1, p.y - (p.h || 0) - 1, 1.6, 0, Math.PI * 2); c.fill();
-        continue;
-      }
+      if (!inView(p, 64) || p.stone) continue;
       const a = Math.atan2(t.y - p.y, t.x - p.x);
       c.beginPath();
       c.moveTo(p.x - Math.cos(a) * 7, p.y - Math.sin(a) * 7);
       c.lineTo(p.x + Math.cos(a) * 4, p.y + Math.sin(a) * 4);
       c.stroke();
+    }
+    for (const p of g.projectiles) {
+      if (!p.stone || !inView(p, 64)) continue;
+      // A stone in flight, with its shadow on the ground below.
+      this.uprightAt(c, p.x, p.y);
+      c.fillStyle = 'rgba(0,0,0,0.25)';
+      c.beginPath(); c.ellipse(p.x, p.y, 4, 2, 0, 0, Math.PI * 2); c.fill();
+      c.fillStyle = '#6f6a62';
+      c.beginPath(); c.arc(p.x, p.y - (p.h || 0), 4, 0, Math.PI * 2); c.fill();
+      c.fillStyle = '#9a948a';
+      c.beginPath(); c.arc(p.x - 1, p.y - (p.h || 0) - 1, 1.6, 0, Math.PI * 2); c.fill();
     }
 
     // Dust clouds where stones landed.
@@ -481,6 +631,7 @@ class Renderer {
     this.puffs = this.puffs.filter((pf) => nowP - pf.t < 700);
     for (const pf of this.puffs) {
       const k = (nowP - pf.t) / 700;
+      this.uprightAt(c, pf.x, pf.y);
       c.fillStyle = `rgba(150,130,100,${0.55 * (1 - k)})`;
       for (let i = 0; i < 5; i++) {
         const a = (i / 5) * Math.PI * 2 + pf.x;
@@ -492,20 +643,25 @@ class Renderer {
     for (const e of list) {
       if (e.entity === 'node') continue;
       const recent = g.time - e.lastHit < 3;
-      if (sel.includes(e) || recent || e.siege > 0 || (e.entity === 'building' && e.hp < e.maxHp && e.complete) || ui.hover === e) this.drawHp(c, e);
+      if (!(sel.includes(e) || recent || e.siege > 0 || (e.entity === 'building' && e.hp < e.maxHp && e.complete) || ui.hover === e)) continue;
+      if (e.entity === 'building') { if (BUILDING_MODELS[e.type] && !e.def.walkable) this.labelTransform(c, e); else this.buildingTransform(c, e); } else this.uprightAt(c, e.x, e.y);
+      this.drawHp(c, e);
     }
 
     // Rally point
     for (const e of sel) {
       if (e.entity === 'building' && e.rally && e.owner === ui.player) {
+        this.groundTransform(c);
         c.strokeStyle = 'rgba(255,255,255,0.35)';
         c.setLineDash([4, 4]);
         c.beginPath(); c.moveTo(e.x, e.y); c.lineTo(e.rally.x, e.rally.y); c.stroke();
         c.setLineDash([]);
+        this.uprightAt(c, e.rally.x, e.rally.y);
         this.drawFlag(c, e.rally.x, e.rally.y, g.players[e.owner].color);
       }
     }
 
+    this.groundTransform(c);
     this.drawMarkers(c, 1);
     this.drawFacing(c, ui, 1);
     this.drawFog(c);
@@ -518,11 +674,12 @@ class Renderer {
       const ghost = { entity: 'building', type: ui.placing, def, owner: ui.player, tx, ty, size: def.size,
         x: (tx + def.size / 2) * TILE, y: (ty + def.size / 2) * TILE, x0: tx * TILE, y0: ty * TILE,
         x1: (tx + def.size) * TILE, y1: (ty + def.size) * TILE, complete: true, progress: 1, hp: 1, maxHp: 1, queue: [] };
+      this.groundTransform(c);
+      c.fillStyle = ok ? 'rgba(80,255,80,0.22)' : 'rgba(255,40,40,0.4)';
+      c.fillRect(ghost.x0, ghost.y0, def.size * TILE, def.size * TILE);
       c.globalAlpha = 0.6;
       this.drawBuilding(c, ghost);
       c.globalAlpha = 1;
-      c.fillStyle = ok ? 'rgba(80,255,80,0.18)' : 'rgba(255,40,40,0.35)';
-      c.fillRect(ghost.x0, ghost.y0, def.size * TILE, def.size * TILE);
       ui.placeTile = { tx, ty, ok };
     }
 
@@ -532,14 +689,149 @@ class Renderer {
     this.drawDragBox(c, ui);
   }
 
+  // Standing resources (trees, bushes, stone, gold, iron) on screen. Fish lie flat in the water,
+  // so they stay painted on the ground.
+  nodesInView() {
+    const map = this.game.map, W = this.W, vb = this.viewBox(TILE * 2), out = [];
+    const tx0 = Math.max(0, Math.floor(vb.x0 / TILE)), ty0 = Math.max(0, Math.floor(vb.y0 / TILE));
+    const tx1 = Math.min(W - 1, Math.floor(vb.x1 / TILE)), ty1 = Math.min(this.H - 1, Math.floor(vb.y1 / TILE));
+    const cw = this.canvas.width, ch = this.canvas.height;
+    for (let ty = ty0; ty <= ty1; ty++) for (let tx = tx0; tx <= tx1; tx++) {
+      const n = map.nodeAt[ty * W + tx];
+      if (!n || n.dead || n.kind === 'deer' || n.kind === 'fish' || n.tx !== tx || n.ty !== ty) continue;
+      if (!this.nodeSeen(ty * W + tx)) continue; // never seen: hidden (its crown would stick out of the fog)
+      const q = this.toScreen((tx + 0.5) * TILE, (ty + 0.5) * TILE);
+      if (q.x < -60 || q.y < -20 || q.x > cw + 60 || q.y > ch + 80) continue;
+      out.push(n);
+    }
+    return out;
+  }
+
+  // Has the player seen this tile? (A Realm's land is known from maps, except in total darkness.)
+  nodeSeen(i) {
+    const g = this.game;
+    return !g.explored || g.explored[i] || (g.map.realm && g.fog !== 'dark');
+  }
+
+  // A tree or deposit. Each kind is drawn in a few looks, once per size, into little pictures
+  // that are reused every frame; each tree or rock picks one by its own look and stands a
+  // little off its tile's middle, so a forest doesn't look stamped out.
+  drawNodeSprite(c, n) {
+    if (!this.sprites) this.sprites = new Map();
+    const z = this.cam.zoom;
+    // Pictures are made at the exact size they show (zoom rounded to 4% steps) and copied 1:1,
+    // which is far cheaper than scaling hundreds of pictures every frame.
+    const S = Math.round(z * NODE_SCALE * 25) / 25;
+    const looks = n.kind === 'tree' ? 8 : 6;
+    const look = n.kind === 'tree' ? Math.min(looks - 1, Math.floor((n.variant || 0) * looks)) : (n.tx * 17 + n.ty * 3) % looks;
+    const jr = mulberry32(n.tx * 7919 + n.ty * 104729);
+    const jx = (jr() - 0.5) * 8, jy = (jr() - 0.5) * 4, flip = jr() < 0.5;
+    const key = n.kind + look + (flip ? 'f' : '') + '@' + S;
+    let sp = this.sprites.get(key);
+    if (!sp) {
+      sp = document.createElement('canvas');
+      sp.width = Math.ceil(64 * S); sp.height = Math.ceil(72 * S);
+      const sc = sp.getContext('2d');
+      const model = { kind: n.kind, variant: (look + 0.5) / looks, tx: look, ty: 0, amount: 1 };
+      // The model tile's top-left corner goes 16 px in and 32 px down, leaving room for tall crowns.
+      if (flip) sc.setTransform(-S, 0, 0, S, sp.width - (16 - model.tx * TILE) * S, (32 - model.ty * TILE) * S);
+      else sc.setTransform(S, 0, 0, S, (16 - model.tx * TILE) * S, (32 - model.ty * TILE) * S);
+      this.drawNode(sc, model);
+      this.sprites.set(key, sp);
+      if (this.sprites.size > 800) this.sprites.delete(this.sprites.keys().next().value);
+    }
+    const q = this.toScreen((n.tx + 0.5) * TILE, (n.ty + 0.5) * TILE);
+    c.setTransform(1, 0, 0, 1, 0, 0);
+    c.drawImage(sp, Math.round(q.x + jx * z - 32 * S), Math.round(q.y + jy * z - 54 * S));
+  }
+
+  // All standing resources of the chunks on screen, each chunk drawn once into a picture at
+  // this zoom (in screen orientation) and reused until the zoom changes or a tree falls.
+  drawNodeLayers(c) {
+    if (!this.layers) this.layers = new Map();
+    const z = this.cam.zoom, S = Math.round(z * NODE_SCALE * 25) / 25, CW = CHUNK * TILE, map = this.game.map;
+    const vb = this.viewBox(TILE * 2), cw = this.canvas.width, chh = this.canvas.height;
+    const cx0 = Math.max(0, Math.floor(vb.x0 / CW)), cy0 = Math.max(0, Math.floor(vb.y0 / CW));
+    const cx1 = Math.min(Math.ceil(this.W / CHUNK) - 1, Math.floor(vb.x1 / CW)), cy1 = Math.min(Math.ceil(this.H / CHUNK) - 1, Math.floor(vb.y1 / CW));
+    const zr = z / (z * NODE_SCALE) * S; // screen px per projected px inside the layer, matching the sprites
+    const order = [];
+    for (let cy = cy0; cy <= cy1; cy++) for (let cx = cx0; cx <= cx1; cx++) order.push([cx, cy]);
+    order.sort((a, b) => a[0] + a[1] - b[0] - b[1]);
+    let budget = 4;
+    for (const [cx, cy] of order) {
+      // The chunk's diamond on screen, with room above for tree crowns.
+      const cs = [this.proj(cx * CW, cy * CW), this.proj((cx + 1) * CW, cy * CW), this.proj(cx * CW, (cy + 1) * CW), this.proj((cx + 1) * CW, (cy + 1) * CW)];
+      const left = Math.min(...cs.map((p) => p.x)), top = Math.min(...cs.map((p) => p.y));
+      const sx = (left - this.cam.x) * z, sy = (top - this.cam.y) * z;
+      const pw = 2 * CW * ISO_X, ph = 2 * CW * ISO_Y;
+      if (sx > cw || sx + pw * z < 0 || sy - 80 * z > chh || sy + ph * z < 0) continue;
+      // How much of the chunk has been seen is part of the key: exploring draws it again.
+      let seen = 0;
+      if (this.game.explored && !(map.realm && this.game.fog !== 'dark')) {
+        for (let ty = cy * CHUNK; ty < Math.min(this.H, cy * CHUNK + CHUNK); ty++) for (let tx = cx * CHUNK; tx < Math.min(this.W, cx * CHUNK + CHUNK); tx++) if (this.game.explored[ty * this.W + tx]) seen++;
+        if (!seen) continue;
+      }
+      const key = cy * 10000 + cx + '@' + S + '#' + seen;
+      let ly = this.layers.get(key);
+      if (!ly) {
+        if (budget-- <= 0) continue;
+        ly = document.createElement('canvas');
+        const padTop = 70 * S, padSide = 40 * S;
+        ly.width = Math.ceil(pw * zr + padSide * 2); ly.height = Math.ceil(ph * zr + padTop + 20 * S);
+        ly.padTop = padTop; ly.padSide = padSide;
+        const lc = ly.getContext('2d');
+        // Draw the chunk's nodes back to front, as drawNodeSprite would on screen.
+        const save = { x: this.cam.x, y: this.cam.y, zoom: this.cam.zoom };
+        this.cam.zoom = z; this.cam.x = left - padSide / z; this.cam.y = top - padTop / z;
+        const here = [];
+        for (let ty = 0; ty < CHUNK; ty++) for (let tx = 0; tx < CHUNK; tx++) {
+          const gx = cx * CHUNK + tx, gy = cy * CHUNK + ty;
+          if (gx >= this.W || gy >= this.H) continue;
+          const n = map.nodeAt[gy * this.W + gx];
+          if (!n || n.dead || n.kind === 'deer' || n.kind === 'fish' || n.tx !== gx || n.ty !== gy || !this.nodeSeen(gy * this.W + gx)) continue;
+          here.push([this.depthOf((gx + 0.5) * TILE, (gy + 0.5) * TILE), n]);
+        }
+        here.sort((a, b) => a[0] - b[0]);
+        for (const [, n] of here) this.drawNodeSprite(lc, n);
+        Object.assign(this.cam, save);
+        this.layers.set(key, ly);
+        if (this.layers.size > 400) this.layers.delete(this.layers.keys().next().value);
+      }
+      c.setTransform(1, 0, 0, 1, 0, 0);
+      c.drawImage(ly, Math.round(sx - ly.padSide), Math.round(sy - ly.padTop));
+    }
+  }
+
+  // The screen rectangle a building covers: its diamond and the picture standing on it.
+  buildingScreenBox(b) {
+    const z = this.cam.zoom, s = b.size * TILE;
+    const cs = [this.toScreen(b.x0, b.y0), this.toScreen(b.x1, b.y0), this.toScreen(b.x0, b.y1), this.toScreen(b.x1, b.y1)];
+    const bot = Math.max(...cs.map((q) => q.y)), topG = Math.min(...cs.map((q) => q.y));
+    const m = BUILDING_MODELS[b.type];
+    const top = m ? cs.reduce((a, q) => a + q.y, 0) / 4 - m.maxH * z : bot - (s * BUILDING_SCALE_Y + s * ISO_Y * 0.45 + s * 0.25) * z;
+    return { x0: Math.min(...cs.map((q) => q.x)), x1: Math.max(...cs.map((q) => q.x)), y0: b.def.walkable ? topG : top, y1: bot };
+  }
+
+  // Where a standing building's front picture goes: its bottom middle sits near the front corner
+  // of its diamond, widened to the diamond's width.
+  buildingTransform(c, b) {
+    const z = this.cam.zoom, s = b.size * TILE;
+    // The corner nearest the viewer (lowest on screen).
+    const q = [this.toScreen(b.x0, b.y0), this.toScreen(b.x1, b.y0), this.toScreen(b.x0, b.y1), this.toScreen(b.x1, b.y1)].reduce((a, c2) => (c2.y > a.y ? c2 : a));
+    const lift = s * ISO_Y * 0.45;
+    const sx = BUILDING_SCALE_X, sy = BUILDING_SCALE_Y;
+    c.setTransform(z * sx, 0, 0, z * sy, q.x - b.x * z * sx, q.y - lift * z - b.y1 * z * sy);
+  }
+
   // Sunlight sparkling on the water and slow ripples drifting across it (drawn each frame,
   // under the fog, so only water the player can see shimmers).
   drawWaterGlints(c) {
     const cam = this.cam, map = this.game.map, W = this.W;
     if (cam.zoom < 0.35) return;
     const t = performance.now() / 1000;
-    const tx0 = Math.max(0, Math.floor(cam.x / TILE)), ty0 = Math.max(0, Math.floor(cam.y / TILE));
-    const tx1 = Math.min(W - 1, Math.floor((cam.x + this.viewW) / TILE)), ty1 = Math.min(this.H - 1, Math.floor((cam.y + this.viewH) / TILE));
+    const vb = this.viewBox();
+    const tx0 = Math.max(0, Math.floor(vb.x0 / TILE)), ty0 = Math.max(0, Math.floor(vb.y0 / TILE));
+    const tx1 = Math.min(W - 1, Math.floor(vb.x1 / TILE)), ty1 = Math.min(this.H - 1, Math.floor(vb.y1 / TILE));
     c.lineWidth = 1.2;
     for (let ty = ty0; ty <= ty1; ty++) for (let tx = tx0; tx <= tx1; tx++) {
       const i = ty * W + tx;
@@ -570,9 +862,9 @@ class Renderer {
 
   // Terrain chunks in view; where a chunk is not painted yet, the overview stands in.
   drawTerrain(c, far) {
-    const cam = this.cam;
-    const vx0 = Math.max(0, cam.x), vy0 = Math.max(0, cam.y);
-    const vx1 = Math.min(this.W * TILE, cam.x + this.viewW), vy1 = Math.min(this.H * TILE, cam.y + this.viewH);
+    const vb = this.viewBox();
+    const vx0 = Math.max(0, vb.x0), vy0 = Math.max(0, vb.y0);
+    const vx1 = Math.min(this.W * TILE, vb.x1), vy1 = Math.min(this.H * TILE, vb.y1);
     if (vx1 <= vx0 || vy1 <= vy0) return;
     const S = OVERVIEW / TILE;
     if (far) {
@@ -581,21 +873,26 @@ class Renderer {
       c.imageSmoothingEnabled = false;
       return;
     }
-    const full = cam.zoom >= FULL_ZOOM, CW = CHUNK * TILE;
+    const full = cam_full(this.cam.zoom), CW = CHUNK * TILE;
     this.chunkBudget = full ? 2 : 6; // painting a full chunk takes a few ms; the rest follow next frames
     const cx0 = Math.floor(vx0 / CW), cx1 = Math.floor((vx1 - 1) / CW), cy0 = Math.floor(vy0 / CW), cy1 = Math.floor((vy1 - 1) / CW);
-    // Paint the chunks nearest the centre of the screen first.
-    const mx = (cx0 + cx1) / 2, my = (cy0 + cy1) / 2, todo = [];
-    for (let cy = cy0; cy <= cy1; cy++) for (let cx = cx0; cx <= cx1; cx++) todo.push([cx, cy, Math.hypot(cx - mx, cy - my)]);
-    todo.sort((a, b) => a[2] - b[2]);
+    // Only chunks that reach the screen (the screen is a tilted square over the chunk grid),
+    // the ones nearest the middle of the screen first.
+    const cw = this.canvas.width, ch = this.canvas.height, todo = [];
+    for (let cy = cy0; cy <= cy1; cy++) for (let cx = cx0; cx <= cx1; cx++) {
+      const a = this.toScreen(cx * CW, cy * CW), b = this.toScreen((cx + 1) * CW, cy * CW), d = this.toScreen(cx * CW, (cy + 1) * CW), e = this.toScreen((cx + 1) * CW, (cy + 1) * CW);
+      if (Math.max(a.x, b.x, d.x, e.x) < 0 || Math.min(a.x, b.x, d.x, e.x) > cw || Math.max(a.y, b.y, d.y, e.y) < 0 || Math.min(a.y, b.y, d.y, e.y) > ch) continue;
+      const m = this.toScreen((cx + 0.5) * CW, (cy + 0.5) * CW);
+      todo.push([cx, cy, Math.hypot(m.x - cw / 2, m.y - ch / 2)]);
+    }
+    todo.sort((p, q) => p[2] - q[2]);
     for (const [cx, cy] of todo) {
-      const ch = this.chunk(cx, cy, full) || this.chunks[full ? 0 : 1].get(cy * 10000 + cx);
-      if (ch) c.drawImage(ch, cx * CW, cy * CW, CW, CW);
-      else {
-        c.imageSmoothingEnabled = true;
-        c.drawImage(this.overview, cx * CHUNK * OVERVIEW, cy * CHUNK * OVERVIEW, CHUNK * OVERVIEW, CHUNK * OVERVIEW, cx * CW, cy * CW, CW, CW);
-        c.imageSmoothingEnabled = false;
-      }
+      const chk = this.chunk(cx, cy, full) || this.chunks[full ? 0 : 1].get(cy * 10000 + cx);
+      // Smoothing keeps the tilted chunks from looking jagged.
+      c.imageSmoothingEnabled = true;
+      if (chk) c.drawImage(chk, cx * CW, cy * CW, CW, CW);
+      else c.drawImage(this.overview, cx * CHUNK * OVERVIEW, cy * CHUNK * OVERVIEW, CHUNK * OVERVIEW, CHUNK * OVERVIEW, cx * CW, cy * CW, CW, CW);
+      c.imageSmoothingEnabled = false;
     }
   }
 
@@ -676,8 +973,7 @@ class Renderer {
     c.textAlign = 'center';
     c.textBaseline = 'middle';
     for (const s of map.sites) {
-      const wx = (s.x) * TILE, wy = (s.y - (far ? 0 : 3)) * TILE;
-      const sx = (wx - this.cam.x) * z, sy = (wy - this.cam.y) * z;
+      const sq = this.toScreen(s.x * TILE, s.y * TILE), sx = sq.x, sy = sq.y - (far ? 0 : 110 * z); // above the town hall
       if (sx < -100 || sy < -40 || sx > this.canvas.width + 100 || sy > this.canvas.height + 40) continue;
       if (!this.townSeen(s)) continue; // no name over land the player has never seen (or can't see in total darkness)
       const known = g.knownOwner(s.id), o = known < 0 ? g.neutral : known, p = g.players[o];
@@ -723,8 +1019,11 @@ class Renderer {
   drawSelection(c, e, color) {
     c.strokeStyle = color;
     c.lineWidth = 1.5;
-    if (e.entity === 'unit') {
-      c.beginPath(); c.ellipse(e.x, e.y + 6, e.radius + 4, (e.radius + 4) * 0.5, 0, 0, Math.PI * 2); c.stroke();
+    if (e.entity === 'unit' || (e.entity === 'node' && e.kind === 'deer')) {
+      this.uprightAt(c, e.x, e.y);
+      const r = (e.radius || 8) + 4;
+      c.beginPath(); c.ellipse(e.x, e.y + 6, r, r * 0.5, 0, 0, Math.PI * 2); c.stroke();
+      this.groundTransform(c);
     } else if (e.entity === 'building') {
       c.strokeRect(e.x0 + 1, e.y0 + 1, e.x1 - e.x0 - 2, e.y1 - e.y0 - 2);
     } else {
@@ -763,6 +1062,14 @@ class Renderer {
     const p = this.game.players[b.owner];
     const col = p.color, trim = p.trim;
     const x = b.x0, y = b.y0, w = b.x1 - b.x0, h = b.y1 - b.y0;
+    const model = !b.def.walkable && BUILDING_MODELS[b.type];
+    // Flat buildings (farms) lie on the ground; the rest stand up on their diamond.
+    this.groundTransform(c);
+    if (!b.def.walkable) {
+      // A trodden patch of ground under the building.
+      c.fillStyle = 'rgba(60,45,25,0.35)';
+      c.fillRect(x + 1, y + 1, w - 2, h - 2);
+    }
     if (!b.complete) {
       // Foundation, then the building rising as it is constructed.
       c.fillStyle = '#7a6448';
@@ -770,6 +1077,24 @@ class Renderer {
       c.strokeStyle = '#4e3d28';
       c.lineWidth = 1;
       for (let k = 6; k < w; k += 8) { c.beginPath(); c.moveTo(x + k, y + 2); c.lineTo(x + k, y + h - 2); c.stroke(); }
+      if (model) {
+        c.setTransform(1, 0, 0, 1, 0, 0);
+        if (b.progress > 0.02) {
+          c.globalAlpha *= 0.9;
+          model.draw(new IsoPainter(this, c, b, b.progress), w, col, trim, b);
+          c.globalAlpha /= 0.9;
+        }
+        // Scaffolding poles at the corners.
+        const P = new IsoPainter(this, c, b);
+        c.strokeStyle = '#a07c4a'; c.lineWidth = 2 * this.cam.zoom;
+        const top = Math.max(16, model.maxH * 0.6 * b.progress + 10);
+        for (const [px, py] of [[4, 4], [w - 4, 4], [4, h - 4], [w - 4, h - 4]]) {
+          const q0 = P.p(px, py, 0), q1 = P.p(px, py, top);
+          c.beginPath(); c.moveTo(q0[0], q0[1]); c.lineTo(q1[0], q1[1]); c.stroke();
+        }
+        return;
+      }
+      if (!b.def.walkable) this.buildingTransform(c, b);
       if (b.progress > 0.02) {
         c.save();
         const hh = (h + 30) * b.progress;
@@ -785,7 +1110,20 @@ class Renderer {
       c.beginPath(); c.moveTo(x + 3, y + 3); c.lineTo(x + w - 3, y + h - 3); c.moveTo(x + w - 3, y + 3); c.lineTo(x + 3, y + h - 3); c.stroke();
       return;
     }
-    this.drawBuildingArt(c, b, x, y, w, h, col, trim);
+    if (model) {
+      c.setTransform(1, 0, 0, 1, 0, 0);
+      model.draw(new IsoPainter(this, c, b), w, col, trim, b);
+      this.labelTransform(c, b);
+    } else {
+      if (!b.def.walkable) this.buildingTransform(c, b);
+      this.drawBuildingArt(c, b, x, y, w, h, col, trim);
+    }
+    if (b.replant && b.owner === this.viewer) {
+      // Auto-replant mark, upright over the farm's top corner.
+      this.uprightAt(c, b.x, b.y0 + 6);
+      c.font = '10px sans-serif'; c.textAlign = 'center'; c.fillText('🔁', b.x, b.y0 + 6); c.textAlign = 'left';
+      if (model) this.labelTransform(c, b);
+    }
     if (b.guest) this.drawRoyalStandard(c, b.x, y - 26);
     if (b.def.upgrade && b.owner === this.viewer && b.staff && b.staff.length) {
       // Villagers gone in to upgrade a House: how many of how many.
@@ -806,6 +1144,13 @@ class Renderer {
         c.restore();
       }
     }
+  }
+
+  // For things drawn over a 3D building (health bar, labels, the royal standard), which use
+  // the point (b.x, b.y0) as the top of the building: map that point to just over its roof.
+  labelTransform(c, b) {
+    const z = this.cam.zoom, box = this.buildingScreenBox(b), s = UNIT_SCALE;
+    c.setTransform(z * s, 0, 0, z * s, (box.x0 + box.x1) / 2 - b.x * z * s, box.y0 + 2 * z - b.y0 * z * s);
   }
 
   // A gold standard with a crown over a building the leader shelters in.
@@ -841,11 +1186,28 @@ class Renderer {
       c.fillStyle = 'rgba(0,0,0,0.22)';
       c.beginPath(); c.ellipse(x + w / 2 + 2, y + h - 3, w / 2 - 2, 5, 0, 0, Math.PI * 2); c.fill();
     };
+    // Seen from a little to the right and above, buildings show a shaded side wall and a lit
+    // top edge (DEPTH px deep), so they stand up from the ground instead of lying flat.
+    const D = BUILDING_DEPTH;
     const walls = (wx, wy, ww, wh, color) => {
+      c.fillStyle = shade(color, -0.22); // side wall, in shade
+      c.beginPath(); c.moveTo(wx + ww, wy); c.lineTo(wx + ww + D, wy - D * 0.6); c.lineTo(wx + ww + D, wy + wh - D * 0.6); c.lineTo(wx + ww, wy + wh); c.closePath(); c.fill();
+      c.fillStyle = 'rgba(0,0,0,0.12)';
+      c.beginPath(); c.moveTo(wx + ww, wy + wh - 5); c.lineTo(wx + ww + D, wy + wh - 5 - D * 0.6); c.lineTo(wx + ww + D, wy + wh - D * 0.6); c.lineTo(wx + ww, wy + wh); c.closePath(); c.fill();
+      c.fillStyle = shade(color, 0.12); // top of the wall, in the sun
+      c.beginPath(); c.moveTo(wx, wy); c.lineTo(wx + D, wy - D * 0.6); c.lineTo(wx + ww + D, wy - D * 0.6); c.lineTo(wx + ww, wy); c.closePath(); c.fill();
       c.fillStyle = color; c.fillRect(wx, wy, ww, wh);
+      // Light from the top left: a lit left edge, a darker foot.
+      c.fillStyle = 'rgba(255,255,255,0.12)'; c.fillRect(wx, wy, 2, wh);
       c.fillStyle = 'rgba(0,0,0,0.15)'; c.fillRect(wx, wy + wh - 4, ww, 4);
+      c.strokeStyle = 'rgba(0,0,0,0.3)'; c.lineWidth = 1; c.strokeRect(wx + 0.5, wy + 0.5, ww - 1, wh - 1);
     };
     const roof = (rx, ry, rw, rh, color) => {
+      // The roof's far slope and gable end show behind and to the right.
+      c.fillStyle = shade(color, -0.25);
+      c.beginPath(); c.moveTo(rx + rw * 0.82, ry); c.lineTo(rx + rw * 0.82 + D, ry - D * 0.6); c.lineTo(rx + rw + 3 + D, ry + rh - D * 0.6); c.lineTo(rx + rw + 3, ry + rh); c.closePath(); c.fill();
+      c.fillStyle = shade(color, 0.1);
+      c.beginPath(); c.moveTo(rx + rw * 0.18, ry); c.lineTo(rx + rw * 0.18 + D, ry - D * 0.6); c.lineTo(rx + rw * 0.82 + D, ry - D * 0.6); c.lineTo(rx + rw * 0.82, ry); c.closePath(); c.fill();
       c.fillStyle = color;
       c.beginPath(); c.moveTo(rx - 3, ry + rh); c.lineTo(rx + rw * 0.18, ry); c.lineTo(rx + rw * 0.82, ry); c.lineTo(rx + rw + 3, ry + rh); c.closePath(); c.fill();
       c.fillStyle = 'rgba(0,0,0,0.18)';
@@ -908,7 +1270,7 @@ class Renderer {
             c.fillStyle = cropL; c.fillRect(s2 + sway, y + k + 2 - hgt, 1.5, grow > 0.5 ? 2 : 1);
           }
         }
-        if (b.replant && b.owner === this.viewer) { c.font = '10px sans-serif'; c.fillText('🔁', x + w - 14, y + 13); }
+
         // A little wooden fence of posts and a rail.
         c.strokeStyle = '#9b7a4b'; c.lineWidth = 1.5; c.strokeRect(x + 2.5, y + 2.5, w - 5, h - 5);
         c.fillStyle = '#6e5230';
@@ -1475,19 +1837,35 @@ class Renderer {
     }
     m.putImageData(fd, 0, 0);
     mc.imageSmoothingEnabled = false;
+    mc.setTransform(1, 0, 0, 1, 0, 0);
     mc.clearRect(0, 0, size, size);
-    mc.drawImage(this.miniCanvas, 0, 0, size, size);
-    const s = size / (this.W * TILE);
+    // The minimap is the map turned like the main view: a diamond.
+    const k = size / (this.W + this.H);
+    // mini = [k -k; k k] * (R * tile + t / TILE) + [size / 2, 0]
+    const [r0, r1, r2, r3, t0, t1] = this.rotMatrix();
+    mc.setTransform(k * (r0 - r2), k * (r0 + r2), k * (r1 - r3), k * (r1 + r3), k * (t0 - t1) / TILE + size / 2, k * (t0 + t1) / TILE);
+    mc.drawImage(this.miniCanvas, 0, 0, this.W, this.H);
+    mc.setTransform(1, 0, 0, 1, 0, 0);
+    const mini = (wx, wy) => { const r = this.rotate(wx, wy); return { x: ((r.x - r.y) / TILE) * k + size / 2, y: ((r.x + r.y) / TILE) * k }; };
     mc.strokeStyle = '#fff';
     mc.lineWidth = 1;
-    mc.strokeRect(this.cam.x * s + 0.5, this.cam.y * s + 0.5, this.viewW * s, this.viewH * s);
+    const cw = this.canvas.width, chh = this.canvas.height;
+    const corners = [[0, 0], [cw, 0], [cw, chh], [0, chh]].map(([sx, sy]) => { const w = this.toWorld(sx, sy); return mini(w.x, w.y); });
+    mc.beginPath(); corners.forEach((q, i) => (i ? mc.lineTo(q.x, q.y) : mc.moveTo(q.x, q.y))); mc.closePath(); mc.stroke();
     const now = performance.now();
     this.pings = this.pings.filter((pg) => now - pg.t < 3000);
     for (const pg of this.pings) {
-      const k = ((now - pg.t) % 1000) / 1000;
-      mc.strokeStyle = `rgba(255,60,60,${1 - k})`;
+      const f = ((now - pg.t) % 1000) / 1000, q = mini(pg.x, pg.y);
+      mc.strokeStyle = `rgba(255,60,60,${1 - f})`;
       mc.lineWidth = 2;
-      mc.beginPath(); mc.arc(pg.x * s, pg.y * s, 3 + k * 10, 0, Math.PI * 2); mc.stroke();
+      mc.beginPath(); mc.arc(q.x, q.y, 3 + f * 10, 0, Math.PI * 2); mc.stroke();
     }
   }
+
+  // World point under a spot on the minimap (fx, fy: 0..1 across its width and height).
+  miniToWorld(fx, fy) {
+    const n = this.W + this.H, a = (fx - 0.5) * n, b = fy * n; // a = tx - ty, b = tx + ty (turned)
+    return this.unrotate(((a + b) / 2) * TILE, ((b - a) / 2) * TILE);
+  }
+
 }

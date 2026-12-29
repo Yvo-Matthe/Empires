@@ -644,7 +644,7 @@ class Renderer {
       if (e.entity === 'node') continue;
       const recent = g.time - e.lastHit < 3;
       if (!(sel.includes(e) || recent || e.siege > 0 || (e.entity === 'building' && e.hp < e.maxHp && e.complete) || ui.hover === e)) continue;
-      if (e.entity === 'building') this.buildingTransform(c, e); else this.uprightAt(c, e.x, e.y);
+      if (e.entity === 'building') { if (BUILDING_MODELS[e.type] && !e.def.walkable) this.labelTransform(c, e); else this.buildingTransform(c, e); } else this.uprightAt(c, e.x, e.y);
       this.drawHp(c, e);
     }
 
@@ -807,7 +807,8 @@ class Renderer {
     const z = this.cam.zoom, s = b.size * TILE;
     const cs = [this.toScreen(b.x0, b.y0), this.toScreen(b.x1, b.y0), this.toScreen(b.x0, b.y1), this.toScreen(b.x1, b.y1)];
     const bot = Math.max(...cs.map((q) => q.y)), topG = Math.min(...cs.map((q) => q.y));
-    const top = bot - (s * BUILDING_SCALE_Y + s * ISO_Y * 0.45 + s * 0.25) * z;
+    const m = BUILDING_MODELS[b.type];
+    const top = m ? cs.reduce((a, q) => a + q.y, 0) / 4 - m.maxH * z : bot - (s * BUILDING_SCALE_Y + s * ISO_Y * 0.45 + s * 0.25) * z;
     return { x0: Math.min(...cs.map((q) => q.x)), x1: Math.max(...cs.map((q) => q.x)), y0: b.def.walkable ? topG : top, y1: bot };
   }
 
@@ -1061,6 +1062,7 @@ class Renderer {
     const p = this.game.players[b.owner];
     const col = p.color, trim = p.trim;
     const x = b.x0, y = b.y0, w = b.x1 - b.x0, h = b.y1 - b.y0;
+    const model = !b.def.walkable && BUILDING_MODELS[b.type];
     // Flat buildings (farms) lie on the ground; the rest stand up on their diamond.
     this.groundTransform(c);
     if (!b.def.walkable) {
@@ -1075,6 +1077,23 @@ class Renderer {
       c.strokeStyle = '#4e3d28';
       c.lineWidth = 1;
       for (let k = 6; k < w; k += 8) { c.beginPath(); c.moveTo(x + k, y + 2); c.lineTo(x + k, y + h - 2); c.stroke(); }
+      if (model) {
+        c.setTransform(1, 0, 0, 1, 0, 0);
+        if (b.progress > 0.02) {
+          c.globalAlpha *= 0.9;
+          model.draw(new IsoPainter(this, c, b, b.progress), w, col, trim, b);
+          c.globalAlpha /= 0.9;
+        }
+        // Scaffolding poles at the corners.
+        const P = new IsoPainter(this, c, b);
+        c.strokeStyle = '#a07c4a'; c.lineWidth = 2 * this.cam.zoom;
+        const top = Math.max(16, model.maxH * 0.6 * b.progress + 10);
+        for (const [px, py] of [[4, 4], [w - 4, 4], [4, h - 4], [w - 4, h - 4]]) {
+          const q0 = P.p(px, py, 0), q1 = P.p(px, py, top);
+          c.beginPath(); c.moveTo(q0[0], q0[1]); c.lineTo(q1[0], q1[1]); c.stroke();
+        }
+        return;
+      }
       if (!b.def.walkable) this.buildingTransform(c, b);
       if (b.progress > 0.02) {
         c.save();
@@ -1091,12 +1110,19 @@ class Renderer {
       c.beginPath(); c.moveTo(x + 3, y + 3); c.lineTo(x + w - 3, y + h - 3); c.moveTo(x + w - 3, y + 3); c.lineTo(x + 3, y + h - 3); c.stroke();
       return;
     }
-    if (!b.def.walkable) this.buildingTransform(c, b);
-    this.drawBuildingArt(c, b, x, y, w, h, col, trim);
+    if (model) {
+      c.setTransform(1, 0, 0, 1, 0, 0);
+      model.draw(new IsoPainter(this, c, b), w, col, trim, b);
+      this.labelTransform(c, b);
+    } else {
+      if (!b.def.walkable) this.buildingTransform(c, b);
+      this.drawBuildingArt(c, b, x, y, w, h, col, trim);
+    }
     if (b.replant && b.owner === this.viewer) {
       // Auto-replant mark, upright over the farm's top corner.
       this.uprightAt(c, b.x, b.y0 + 6);
       c.font = '10px sans-serif'; c.textAlign = 'center'; c.fillText('🔁', b.x, b.y0 + 6); c.textAlign = 'left';
+      if (model) this.labelTransform(c, b);
     }
     if (b.guest) this.drawRoyalStandard(c, b.x, y - 26);
     if (b.def.upgrade && b.owner === this.viewer && b.staff && b.staff.length) {
@@ -1118,6 +1144,13 @@ class Renderer {
         c.restore();
       }
     }
+  }
+
+  // For things drawn over a 3D building (health bar, labels, the royal standard), which use
+  // the point (b.x, b.y0) as the top of the building: map that point to just over its roof.
+  labelTransform(c, b) {
+    const z = this.cam.zoom, box = this.buildingScreenBox(b), s = UNIT_SCALE;
+    c.setTransform(z * s, 0, 0, z * s, (box.x0 + box.x1) / 2 - b.x * z * s, box.y0 + 2 * z - b.y0 * z * s);
   }
 
   // A gold standard with a crown over a building the leader shelters in.

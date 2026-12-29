@@ -25,6 +25,7 @@ class Renderer {
     this.cam = { x: 0, y: 0, zoom: 1 };
     this.rng = mulberry32(game.seed + 99);
     this.tileNoise = new Float32Array(this.W * this.H).map(() => this.rng());
+    this.ground = new Ground(game.map, game.seed);
     this.markers = []; // command feedback
     this.pings = []; // minimap alerts
     this.puffs = []; // dust where catapult stones land
@@ -78,7 +79,7 @@ class Renderer {
     const c = ch.getContext('2d');
     c.scale(scale, scale);
     c.translate(-cx * CHUNK * TILE, -cy * CHUNK * TILE);
-    this.paintArea(c, cx * CHUNK, cy * CHUNK, cx * CHUNK + CHUNK - 1, cy * CHUNK + CHUNK - 1);
+    this.paintArea(c, cx * CHUNK, cy * CHUNK, cx * CHUNK + CHUNK - 1, cy * CHUNK + CHUNK - 1, scale);
     cache.set(key, ch);
     const cap = full ? 90 : 220;
     while (cache.size > cap) cache.delete(cache.keys().next().value);
@@ -86,8 +87,9 @@ class Renderer {
   }
 
   // Ground, then the resources standing on it (a one-tile margin catches art that overhangs).
-  paintArea(c, x0, y0, x1, y1) {
+  paintArea(c, x0, y0, x1, y1, scale) {
     const W = this.W, H = this.H, map = this.game.map;
+    this.ground.paint(c, x0, y0, x1, y1, scale);
     for (let y = Math.max(0, y0); y <= Math.min(H - 1, y1); y++) for (let x = Math.max(0, x0); x <= Math.min(W - 1, x1); x++) this.drawGround(c, x, y);
     for (let y = Math.max(0, y0 - 1); y <= Math.min(H - 1, y1 + 1); y++) for (let x = Math.max(0, x0 - 1); x <= Math.min(W - 1, x1 + 1); x++) {
       const n = map.nodeAt[y * W + x];
@@ -95,63 +97,76 @@ class Renderer {
     }
   }
 
+  // Details on top of the painted ground: crags, bridge planks, grass blades, flowers, pebbles.
   drawGround(c, tx, ty) {
     const map = this.game.map, i = ty * this.W + tx;
-    const nz = this.tileNoise[i];
     const px = tx * TILE, py = ty * TILE;
     const t = map.terrain[i];
-    const land = (x, y) => { if (x < 0 || y < 0 || x >= this.W || y >= this.H) return false; const k = map.terrain[y * this.W + x]; return k !== T_WATER && k !== T_BRIDGE; };
-    if (t === T_WATER || t === T_BRIDGE) {
-      c.fillStyle = `hsl(205, 55%, ${32 + nz * 5}%)`;
-      c.fillRect(px, py, TILE, TILE);
-      c.strokeStyle = 'rgba(255,255,255,0.12)';
-      c.beginPath();
-      c.moveTo(px + 4 + nz * 8, py + 10 + nz * 10);
-      c.quadraticCurveTo(px + 12 + nz * 6, py + 6 + nz * 10, px + 20 + nz * 6, py + 10 + nz * 10);
-      c.stroke();
-      // Sandy shore on land-facing edges.
-      c.fillStyle = '#c9b47a';
-      if (land(tx, ty - 1)) c.fillRect(px, py, TILE, 4);
-      if (land(tx, ty + 1)) c.fillRect(px, py + TILE - 4, TILE, 4);
-      if (land(tx - 1, ty)) c.fillRect(px, py, 4, TILE);
-      if (land(tx + 1, ty)) c.fillRect(px + TILE - 4, py, 4, TILE);
-      if (t === T_BRIDGE) {
-        // Wooden planks across the water.
-        c.fillStyle = '#7a5532';
-        c.fillRect(px, py + 2, TILE, TILE - 4);
-        c.fillStyle = '#5c3d22';
-        for (let k = 0; k < 4; k++) c.fillRect(px + k * 8 + 1, py + 2, 1.5, TILE - 4);
-        c.fillStyle = '#3e2a17';
-        c.fillRect(px, py + 1, TILE, 2); c.fillRect(px, py + TILE - 3, TILE, 2);
-      }
+    const r = mulberry32(i * 7 + 3);
+    if (t === T_WATER) return;
+    if (t === T_BRIDGE) {
+      // Wooden planks across the water, with posts and a shadow on the water.
+      c.fillStyle = 'rgba(0,20,40,0.3)';
+      c.fillRect(px, py + TILE - 2, TILE, 3);
+      c.fillStyle = '#7a5532';
+      c.fillRect(px, py + 2, TILE, TILE - 4);
+      c.fillStyle = 'rgba(255,230,180,0.12)';
+      c.fillRect(px, py + 3, TILE, 3);
+      c.fillStyle = '#5c3d22';
+      for (let k = 0; k < 4; k++) c.fillRect(px + k * 8 + 1, py + 2, 1.5, TILE - 4);
+      c.fillStyle = '#3e2a17';
+      c.fillRect(px, py + 1, TILE, 2); c.fillRect(px, py + TILE - 3, TILE, 2);
+      c.fillRect(px + 2, py, 3, 3); c.fillRect(px + TILE - 5, py + TILE - 3, 3, 3);
       return;
     }
     if (t === T_MOUNTAIN) {
-      // Rocky crags, lighter on top: shaded by the height of the land.
-      const h = map.height ? map.height[i] : 0.5;
-      c.fillStyle = `hsl(${30 + nz * 10}, ${10 + nz * 6}%, ${30 + h * 18 + nz * 6}%)`;
-      c.fillRect(px, py, TILE, TILE);
-      const r = mulberry32(i * 11 + 5);
+      // Rocky crags, lit from the top left.
+      const rr = mulberry32(i * 11 + 5);
       for (let k = 0; k < 2; k++) {
-        const cx = px + 6 + r() * 20, cy = py + 10 + r() * 16, s = 7 + r() * 7;
-        c.fillStyle = `hsl(30, 8%, ${22 + r() * 8}%)`;
+        const cx = px + 6 + rr() * 20, cy = py + 10 + rr() * 16, s = 7 + rr() * 7;
+        c.fillStyle = 'rgba(0,0,0,0.22)';
+        c.beginPath(); c.moveTo(cx - s + 3, cy + s * 0.5 + 2); c.lineTo(cx + 3, cy - s + 4); c.lineTo(cx + s + 4, cy + s * 0.5 + 2); c.closePath(); c.fill();
+        c.fillStyle = `hsl(30, 8%, ${26 + rr() * 8}%)`;
         c.beginPath(); c.moveTo(cx - s, cy + s * 0.5); c.lineTo(cx, cy - s); c.lineTo(cx + s, cy + s * 0.5); c.closePath(); c.fill();
-        c.fillStyle = `hsl(30, 6%, ${48 + r() * 12}%)`;
-        c.beginPath(); c.moveTo(cx - s * 0.2, cy - s * 0.6); c.lineTo(cx, cy - s); c.lineTo(cx + s * 0.45, cy - s * 0.3); c.closePath(); c.fill();
+        c.fillStyle = `hsl(30, 8%, ${40 + rr() * 8}%)`;
+        c.beginPath(); c.moveTo(cx - s, cy + s * 0.5); c.lineTo(cx, cy - s); c.lineTo(cx - s * 0.1, cy + s * 0.5); c.closePath(); c.fill();
+        c.fillStyle = `hsl(30, 6%, ${60 + rr() * 12}%)`;
+        c.beginPath(); c.moveTo(cx - s * 0.25, cy - s * 0.5); c.lineTo(cx, cy - s); c.lineTo(cx + s * 0.4, cy - s * 0.35); c.closePath(); c.fill();
       }
       return;
     }
-    if (t === T_ROAD) c.fillStyle = `hsl(${36 + nz * 5}, 30%, ${46 + nz * 5}%)`;
-    else if (t === T_DIRT) c.fillStyle = `hsl(${38 + nz * 6}, 32%, ${36 + nz * 5}%)`;
-    else c.fillStyle = `hsl(${92 + nz * 14}, ${38 + nz * 8}%, ${33 + nz * 5}%)`;
-    c.fillRect(px, py, TILE, TILE);
-    // Grass tufts / pebbles, wheel ruts on roads.
-    const r = mulberry32(i * 7 + 3);
-    c.fillStyle = t === T_GRASS ? 'rgba(30,60,20,0.35)' : 'rgba(80,60,30,0.35)';
-    for (let k = 0; k < 4; k++) c.fillRect(px + r() * 30, py + r() * 30, 2, 2);
-    if (t === T_GRASS && r() < 0.15) {
-      c.fillStyle = ['#f4e04d', '#ffffff', '#c86dd7'][Math.floor(r() * 3)];
-      c.fillRect(px + 4 + r() * 24, py + 4 + r() * 24, 2, 2);
+    if (t === T_GRASS) {
+      // Tufts of grass blades in a darker and a lighter green.
+      const n = 3 + Math.floor(r() * 4);
+      c.lineWidth = 1;
+      for (let k = 0; k < n; k++) {
+        const gx = px + 3 + r() * 26, gy = py + 5 + r() * 24, hgt = 2.5 + r() * 3;
+        c.strokeStyle = r() < 0.6 ? 'rgba(28,62,18,0.5)' : 'rgba(176,206,104,0.4)';
+        c.beginPath();
+        c.moveTo(gx - 2, gy - hgt * 0.8); c.lineTo(gx, gy); c.lineTo(gx + 0.5, gy - hgt);
+        c.moveTo(gx, gy); c.lineTo(gx + 2.5, gy - hgt * 0.7);
+        c.stroke();
+      }
+      if (r() < 0.12) {
+        // A little cluster of wild flowers.
+        const fc = ['#f4e04d', '#ffffff', '#c86dd7', '#ef6f5e'][Math.floor(r() * 4)];
+        const fx = px + 6 + r() * 20, fy = py + 6 + r() * 20;
+        for (let k = 0; k < 3; k++) {
+          const ax = fx + (r() - 0.5) * 7, ay = fy + (r() - 0.5) * 6;
+          c.fillStyle = 'rgba(20,50,15,0.5)'; c.fillRect(ax, ay + 1, 2, 2);
+          c.fillStyle = fc; c.fillRect(ax, ay, 2, 2);
+        }
+      }
+      return;
+    }
+    // Dirt and roads: pebbles with a lit top.
+    const n = t === T_ROAD ? 2 : 3;
+    for (let k = 0; k < n; k++) {
+      const sx = px + 3 + r() * 26, sy = py + 3 + r() * 26, rad = 1 + r() * 1.6;
+      c.fillStyle = 'rgba(40,28,14,0.35)';
+      c.beginPath(); c.ellipse(sx + 0.6, sy + 0.8, rad, rad * 0.7, 0, 0, Math.PI * 2); c.fill();
+      c.fillStyle = 'rgba(214,196,160,0.45)';
+      c.beginPath(); c.ellipse(sx, sy, rad * 0.8, rad * 0.55, 0, 0, Math.PI * 2); c.fill();
     }
   }
 
@@ -169,12 +184,12 @@ class Renderer {
       const h = map.height ? map.height[i] : 0.5;
       const shade = map.height && tx > 0 && ty > 0 ? (h - map.height[i - W - 1]) * 60 : 0;
       let rgb;
-      if (t === T_WATER) rgb = [34 + h * 30, 78 + h * 50, 128 + h * 40];
+      if (t === T_WATER) { const k = this.ground.depth[i]; rgb = [74 - k * 48, 146 - k * 82, 160 - k * 48]; }
       else if (t === T_BRIDGE) rgb = [120, 85, 50];
       else if (t === T_MOUNTAIN) { const v = 92 + h * 60 + shade * 4; rgb = [v + 8, v, v - 10]; }
-      else if (t === T_ROAD) rgb = [176, 150, 102];
-      else if (t === T_DIRT) rgb = [112, 98, 66];
-      else rgb = [64 + nz * 12 + shade * 3, 104 + nz * 14 + shade * 3, 48 + nz * 8];
+      else if (t === T_ROAD) rgb = [170, 142, 98];
+      else if (t === T_DIRT) rgb = [126, 100, 66];
+      else rgb = [70 + nz * 24 + shade * 3, 120 + nz * 24 + shade * 3, 46 + nz * 12];
       const n = map.nodeAt[i] && map.nodeAt[i].kind !== 'deer' ? map.nodeAt[i] : null; // deer wander off
       for (let sy = 0; sy < S; sy++) for (let sx = 0; sx < S; sx++) {
         let c = rgb;
@@ -219,38 +234,58 @@ class Renderer {
     const px = n.tx * TILE, py = n.ty * TILE, v = n.variant;
     c.save();
     if (n.kind === 'tree') {
-      c.fillStyle = 'rgba(0,0,0,0.25)';
-      c.beginPath(); c.ellipse(px + 17, py + 25, 12, 5, 0, 0, Math.PI * 2); c.fill();
-      c.fillStyle = '#5b3a1e';
-      c.fillRect(px + 14, py + 18, 4, 10);
+      // Each tree stands a little off the tile's centre, so a forest doesn't look like a grid.
+      const jr = mulberry32(n.tx * 92821 + n.ty * 68917);
+      const jx = (jr() - 0.5) * 7, jy = (jr() - 0.5) * 5, big = 0.92 + jr() * 0.2;
+      c.translate(px + 16 + jx, py + 24 + jy); c.scale(big, big);
+      // Soft shadow to the lower right.
+      c.fillStyle = 'rgba(0,0,0,0.18)';
+      c.beginPath(); c.ellipse(5, 1, 15, 6, 0, 0, Math.PI * 2); c.fill();
+      c.fillStyle = 'rgba(0,0,0,0.18)';
+      c.beginPath(); c.ellipse(2, 1, 10, 4, 0, 0, Math.PI * 2); c.fill();
+      c.fillStyle = '#4a2f18'; c.fillRect(-2.5, -8, 5, 10);
+      c.fillStyle = '#6e4826'; c.fillRect(-2.5, -8, 2, 10);
       if (v < 0.45) {
-        // pine
-        const g = `hsl(${130 + v * 20}, 40%, ${20 + v * 10}%)`;
-        c.fillStyle = g;
-        for (let k = 0; k < 3; k++) {
-          c.beginPath();
-          c.moveTo(px + 16, py + 1 + k * 6);
-          c.lineTo(px + 4 + k, py + 16 + k * 4);
-          c.lineTo(px + 28 - k, py + 16 + k * 4);
-          c.closePath(); c.fill();
+        // Pine: tiers of needles, dark on the shady right side, with a lit left edge.
+        const hue = 135 + v * 20;
+        for (let k = 0; k < 4; k++) {
+          const top = -27 + k * 5.5, bot = -12 + k * 3.6, half = 7 + k * 2.6;
+          c.fillStyle = `hsl(${hue}, 42%, ${12 + v * 8}%)`;
+          c.beginPath(); c.moveTo(0, top - 1); c.lineTo(-half - 1, bot + 1); c.lineTo(half + 1, bot + 1); c.closePath(); c.fill();
+          c.fillStyle = `hsl(${hue}, 40%, ${20 + v * 10}%)`;
+          c.beginPath(); c.moveTo(0, top); c.lineTo(-half, bot); c.lineTo(half, bot); c.closePath(); c.fill();
+          c.fillStyle = `hsl(${hue - 10}, 38%, ${28 + v * 12}%)`;
+          c.beginPath(); c.moveTo(0, top); c.lineTo(-half, bot); c.lineTo(-half * 0.2, bot - 1); c.closePath(); c.fill();
         }
       } else {
-        const g = `hsl(${95 + v * 30}, 42%, ${24 + v * 8}%)`;
-        c.fillStyle = g;
-        for (const [ox, oy, r] of [[10, 13, 8], [22, 12, 8], [16, 7, 9], [16, 16, 9]]) {
-          c.beginPath(); c.arc(px + ox, py + oy, r, 0, Math.PI * 2); c.fill();
-        }
-        c.fillStyle = 'rgba(255,255,255,0.08)';
-        c.beginPath(); c.arc(px + 13, py + 7, 5, 0, Math.PI * 2); c.fill();
+        // Broadleaf: a dark rim, a mid-green crown and sunlit clumps on the top left.
+        const hue = 92 + v * 30;
+        const blobs = [[-7, -14, 8], [6, -15, 8], [0, -21, 9], [0, -11, 9], [-3, -17, 7]];
+        c.fillStyle = `hsl(${hue}, 45%, ${13 + v * 5}%)`;
+        for (const [ox, oy, r] of blobs) { c.beginPath(); c.arc(ox, oy, r + 1.3, 0, Math.PI * 2); c.fill(); }
+        c.fillStyle = `hsl(${hue}, 42%, ${23 + v * 7}%)`;
+        for (const [ox, oy, r] of blobs) { c.beginPath(); c.arc(ox, oy, r, 0, Math.PI * 2); c.fill(); }
+        c.fillStyle = `hsl(${hue - 6}, 44%, ${31 + v * 8}%)`;
+        for (const [ox, oy, r] of [[-8, -16, 5], [-2, -23, 6], [4, -18, 4.5]]) { c.beginPath(); c.arc(ox, oy, r, 0, Math.PI * 2); c.fill(); }
+        c.fillStyle = `hsla(${hue - 20}, 60%, 62%, 0.35)`;
+        for (const [ox, oy, r] of [[-9, -18, 2.4], [-3, -25, 2.8], [3, -20, 2]]) { c.beginPath(); c.arc(ox, oy, r, 0, Math.PI * 2); c.fill(); }
       }
     } else if (n.kind === 'berries') {
+      c.fillStyle = 'rgba(0,0,0,0.22)';
+      c.beginPath(); c.ellipse(px + 19, py + 26, 12, 4.5, 0, 0, Math.PI * 2); c.fill();
+      c.fillStyle = '#1d4a1a';
+      for (const [ox, oy, rr] of [[10, 18, 7.5], [22, 18, 7.5], [16, 12, 8.5]]) { c.beginPath(); c.arc(px + ox, py + oy, rr + 1.2, 0, Math.PI * 2); c.fill(); }
       c.fillStyle = '#2f6b2a';
-      c.beginPath(); c.arc(px + 16, py + 17, 11, 0, Math.PI * 2); c.fill();
-      c.fillStyle = '#3d8a35';
-      c.beginPath(); c.arc(px + 13, py + 14, 7, 0, Math.PI * 2); c.fill();
-      c.fillStyle = '#c0233a';
+      for (const [ox, oy, rr] of [[10, 18, 7.5], [22, 18, 7.5], [16, 12, 8.5]]) { c.beginPath(); c.arc(px + ox, py + oy, rr, 0, Math.PI * 2); c.fill(); }
+      c.fillStyle = '#44913a';
+      c.beginPath(); c.arc(px + 13, py + 11, 5, 0, Math.PI * 2); c.arc(px + 8, py + 16, 3.5, 0, Math.PI * 2); c.fill();
       const r = mulberry32(n.tx * 31 + n.ty);
-      for (let k = 0; k < 9; k++) { c.beginPath(); c.arc(px + 8 + r() * 16, py + 9 + r() * 16, 2, 0, Math.PI * 2); c.fill(); }
+      for (let k = 0; k < 10; k++) {
+        const bx = px + 7 + r() * 18, by = py + 8 + r() * 16;
+        c.fillStyle = '#7a1022'; c.beginPath(); c.arc(bx + 0.5, by + 0.5, 2.2, 0, Math.PI * 2); c.fill();
+        c.fillStyle = '#d0283f'; c.beginPath(); c.arc(bx, by, 1.8, 0, Math.PI * 2); c.fill();
+        c.fillStyle = 'rgba(255,255,255,0.7)'; c.fillRect(bx - 1, by - 1, 1, 1);
+      }
     } else if (n.kind === 'deer') {
       this.drawDeer(c, n, px + 16, py + 20);
     } else if (n.kind === 'fish') {
@@ -274,8 +309,12 @@ class Renderer {
         c.beginPath();
         c.moveTo(cx - rad, cy + 2); c.lineTo(cx - rad * 0.4, cy - rad); c.lineTo(cx + rad * 0.6, cy - rad * 0.8);
         c.lineTo(cx + rad, cy + 2); c.lineTo(cx, cy + rad * 0.6); c.closePath(); c.fill();
-        c.fillStyle = 'rgba(255,255,255,0.18)';
-        c.fillRect(cx - rad * 0.3, cy - rad * 0.6, rad * 0.5, 2);
+        c.strokeStyle = 'rgba(20,16,12,0.45)'; c.lineWidth = 1; c.stroke();
+        // Lit top-left face, shaded bottom-right face.
+        c.fillStyle = 'rgba(255,255,255,0.2)';
+        c.beginPath(); c.moveTo(cx - rad, cy + 2); c.lineTo(cx - rad * 0.4, cy - rad); c.lineTo(cx + rad * 0.6, cy - rad * 0.8); c.lineTo(cx - rad * 0.1, cy - rad * 0.1); c.closePath(); c.fill();
+        c.fillStyle = 'rgba(0,0,0,0.18)';
+        c.beginPath(); c.moveTo(cx - rad * 0.1, cy - rad * 0.1); c.lineTo(cx + rad, cy + 2); c.lineTo(cx, cy + rad * 0.6); c.closePath(); c.fill();
         if (n.kind === 'gold') {
           c.fillStyle = '#ffd34d';
           for (let s = 0; s < 3; s++) c.fillRect(cx - rad * 0.6 + r() * rad, cy - rad * 0.5 + r() * rad * 0.8, 3, 2);
@@ -326,7 +365,7 @@ class Renderer {
         c.scale(full ? 1 : 0.5, full ? 1 : 0.5);
         c.translate(-cx * CHUNK * TILE, -cy * CHUNK * TILE);
         c.beginPath(); c.rect(cx * CHUNK * TILE, cy * CHUNK * TILE, CHUNK * TILE, CHUNK * TILE); c.clip();
-        this.paintArea(c, n.tx - 1, n.ty - 1, n.tx + 1, n.ty + 1);
+        this.paintArea(c, n.tx - 1, n.ty - 1, n.tx + 1, n.ty + 1, full ? 1 : 0.5);
         // A stump, or a few bones where a deer was.
         if (n.kind === 'tree') {
           c.fillStyle = '#6b4a2b';
@@ -366,11 +405,15 @@ class Renderer {
     const shown = (e) => !e.inside && (g.isAlly(e.owner, ui.player) || (e.entity === 'building' ? g.explored[Math.floor(e.y / TILE) * this.W + Math.floor(e.x / TILE)] : g.isVisible(e)));
     const sel = ui.selection;
 
+    if (!far) this.drawWaterGlints(c);
+
     // Provinces, seen from above.
     const prov = cam.zoom < FULL_ZOOM && this.provinceLayer();
     if (prov) {
       c.globalAlpha = far ? 1 : 0.6;
+      c.imageSmoothingEnabled = !far; // close up, soft borders instead of tile steps
       c.drawImage(prov, 0, 0, this.W * TILE, this.H * TILE);
+      c.imageSmoothingEnabled = false;
       c.globalAlpha = 1;
     }
 
@@ -484,8 +527,45 @@ class Renderer {
     }
 
     c.setTransform(1, 0, 0, 1, 0, 0);
+    this.drawVignette(c);
     this.drawTownLabels(c, false);
     this.drawDragBox(c, ui);
+  }
+
+  // Sunlight sparkling on the water and slow ripples drifting across it (drawn each frame,
+  // under the fog, so only water the player can see shimmers).
+  drawWaterGlints(c) {
+    const cam = this.cam, map = this.game.map, W = this.W;
+    if (cam.zoom < 0.35) return;
+    const t = performance.now() / 1000;
+    const tx0 = Math.max(0, Math.floor(cam.x / TILE)), ty0 = Math.max(0, Math.floor(cam.y / TILE));
+    const tx1 = Math.min(W - 1, Math.floor((cam.x + this.viewW) / TILE)), ty1 = Math.min(this.H - 1, Math.floor((cam.y + this.viewH) / TILE));
+    c.lineWidth = 1.2;
+    for (let ty = ty0; ty <= ty1; ty++) for (let tx = tx0; tx <= tx1; tx++) {
+      const i = ty * W + tx;
+      if (map.terrain[i] !== T_WATER || this.ground.depth[i] <= 0) continue;
+      const nz = this.tileNoise[i];
+      if (nz > 0.45) continue;
+      const a = Math.sin(t * 1.3 + nz * 40);
+      if (a <= 0.2) continue;
+      const drift = ((t * 4 + nz * 60) % 24) - 12;
+      const gx = tx * TILE + 16 + drift, gy = ty * TILE + 8 + nz * 36;
+      c.strokeStyle = `rgba(235,245,255,${(a - 0.2) * 0.45})`;
+      c.beginPath(); c.moveTo(gx - 5, gy); c.quadraticCurveTo(gx, gy - 2.5, gx + 5, gy); c.stroke();
+    }
+  }
+
+  // Darker, slightly warm corners frame the view like a painting.
+  drawVignette(c) {
+    const w = this.canvas.width, h = this.canvas.height;
+    if (!this.vig || this.vig.w !== w || this.vig.h !== h) {
+      const g = c.createRadialGradient(w / 2, h / 2, Math.min(w, h) * 0.35, w / 2, h / 2, Math.hypot(w, h) * 0.6);
+      g.addColorStop(0, 'rgba(40,24,8,0)');
+      g.addColorStop(1, 'rgba(25,14,4,0.38)');
+      this.vig = { w, h, g };
+    }
+    c.fillStyle = this.vig.g;
+    c.fillRect(0, 0, w, h);
   }
 
   // Terrain chunks in view; where a chunk is not painted yet, the overview stands in.
@@ -502,7 +582,7 @@ class Renderer {
       return;
     }
     const full = cam.zoom >= FULL_ZOOM, CW = CHUNK * TILE;
-    this.chunkBudget = 6;
+    this.chunkBudget = full ? 2 : 6; // painting a full chunk takes a few ms; the rest follow next frames
     const cx0 = Math.floor(vx0 / CW), cx1 = Math.floor((vx1 - 1) / CW), cy0 = Math.floor(vy0 / CW), cy1 = Math.floor((vy1 - 1) / CW);
     // Paint the chunks nearest the centre of the screen first.
     const mx = (cx0 + cx1) / 2, my = (cy0 + cy1) / 2, todo = [];
@@ -747,7 +827,20 @@ class Renderer {
 
   drawBuildingArt(c, b, x, y, w, h, col, trim) {
     const t = performance.now() / 1000;
-    const shadow = () => { c.fillStyle = 'rgba(0,0,0,0.28)'; c.fillRect(x + 6, y + 8, w - 4, h - 6); };
+    // A soft shadow cast to the lower right (the sun is at the top left), darkest at the walls.
+    const shadow = () => {
+      for (let k = 0; k < 3; k++) {
+        c.fillStyle = `rgba(0,0,0,${0.1 + k * 0.04})`;
+        c.beginPath();
+        c.moveTo(x + 8 + k * 2, y + h - 2);
+        c.lineTo(x + w + 2 - k * 2, y + h + 4 - k * 2);
+        c.lineTo(x + w + 10 - k * 3, y + 16 + k * 2);
+        c.lineTo(x + w - 4, y + 10 + k * 2);
+        c.closePath(); c.fill();
+      }
+      c.fillStyle = 'rgba(0,0,0,0.22)';
+      c.beginPath(); c.ellipse(x + w / 2 + 2, y + h - 3, w / 2 - 2, 5, 0, 0, Math.PI * 2); c.fill();
+    };
     const walls = (wx, wy, ww, wh, color) => {
       c.fillStyle = color; c.fillRect(wx, wy, ww, wh);
       c.fillStyle = 'rgba(0,0,0,0.15)'; c.fillRect(wx, wy + wh - 4, ww, 4);
@@ -794,14 +887,33 @@ class Renderer {
 
     switch (b.type) {
       case 'farm': {
+        // Ploughed soil in furrows.
         c.fillStyle = '#6b4f2c'; c.fillRect(x + 2, y + 2, w - 4, h - 4);
+        for (let k = 4; k < h - 4; k += 6) {
+          c.fillStyle = 'rgba(40,26,10,0.35)'; c.fillRect(x + 3, y + k + 3, w - 6, 2);
+          c.fillStyle = 'rgba(170,130,80,0.25)'; c.fillRect(x + 3, y + k + 1, w - 6, 1);
+        }
         const grow = (Math.sin(this.game.time / 20 + b.id) + 1) / 2;
-        c.fillStyle = `hsl(${100 - grow * 55}, 55%, ${35 + grow * 12}%)`;
+        const crop = `hsl(${100 - grow * 55}, 55%, ${35 + grow * 12}%)`, cropL = `hsl(${100 - grow * 55}, 60%, ${48 + grow * 14}%)`;
         // Crop rows are harvested away as the farm's food runs down; a used-up farm is bare soil.
         const left = b.complete && b.food !== undefined ? Math.min(1, b.food / this.game.farmFood(b.owner)) : 1;
-        for (let k = 6; k < h - 4; k += 6) if (k <= 6 + (h - 10) * left) c.fillRect(x + 5, y + k, w - 10, 3);
+        for (let k = 6; k < h - 4; k += 6) {
+          if (k > 6 + (h - 10) * left) continue;
+          // A row of little plants, swaying a bit in the wind, with ears when ripe.
+          const sway = Math.sin(t * 1.6 + k * 0.4 + b.id) * 0.8;
+          c.fillStyle = 'rgba(30,20,5,0.3)'; c.fillRect(x + 5, y + k + 2, w - 10, 1.5);
+          for (let s2 = x + 6; s2 < x + w - 6; s2 += 3) {
+            const hgt = 3 + ((s2 * 7 + k * 3) % 3);
+            c.fillStyle = crop; c.fillRect(s2 + sway * 0.5, y + k + 3 - hgt, 1.5, hgt);
+            c.fillStyle = cropL; c.fillRect(s2 + sway, y + k + 2 - hgt, 1.5, grow > 0.5 ? 2 : 1);
+          }
+        }
         if (b.replant && b.owner === this.viewer) { c.font = '10px sans-serif'; c.fillText('🔁', x + w - 14, y + 13); }
-        c.strokeStyle = '#9b7a4b'; c.lineWidth = 2; c.strokeRect(x + 2, y + 2, w - 4, h - 4);
+        // A little wooden fence of posts and a rail.
+        c.strokeStyle = '#9b7a4b'; c.lineWidth = 1.5; c.strokeRect(x + 2.5, y + 2.5, w - 5, h - 5);
+        c.fillStyle = '#6e5230';
+        for (let k = 2; k <= w - 4; k += 12) { c.fillRect(x + k, y + 1, 2.5, 4); c.fillRect(x + k, y + h - 5, 2.5, 4); }
+        for (let k = 2; k <= h - 4; k += 12) { c.fillRect(x + 1, y + k, 2.5, 4); c.fillRect(x + w - 4, y + k, 2.5, 4); }
         c.fillStyle = col; c.fillRect(x + 2, y + 2, 5, 5);
         break;
       }

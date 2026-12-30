@@ -6,7 +6,7 @@ const GRID_CELL = 8; // tiles per side of an entity bucket
 const CREW_REACH = 3 * TILE; // how close a crew member must stand for a siege engine to work
 
 class Game {
-  constructor({ seed = 1, empires = ['aldermark', 'valmont'], difficulty = 'normal', ai = [false, true], teams, viewer, battle, realm, start, maxPop, fog, colors, leaders, cheats } = {}) {
+  constructor({ seed = 1, empires = ['aldermark', 'valmont'], difficulty = 'normal', ai = [false, true], teams, viewer, battle, realm, start, maxPop, fog, resources, colors, leaders, cheats } = {}) {
     if (empires.length < 2 || empires.length > MAX_PLAYERS) throw new Error(`A game needs 2-${MAX_PLAYERS} players`);
     // Players on the same team are allies; by default everyone fights alone.
     teams = teams || empires.map((_, i) => i + 1);
@@ -15,6 +15,11 @@ class Game {
     // World Council. realm = { size (tiles), yearLen (seconds) }.
     this.realm = realm ? { size: realm.size || 384, yearLen: realm.yearLen || 3600 } : null;
     this.map = this.realm ? generateRealm(seed, { size: this.realm.size, players: empires.length }) : generateMap(seed, empires.length);
+    // How rich the map is (RESOURCE_LEVELS): every node holds its usual amount times the scale.
+    // node.full remembers what a node held at the start.
+    this.resources = cleanResourceLevel(resources);
+    const richness = RESOURCE_LEVELS[this.resources].scale;
+    for (const n of this.map.nodes) n.amount = n.full = Math.max(1, Math.round(n.amount * richness));
     // Battle mode (from the world map): armies only, no economy. battle = { armies: [{ units: {type: n}, leader }] }
     this.battle = battle || null;
     // Population limit chosen in the menu: one number for everyone, or one per player.
@@ -2456,7 +2461,7 @@ class Game {
       if (n.dead) { gone = true; continue; }
       if (n.hx === undefined) { n.hx = n.tx; n.hy = n.ty; n.restT = rng() * DEER.rest[1]; }
       // Shot (some meat taken) or a hunter close by: it stays put.
-      if (n.amount < NODE_AMOUNT.deer || n.heldUntil > this.time) continue;
+      if (n.amount < (n.full || NODE_AMOUNT.deer) || n.heldUntil > this.time) continue;
       if (n.x !== (n.tx + 0.5) * TILE || n.y !== (n.ty + 0.5) * TILE) continue; // still walking
       n.restT -= dt;
       if (n.restT > 0) continue;

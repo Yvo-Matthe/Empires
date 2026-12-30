@@ -244,15 +244,15 @@ class UI {
       if (d < bestD) { bestD = d; best = e; }
     }
     if (best) return best;
-    // Buildings: their picture on screen, the nearest (front-most) one first.
+    // Buildings: what is drawn of them on screen, the nearest (front-most) one first. Farms
+    // lie flat, so anything standing covers them.
     let bb = null, bbDepth = -Infinity;
     for (const e of g.entities) {
       if (e.entity !== 'building') continue;
       const i = Math.floor(e.y / TILE) * g.map.w + Math.floor(e.x / TILE);
       if (!g.explored[i] && e.owner !== this.player) continue;
-      const box = r.buildingScreenBox(e);
-      if (m.x < box.x0 || m.x > box.x1 || m.y < box.y0 || m.y > box.y1) continue;
-      const dep = r.depthOf(e.x, e.y);
+      if (!r.buildingHit(e, m)) continue;
+      const dep = e.def.walkable ? -Number.MAX_VALUE : r.depthOf(e.x, e.y);
       if (dep > bbDepth) { bbDepth = dep; bb = e; }
     }
     if (bb) return bb;

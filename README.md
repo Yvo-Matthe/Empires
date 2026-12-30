@@ -156,7 +156,7 @@ if it has a unique unit).
 - **Economy:** five resources. Villagers gather **food** (berry bushes, hunting deer, fishing
   shoals from the shore, and farms, which never run out), **wood** (trees), **stone**, **gold** and
   **iron** (iron veins pay for armoured troops: Swordsmen, Knights and Paladins), and carry it to
-  a Town Center or a Mill / Lumber Camp / Mining Camp. Houses raise your population cap. The top bar
+  a Town Center or a Mill / Lumber Camp / Mining Camp. Houses raise your population cap; send 5 villagers into a House to make it a Big House, then 10 more to make it a new Town Center. The top bar
   shows how many villagers work each resource, and the 💤 button jumps to idle villagers.
 - **Economic upgrades:** Handcarts (Town Center: carry more, walk faster), Horse Collar and Heavy
   Plough (Mill: farms), Hunting and Nets (Mill: berries, deer, fish), Felling Axes and Bow Saws

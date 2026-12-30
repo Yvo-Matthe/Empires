@@ -808,7 +808,7 @@ class Renderer {
     const cs = [this.toScreen(b.x0, b.y0), this.toScreen(b.x1, b.y0), this.toScreen(b.x0, b.y1), this.toScreen(b.x1, b.y1)];
     const bot = Math.max(...cs.map((q) => q.y)), topG = Math.min(...cs.map((q) => q.y));
     const m = BUILDING_MODELS[b.type];
-    const top = m ? cs.reduce((a, q) => a + q.y, 0) / 4 - m.maxH * z : bot - (s * BUILDING_SCALE_Y + s * ISO_Y * 0.45 + s * 0.25) * z;
+    const top = m ? cs.reduce((a, q) => a + q.y, 0) / 4 - m.maxH * B3_HEIGHT * z : bot - (s * BUILDING_SCALE_Y + s * ISO_Y * 0.45 + s * 0.25) * z;
     return { x0: Math.min(...cs.map((q) => q.x)), x1: Math.max(...cs.map((q) => q.x)), y0: b.def.walkable ? topG : top, y1: bot };
   }
 

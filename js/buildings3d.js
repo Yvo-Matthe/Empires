@@ -4,6 +4,9 @@
 // Shapes are given in the building's own footprint pixels (0..size*TILE across, x east and
 // y south, like the world) with heights in pixels; the painter projects them.
 
+// Buildings stand this much taller than their footprint numbers say, so a door fits a person
+// and a wall is a storey high next to the 3D figures (js/units3d.js).
+const B3_HEIGHT = 1.7;
 const B3_LIGHT = { left: 1, right: 0.74, top: 1.12 }; // brightness of faces turned left / right / up
 
 function b3Shade(color, k) {
@@ -25,7 +28,7 @@ class IsoPainter {
   // Screen point of footprint point (x, y) at height h.
   p(x, y, h = 0) {
     const q = this.r.toScreen(this.b.x0 + x, this.b.y0 + y);
-    return [q.x, q.y - h * this.rise * this.z];
+    return [q.x, q.y - h * B3_HEIGHT * this.rise * this.z];
   }
   // Which way a world direction points on the turned view: [rx, ry].
   turn(nx, ny) { const R = this.R; return [R[0] * nx + R[1] * ny, R[2] * nx + R[3] * ny]; }
@@ -48,7 +51,7 @@ class IsoPainter {
 
   // A soft shadow on the ground, cast away from the light (towards the screen's lower right).
   shadow(x0, y0, x1, y1, h) {
-    const c = this.c, z = this.z, s = h * this.rise * 0.45 * z;
+    const c = this.c, z = this.z, s = h * B3_HEIGHT * this.rise * 0.45 * z;
     const pts = [this.p(x0, y0), this.p(x1, y0), this.p(x1, y1), this.p(x0, y1)];
     const all = pts.concat(pts.map((q) => [q[0] + s, q[1] + s * 0.35]));
     // Convex hull of the footprint and its shifted copy.
@@ -85,7 +88,7 @@ class IsoPainter {
     if (pb[0] < pa[0]) { [a, b] = [b, a]; }
     const A = this.p(a[0], a[1], face.h0), B = this.p(b[0], b[1], face.h0);
     const len = Math.hypot(b[0] - a[0], b[1] - a[1]);
-    const ux = (B[0] - A[0]) / len, uy = (B[1] - A[1]) / len, vy = -this.z * this.rise;
+    const ux = (B[0] - A[0]) / len, uy = (B[1] - A[1]) / len, vy = -this.z * this.rise * B3_HEIGHT;
     const c = this.c;
     c.save();
     c.setTransform(ux, uy, 0, vy, A[0], A[1]);
@@ -306,8 +309,8 @@ const BUILDING_MODELS = {
     c.strokeStyle = '#5a3e22'; c.lineWidth = 2.5 * z;
     for (let k = 0; k < 4; k++) {
       const aa = a + (k * Math.PI) / 2;
-      c.beginPath(); c.moveTo(hub[0], hub[1]); c.lineTo(hub[0] + Math.cos(aa) * 26 * z, hub[1] + Math.sin(aa) * 26 * z); c.stroke();
-      c.save(); c.translate(hub[0], hub[1]); c.rotate(aa); c.fillStyle = 'rgba(240,230,210,0.9)'; c.fillRect(9 * z, -1 * z, 16 * z, 6 * z); c.restore();
+      c.beginPath(); c.moveTo(hub[0], hub[1]); c.lineTo(hub[0] + Math.cos(aa) * 34 * z, hub[1] + Math.sin(aa) * 34 * z); c.stroke();
+      c.save(); c.translate(hub[0], hub[1]); c.rotate(aa); c.fillStyle = 'rgba(240,230,210,0.9)'; c.fillRect(11 * z, -1 * z, 22 * z, 7 * z); c.restore();
     }
     c.fillStyle = col; c.beginPath(); c.arc(hub[0], hub[1], 3 * z, 0, Math.PI * 2); c.fill();
     void trim; void b;

@@ -24,6 +24,9 @@ const VOICE_LINES = {
     berries: ['Picking berries.', 'Gathering food.'],
     farm: ['To the fields.', 'Off to farm.'],
     deer: ['Going hunting.', 'Fresh meat tonight.'],
+    goat: ['Going hunting.', 'Goat stew tonight.'],
+    boar: ['A boar! Careful now.', 'Spears ready.'],
+    elephant: ['An elephant? We need more hands!', 'Stay together, men!'],
     fish: ['Gone fishing.', 'To the water.'],
     stone: ['To the quarry.', 'Cutting stone.'],
     gold: ['Gold, you say?', 'To the gold mine.'],
@@ -191,6 +194,39 @@ const Sound = {
     for (let i = 0; i < n; i++) {
       this.tone(bp, { freq: f, to: f * 0.62, type: 'sawtooth', at: i * 0.4, dur: 0.36, vol: 0.4, attack: 0.02, vib: 30, vibRate: 28 });
     }
+  },
+
+  // A goat's quick, shaky bleat.
+  goat(vol = 1, pan = 0) {
+    if (!this.audio()) return;
+    const d = this.out(1.5 * vol, pan), bp = this.ctx.createBiquadFilter();
+    bp.type = 'bandpass'; bp.frequency.value = 1300; bp.Q.value = 1.4;
+    bp.connect(d);
+    const f = 760 + Math.random() * 160;
+    this.tone(bp, { freq: f, to: f * 0.8, type: 'sawtooth', dur: 0.5, vol: 0.35, attack: 0.02, vib: 70, vibRate: 34 });
+  },
+
+  // A boar's low grunts.
+  grunt(vol = 1, pan = 0) {
+    if (!this.audio()) return;
+    const d = this.out(1.6 * vol, pan);
+    const n = 2 + Math.floor(Math.random() * 2);
+    for (let i = 0; i < n; i++) {
+      this.tone(d, { freq: 120 + Math.random() * 30, to: 80, type: 'sawtooth', at: i * 0.22, dur: 0.16, vol: 0.3, attack: 0.01, vib: 25, vibRate: 40 });
+      this.noise(d, { at: i * 0.22, dur: 0.14, vol: 0.1, filter: 'lowpass', freq: 500 });
+    }
+  },
+
+  // An elephant's trumpet: a loud brassy blast that rises and breaks.
+  trumpet(vol = 1, pan = 0) {
+    if (!this.audio()) return;
+    const d = this.out(1.7 * vol, pan), bp = this.ctx.createBiquadFilter();
+    bp.type = 'bandpass'; bp.frequency.value = 900; bp.Q.value = 0.9;
+    bp.connect(d);
+    const f = 330 + Math.random() * 60;
+    this.tone(bp, { freq: f, to: f * 1.9, type: 'sawtooth', dur: 0.5, vol: 0.4, attack: 0.04, vib: 25, vibRate: 12 });
+    this.tone(bp, { freq: f * 1.9, to: f * 1.4, type: 'sawtooth', at: 0.45, dur: 0.7, vol: 0.38, attack: 0.01, vib: 60, vibRate: 20 });
+    this.tone(bp, { freq: f * 2.85, to: f * 2.1, type: 'square', at: 0.45, dur: 0.6, vol: 0.08 });
   },
 
   // Light steps of a grazing animal in the grass.
@@ -389,14 +425,19 @@ const Sound = {
     };
     const where = (e) => ({ pan: clamp((renderer.toScreen(e.x, e.y).x / renderer.canvas.width - 0.5) * 1.6, -0.8, 0.8), vol: Math.max(0.25, 1 - Math.hypot(e.x - cx, e.y - cy) / Math.max(W, H)) * Math.min(1, c.zoom + 0.2) });
     const now = performance.now();
-    // Grazing deer: soft steps while walking, now and then a call.
+    // Grazing animals: soft steps while walking, now and then a call.
     for (const n of game.herd ? game.herd() : []) {
       if (n.dead || !near(n) || !tileSeen(n)) continue;
       const p = where(n);
       if (n.walking && Math.random() < 0.15) this.rustle(0.6 * p.vol, p.pan);
-      if (now - this.lastAmbient > 4000 && Math.random() < (n.walking ? 0.05 : 0.015)) {
+      // A hunted boar or elephant cries out far more often.
+      const angry = n.hp > 0 && game.time - n.lastHit < 6;
+      if (now - this.lastAmbient > (angry ? 1500 : 4000) && Math.random() < (angry ? 0.5 : n.walking ? 0.05 : 0.015)) {
         this.lastAmbient = now;
-        this.deer(p.vol, p.pan);
+        if (n.kind === 'elephant') this.trumpet(p.vol, p.pan);
+        else if (n.kind === 'boar') this.grunt(p.vol, p.pan);
+        else if (n.kind === 'goat') this.goat(p.vol, p.pan);
+        else this.deer(p.vol, p.pan);
       }
     }
     // Horses on the move: hoofbeats, and a snort or a neigh once in a while.

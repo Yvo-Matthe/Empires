@@ -137,6 +137,9 @@ function tryGenerateMap(seed, players = 2) {
     cluster(s.x + 3, s.y + 9, 'iron', 4);
     // Two small deer herds to hunt early on.
     for (const [x, y] of [[-9, 8], [-8, 9], [-7, 7], [15, -2], [16, 0], [14, 1]]) place(s.x + x, s.y + y, 'deer');
+    // A few wild goats, and a boar that fights back.
+    for (const [x, y] of [[5, 15], [6, 16], [4, 16]]) place(s.x + x, s.y + y, 'goat');
+    place(s.x - 13, s.y + 1, 'boar');
     // A guaranteed woodline near the base.
     for (let dy = -3; dy <= 3; dy++) for (let dx = 0; dx < 3; dx++) place(s.x + 12 + dx, s.y - 12 + dy + dx, 'tree');
     for (let dx = -4; dx <= 4; dx++) for (let dy = 0; dy < 2; dy++) place(s.x + dx, s.y - 13 - dy, 'tree');
@@ -152,6 +155,10 @@ function tryGenerateMap(seed, players = 2) {
   mid(18, 54, 'iron', 4);
   const herds = [[40, 64, [[0, 0], [1, 1], [-1, 2]]], [30, 52, [[0, 0], [1, -1], [-1, 1]]]];
   for (const [cx, cy, deer] of herds) for (const [dx, dy] of deer) place(at(cx) + dx, at(cy) + dy, 'deer');
+  // Out in the middle: elephants (they take a group of hunters), boars and goats.
+  for (const [x, y, kind] of [[42, 40, 'elephant'], [43, 42, 'elephant'], [24, 62, 'boar'], [56, 40, 'goat'], [57, 41, 'goat'], [55, 42, 'goat']]) {
+    place(at(x), at(y), kind);
+  }
   if (W > 96) {
     // More players share the middle, so it holds a little more.
     mid(48, 32, 'stone', 5);
@@ -181,6 +188,8 @@ function tryGenerateMap(seed, players = 2) {
       id: -nid++, entity: 'node', kind, res: NODE_RES[kind], amount: NODE_AMOUNT[kind],
       tx: x, ty: y, x: (x + 0.5) * TILE, y: (y + 0.5) * TILE, variant: rng(),
     };
+    // Strong animals must be brought down before their meat can be gathered.
+    if (ANIMALS[kind] && ANIMALS[kind].hp) node.hp = node.maxHp = ANIMALS[kind].hp;
     nodes.push(node);
     nodeAt[i] = node;
     if (!water) block[i] = B_NODE;

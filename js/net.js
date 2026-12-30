@@ -49,7 +49,7 @@ function makeSnapshot(game) {
   const snap = {
     t: 'snap', time: r2(game.time), e, full, gone,
     dep: game.depleted.map((n) => n.id),
-    nd: [...game.dirtyNodes].filter((n) => !n.dead).map((n) => [n.id, Math.ceil(n.amount)]),
+    nd: [...game.dirtyNodes].filter((n) => !n.dead).map((n) => (n.maxHp ? [n.id, Math.ceil(n.amount), Math.ceil(n.hp)] : [n.id, Math.ceil(n.amount)])),
     // Deer that stepped to another tile (every deer away from home in a full snapshot).
     dm: (full ? game.herd().filter((n) => n.hx !== undefined && (n.tx !== n.hx || n.ty !== n.hy)) : [...game.movedDeer])
       .filter((n) => !n.dead).map((n) => [n.id, n.tx, n.ty]),
@@ -136,7 +136,12 @@ function applySnapshot(game, s) {
 
   if (!game.nodeById) game.nodeById = new Map(game.map.nodes.map((n) => [n.id, n]));
   for (const id of s.dep) { const n = game.nodeById.get(id); if (n && !n.dead) game.depleteNode(n); }
-  for (const [id, amt] of s.nd) { const n = game.nodeById.get(id); if (n) n.amount = amt; }
+  for (const [id, amt, hp] of s.nd) {
+    const n = game.nodeById.get(id);
+    if (!n) continue;
+    n.amount = amt;
+    if (hp !== undefined) { if (hp < n.hp) n.lastHit = game.time; n.hp = hp; } // a boar or elephant being brought down
+  }
   for (const [id, tx, ty] of s.dm || []) {
     const n = game.nodeById.get(id);
     if (!n || n.dead || (n.tx === tx && n.ty === ty)) continue;

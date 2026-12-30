@@ -74,8 +74,7 @@ class UI {
       this.message(`👑 The walls have fallen: ${this.game.leaderName(this.player)} is out in the open!`, 'warn');
       this.r.pings.push({ x: ev.x, y: ev.y, t: performance.now() });
     } else if (ev.type === 'defeated') {
-      const p = this.game.players[ev.player];
-      if (ev.player !== this.player) this.message(`${ev.reason || (p.name || p.empire.name) + ' has been defeated'}!`, 'good');
+      if (ev.player !== this.player) this.message(`${ev.reason || this.game.playerName(ev.player) + ' has been defeated'}!`, 'good');
     }
   }
 
@@ -481,7 +480,7 @@ class UI {
   buildTopbar() {
     const p = this.me;
     $('topbar').innerHTML = `
-      <div class="empire" style="--pc:${p.color}"><span class="crest"></span>${p.empire.name}</div>
+      <div class="empire" style="--pc:${p.color}"><span class="crest"></span>${escapeHtml(this.game.realmName(this.player))}</div>
       ${this.game.battle ? `<div class="res">⚔️ <b>${this.game.battleName || 'Battle'}</b></div><div class="res" id="battle-count"></div>` :
     `${RESOURCES.map((r) => `<div class="res" id="restip-${r}" title="${r}">${RES_ICON[r]} <b id="res-${r}">0</b><small id="vil-${r}">0</small></div>`).join('')}
       <div class="res" title="Population">👥 <b id="res-pop">0</b></div>
@@ -548,7 +547,7 @@ class UI {
 
   ownerName(pid) {
     const p = this.game.players[pid];
-    return pid === this.player ? 'you' : p.name || p.empire.name;
+    return pid === this.player ? 'you' : this.game.playerName(pid);
   }
 
   commands() {
@@ -852,14 +851,14 @@ class UI {
       const p = this.me;
       if (g.realm) {
         const v = g.councilVotes(), left = Math.ceil(g.untilCouncil());
-        const rows = g.players.filter((pl) => !pl.neutral).map((pl) => `<li><span style="color:${pl.color}">${pl.id === this.player ? 'You' : escapeHtml(pl.name || pl.empire.name)}</span>: ${g.provincesOf(pl.id).length} provinces, ${v.byPlayer[pl.id]} votes</li>`).join('');
-        info.innerHTML = `<div class="title">${p.empire.name}</div>
+        const rows = g.players.filter((pl) => !pl.neutral).map((pl) => `<li><span style="color:${pl.color}">${pl.id === this.player ? 'You' : escapeHtml(g.playerName(pl.id))}</span>: ${g.provincesOf(pl.id).length} provinces, ${v.byPlayer[pl.id]} votes</li>`).join('');
+        info.innerHTML = `<div class="title">${escapeHtml(g.realmName(this.player))}</div>
           <div class="status">🗳️ The World Council meets in ${Math.floor(left / 60)}m ${left % 60}s. ${v.need} of ${v.total} votes elect a World Leader.</div>
           <ul class="bonuses">${rows}<li>Free Lords: ${g.provincesOf(g.neutral).length} provinces</li></ul>
           <div class="desc">Take a town by holding its square with soldiers once its defenders are gone. Every province pays ${REALM_TAX} gold a minute and votes for its holder. Press M for the view of the whole realm.</div>`;
         return;
       }
-      info.innerHTML = `<div class="title">${p.empire.name}</div><div class="motto">“${p.empire.motto}”</div>
+      info.innerHTML = `<div class="title">${escapeHtml(g.realmName(this.player))}${p.title ? ` <span class="hint">(${p.empire.name})</span>` : ''}</div><div class="motto">“${p.empire.motto}”</div>
         <ul class="bonuses">${p.empire.bonuses.map((b) => `<li>${b}</li>`).join('')}${p.empire.weaknesses.map((b) => `<li class="weak">${b}</li>`).join('')}</ul>`;
       return;
     }
@@ -879,7 +878,7 @@ class UI {
     const owner = g.players[e.owner];
     const hpPct = Math.round((e.hp / e.maxHp) * 100);
     const title = e.def.worker ? `${e.def.name} (${e.female ? 'woman' : 'man'})` : e.site !== undefined ? `${e.def.name} of ${g.map.sites[e.site].name}` : e.def.name;
-    let html = `<div class="title">${e.def.worker ? VILLAGER_ICON[e.female ? 'woman' : 'man'] : e.def.icon} ${title}${e.owner !== this.player ? ` <span class="enemy" style="color:${owner.color}">(${owner.name || owner.empire.name})</span>` : ''}</div>
+    let html = `<div class="title">${e.def.worker ? VILLAGER_ICON[e.female ? 'woman' : 'man'] : e.def.icon} ${title}${e.owner !== this.player ? ` <span class="enemy" style="color:${owner.color}">(${escapeHtml(this.game.playerName(e.owner))})</span>` : ''}</div>
       <div class="hpbar"><i style="width:${hpPct}%"></i><span>${Math.ceil(e.hp)} / ${e.maxHp}</span></div>`;
     if (e.entity === 'building' && e.complete && !e.def.farm) {
       const atk = e.def.attack && g.buildingAttack(e);

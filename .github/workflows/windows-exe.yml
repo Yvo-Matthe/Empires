@@ -2,8 +2,9 @@ name: Windows .exe
 
 # Every change merged into main builds a new Empires-<version>.exe (portable, no install needed)
 # on Windows and publishes it as a new GitHub release tagged v<version>. The download is
-# Empires-<version>.zip with an "Empires" folder holding Empires.exe inside, because browsers
-# ask far fewer "are you sure" questions for a .zip than for a bare .exe.
+# Empires-<version>.zip with Empires.exe at its top level (no folder inside, so "Extract All"
+# makes just one folder), because browsers ask far fewer "are you sure" questions for a .zip
+# than for a bare .exe.
 # The version is <major>.<minor> from package.json plus this workflow's run number, so each
 # release gets the next number (v0.1.3, v0.1.4, ...). Change major/minor in package.json for a
 # bigger step. It can also be started by hand from the Actions tab ("Run workflow").
@@ -43,9 +44,9 @@ jobs:
         shell: pwsh
         run: |
           $v = '${{ steps.version.outputs.version }}'
-          New-Item -ItemType Directory -Force -Path zip/Empires | Out-Null
-          Copy-Item "dist/Empires-$v.exe" zip/Empires/Empires.exe
-          Compress-Archive -Path zip/Empires -DestinationPath "dist/Empires-$v.zip"
+          New-Item -ItemType Directory -Force -Path zip | Out-Null
+          Copy-Item "dist/Empires-$v.exe" zip/Empires.exe
+          Compress-Archive -Path zip/Empires.exe -DestinationPath "dist/Empires-$v.zip"
       - uses: actions/upload-artifact@v4
         with:
           name: Empires-windows
@@ -58,7 +59,7 @@ jobs:
           make_latest: true
           files: dist/*.zip
           body: |
-            Download **Empires-${{ steps.version.outputs.version }}.zip** below. Right-click it, choose **Extract All...**, then double-click **Empires.exe** in the Empires folder that comes out. Your saves are kept in an "Empires Data" folder next to it, so keep that folder when you update. Nothing else needs installing: single player, the world campaign and hosting multiplayer all run from it.
+            Download **Empires-${{ steps.version.outputs.version }}.zip** below. Right-click it, choose **Extract All...**, then double-click **Empires.exe** in the folder that comes out. Your saves are kept in an "Empires Data" folder next to it. Each version extracts to its own folder, so to keep your saves when you update, copy "Empires Data" into the new folder. Nothing else needs installing: single player, the world campaign and hosting multiplayer all run from it.
 
             Don't start Empires.exe from inside the zip without extracting: Windows runs it from a temporary folder, and the game will ask you to unpack it first.
 

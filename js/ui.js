@@ -637,7 +637,7 @@ class UI {
       const riders = units.filter((u) => u.mount);
       if (riders.some((u) => u.def.worker)) {
         out[8] = {
-          icon: '📦', name: 'Haul', desc: 'Click a resource (or one of your gatherers): the rider waits there, takes the gatherers\' loads and rides them to a drop-off. Right-clicking a gatherer does the same. Riders hunt deer from the saddle, but get off the horse to gather anything else.',
+          icon: '📦', name: 'Haul', desc: 'Click a resource (or one of your gatherers): the rider waits there, takes the gatherers\' loads and rides them to a drop-off. Right-clicking a gatherer does the same. Riders hunt animals from the saddle, but get off the horse to gather anything else.',
           action: () => { this.mode = 'haul'; this.placing = null; },
         };
       }
@@ -873,7 +873,14 @@ class UI {
     }
     const e = sel[0];
     if (e.entity === 'node') {
-      info.innerHTML = `<div class="title">${NODE_NAME[e.kind]}</div><div>${RES_ICON[e.res]} ${Math.ceil(e.amount)} ${e.res} remaining</div>`;
+      const a = ANIMALS[e.kind];
+      let html = `<div class="title">${NODE_NAME[e.kind]}</div>`;
+      // A boar or elephant still standing shows its health; its meat comes once it is down.
+      if (e.hp > 0) html += `<div class="hpbar"><i style="width:${Math.round((e.hp / e.maxHp) * 100)}%"></i><span>${Math.ceil(e.hp)} / ${e.maxHp}</span></div>
+        <div class="stats">⚔️ ${a.atk} &nbsp; 🛡️ ${a.armor || 0}</div>`;
+      html += `<div>${RES_ICON[e.res]} ${Math.ceil(e.amount)} ${e.res}${e.hp > 0 ? ' once brought down' : ' remaining'}</div>`;
+      if (a && (e.hp > 0 || e.maxHp === undefined)) html += `<div class="status">${a.desc}</div>`;
+      info.innerHTML = html;
       return;
     }
     const owner = g.players[e.owner];

@@ -14,20 +14,34 @@ const START_RES = { food: 200, wood: 200, stone: 150, gold: 100, iron: 50 };
 
 // Gather rates in resource per second, keyed by node kind. Hunting and fishing are the
 // fastest food; farms are slower and run out after FARM_FOOD food (more with farm techs).
-const GATHER_RATE = { berries: 0.6, deer: 0.85, fish: 0.6, farm: 0.45, tree: 0.5, stone: 0.4, gold: 0.45, iron: 0.38 };
-const NODE_AMOUNT = { berries: 125, deer: 140, fish: 200, tree: 100, stone: 350, gold: 400, iron: 350 };
+const GATHER_RATE = { berries: 0.6, deer: 0.85, goat: 0.85, boar: 0.85, elephant: 0.85, fish: 0.6, farm: 0.45, tree: 0.5, stone: 0.4, gold: 0.45, iron: 0.38 };
+const NODE_AMOUNT = { berries: 125, deer: 140, goat: 100, boar: 250, elephant: 500, fish: 200, tree: 100, stone: 350, gold: 400, iron: 350 };
 // Food in a freshly planted farm. Farm techs raise it (effect.farmFood); the highest one counts.
 const FARM_FOOD = 100;
 // Replanting a used-up farm reuses the field, so it costs this share of a new farm.
 const REPLANT_COST = 0.5;
-const NODE_RES = { berries: 'food', deer: 'food', fish: 'food', farm: 'food', tree: 'wood', stone: 'stone', gold: 'gold', iron: 'iron' };
-const NODE_NAME = { tree: 'Tree', berries: 'Berry Bush', deer: 'Deer', fish: 'Fish Shoal', stone: 'Stone Deposit',
+const NODE_RES = { berries: 'food', deer: 'food', goat: 'food', boar: 'food', elephant: 'food', fish: 'food', farm: 'food', tree: 'wood', stone: 'stone', gold: 'gold', iron: 'iron' };
+const NODE_NAME = { tree: 'Tree', berries: 'Berry Bush', deer: 'Deer', goat: 'Wild Goat', boar: 'Wild Boar', elephant: 'Elephant', fish: 'Fish Shoal', stone: 'Stone Deposit',
   gold: 'Gold Mine', iron: 'Iron Vein' };
 const MINERALS = ['gold', 'stone', 'iron'];
 // Deer graze around the spot where their herd started: a tile at a time, resting a few seconds
 // in between, never more than roam tiles from home. They stand still once a hunter comes close
 // and for good once they are shot.
 const DEER = { speed: 0.9 * TILE, roam: 4, rest: [2.5, 8], wary: 5 * TILE };
+// Every animal that walks about and is hunted for food. speed scales DEER.speed.
+// Animals with hp must be brought down before their meat can be gathered: hunting villagers
+// strike them with spears (their attack + HUNT_ATK), soldiers can attack them too. Animals with
+// atk strike back at the hunters next to them: a boar hurts a lone hunter, an elephant kills one,
+// so it takes about 5 hunters together. Hunters never pick a live dangerous animal on their own.
+const ANIMALS = {
+  deer: { speed: 1, desc: 'Shy and harmless. One hunter is enough.' },
+  goat: { speed: 0.85, desc: 'Harmless, a little less meat than a deer.' },
+  boar: { speed: 0.8, hp: 60, atk: 4, armor: 0, cooldown: 2, reach: 0.6,
+    desc: 'Fights back when hunted. Send 2 hunters, or one gets badly hurt.' },
+  elephant: { speed: 0.6, hp: 300, atk: 13, armor: 1, cooldown: 2.5, reach: 0.8,
+    desc: 'Huge and strong: it strikes back hard and kills a lone hunter. Bring about 5 hunters (or soldiers).' },
+};
+const HUNT_ATK = 3;
 
 // Economic technologies, researched once per player at a building. effect.gather multiplies
 // gather rates per node kind, effect.carry adds carrying capacity, effect.speed multiplies
@@ -44,7 +58,7 @@ const TECHS = {
   croprotation: { name: 'Crop Rotation', icon: '🌱', at: 'mill', cost: { food: 250, wood: 200 }, time: 50, requires: 'heavyplough',
     effect: { farmFood: 200 }, desc: 'New farms hold 200 food.' },
   foraging: { name: 'Hunting and Nets', icon: '🎣', at: 'mill', cost: { food: 50, wood: 100 }, time: 25,
-    effect: { gather: { berries: 1.2, deer: 1.2, fish: 1.2 } }, desc: 'Berries, hunting and fishing 20% faster.' },
+    effect: { gather: { berries: 1.2, deer: 1.2, goat: 1.2, boar: 1.2, elephant: 1.2, fish: 1.2 } }, desc: 'Berries, hunting and fishing 20% faster.' },
   fellingaxes: { name: 'Felling Axes', icon: '🪓', at: 'lumbercamp', cost: { food: 75, wood: 50 }, time: 25,
     effect: { gather: { tree: 1.15 } }, desc: 'Lumberjacks work 15% faster.' },
   bowsaw: { name: 'Bow Saws', icon: '🪚', at: 'lumbercamp', cost: { food: 150, wood: 100 }, time: 40, requires: 'fellingaxes',

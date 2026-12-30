@@ -648,7 +648,11 @@ class Game {
       this.setOrder(u, { type: 'gather', target });
     }
   }
-  huntable(t) { return !!t && t.entity === 'node' && t.kind === 'deer'; }
+  huntable(t) { return !!t && t.entity === 'node' && !!ANIMALS[t.kind]; }
+  // An animal still alive that must be brought down before its meat can be taken.
+  alive(t) { return !!t && t.entity === 'node' && t.hp > 0; }
+  // A live animal that strikes back: hunters only go for it when told to.
+  dangerous(n) { return n.hp > 0 && !!ANIMALS[n.kind] && !!ANIMALS[n.kind].atk; }
 
   // Mounted villagers wait at a resource and carry the gatherers' loads to a drop-off.
   cmdHaul(units, target) {
@@ -1597,8 +1601,10 @@ class Game {
     let kind = 'move';
     if (target && target.entity === 'node') {
       this.cmdGather(workers, target);
-      if (others.length) this.cmdMove(others, x, y);
-      return 'gather';
+      // Soldiers help bring down a boar or an elephant.
+      if (others.length && this.alive(target)) this.cmdAttack(others, target);
+      else if (others.length) this.cmdMove(others, x, y);
+      return workers.length || !this.alive(target) ? 'gather' : 'attack';
     }
     if (target && target.entity === 'building' && target.owner === pid && workers.length) {
       if (!target.complete || target.hp < target.maxHp) {
@@ -1897,6 +1903,7 @@ class Game {
     this.separate();
     this.updateProjectiles(dt);
     this.wanderStep(dt);
+    this.animalsFight(dt);
     this.animateDeer(dt);
     this.removeDead();
     this.visionT -= dt;
@@ -2034,7 +2041,7 @@ class Game {
 
   doAttack(u, o, dt) {
     const t = o.target;
-    if (!t || t.dead || t.inside || (t.owner !== undefined && !this.isEnemy(u.owner, t.owner))) {
+    if (!t || t.dead || t.inside || (t.owner !== undefined && !this.isEnemy(u.owner, t.owner)) || (t.entity === 'node' && !(t.hp > 0))) {
       if (o.resume) { this.setOrder(u, o.resume); return; }
       // Look for the next enemy nearby before giving up.
       const next = this.findEnemy(u, u.def.sight * TILE);
@@ -2090,13 +2097,13 @@ class Game {
   // near one of its own sergeants has more armour.
   damage(def, target, attacker = null) {
     let dmg = def.atk;
-    const tags = target.entity === 'unit' ? target.def.tags : ['building'];
+    const tags = target.entity === 'unit' ? target.def.tags : target.entity === 'node' ? ['animal'] : ['building'];
     if (def.bonus) for (const tag of tags) dmg += def.bonus[tag] || 0;
     // A soldier who has not fought for a long time has forgotten some of his training.
     if (attacker && attacker.skill !== undefined) dmg *= attacker.skill;
     // Not rounded, so a small boost still counts on a weak blow (health is shown rounded up).
     if (attacker && attacker.boost) dmg += Math.max(1, dmg * AURAS[attacker.boost].atk);
-    const armor = target.entity === 'building' ? this.buildingArmor(target) : target.def.armor || 0;
+    const armor = target.entity === 'building' ? this.buildingArmor(target) : target.entity === 'node' ? ANIMALS[target.kind].armor || 0 : target.def.armor || 0;
     return Math.max(1, dmg - armor - (target.boost ? AURAS[target.boost].armor : 0));
   }
 
@@ -2154,6 +2161,7 @@ class Game {
 
   applyDamage(attacker, target, amount) {
     if (target.dead) return;
+    if (target.entity === 'node') { this.hurtAnimal(target, amount, attacker); return; }
     if (attacker && attacker.owner !== undefined && !this.isEnemy(attacker.owner, target.owner)) return; // e.g. an arrow at a town just taken
     target.hp -= amount;
     target.lastHit = this.time;
@@ -2311,7 +2319,7 @@ class Game {
   findGatherTarget(u, res, x = u.x, y = u.y, maxDist = 14 * TILE, huntOnly = !!u.mount) {
     let best = null, bestD = maxDist;
     forNodesNear(this.map, x, y, maxDist, (n) => {
-      if (n.res !== res || n.amount <= 0 || n.badUntil > this.time || (huntOnly && n.kind !== 'deer')) return;
+      if (n.res !== res || n.amount <= 0 || n.badUntil > this.time || (huntOnly && !ANIMALS[n.kind]) || this.dangerous(n)) return;
       const d = Math.abs(n.x - x) + Math.abs(n.y - y);
       if (d < bestD) { bestD = d; best = n; }
     });
@@ -2367,12 +2375,22 @@ class Game {
       u.path = [];
       if (t.entity === 'building') t.worker = u.id;
       u.facing = t.x < u.x ? -1 : 1;
+      // A boar or elephant still standing: spear it first, the meat comes after.
+      if (this.alive(t)) {
+        u.working = false;
+        if (u.cooldown <= 0) {
+          u.cooldown = u.def.cooldown;
+          u.attackAnim = 0.25;
+          this.hurtAnimal(t, Math.max(1, u.def.atk + HUNT_ATK - (ANIMALS[t.kind].armor || 0)), u);
+        }
+        return;
+      }
       u.carry.res = res;
       const amt = Math.min(this.gatherRate(u.owner, this.nodeKind(t)) * dt, t.entity === 'node' ? t.amount : t.food);
       u.carry.amount += amt;
       u.working = amt > 0; // a used-up farm waiting for wood to replant has nothing to give yet
       if (t.entity === 'node') {
-        if (t.kind === 'deer') t.heldUntil = this.time + 2;
+        if (ANIMALS[t.kind]) t.heldUntil = this.time + 2;
         t.amount -= amt;
         this.dirtyNodes.add(t);
         if (t.amount <= 0.0001) this.depleteNode(t);
@@ -2384,7 +2402,7 @@ class Game {
     }
     u.working = false;
     // A deer stops grazing once a hunter comes near, so the hunter can catch up with it.
-    if (t.kind === 'deer' && t.entity === 'node' && this.edgeDist(u, t) < DEER.wary) t.heldUntil = this.time + 2;
+    if (t.entity === 'node' && ANIMALS[t.kind] && this.edgeDist(u, t) < DEER.wary) t.heldUntil = this.time + 2;
     if (!u.path.length) {
       if (t.entity === 'node' && this.edgeDist(u, t) < 1.5 * TILE && this.closeIn(u, t, dt)) return;
       this.pathToEntity(u, t);
@@ -2415,11 +2433,49 @@ class Game {
     this.depleted.push(n);
   }
 
-  // ---------- wandering deer ----------
-  // The deer still alive on the map (dead ones drop out as they are used up).
+  // ---------- wandering animals ----------
+  // The animals still on the map (deer, goats, boars, elephants; dead ones drop out as they are used up).
   herd() {
-    if (!this.deer) this.deer = this.map.nodes.filter((n) => n.kind === 'deer' && !n.dead);
+    if (!this.deer) this.deer = this.map.nodes.filter((n) => ANIMALS[n.kind] && !n.dead);
     return this.deer;
+  }
+
+  // A hunter's spear, a soldier's blow or an arrow hits an animal. A strong one turns on whoever
+  // hurts it; once its health is gone, the body can be gathered like a shot deer.
+  hurtAnimal(n, amount, attacker) {
+    if (!(n.hp > 0)) return;
+    n.hp = Math.max(0, n.hp - amount);
+    n.lastHit = this.time;
+    n.heldUntil = this.time + 2;
+    if (attacker && attacker.entity === 'unit') { n.foe = attacker.id; attacker.fought = this.time; }
+    this.dirtyNodes.add(n);
+    if (n.hp <= 0) this.events.push({ type: 'slain', kind: n.kind, x: n.x, y: n.y });
+  }
+
+  // Boars and elephants strike back at the hunters and soldiers next to them, one blow at a
+  // time, at someone picked by chance (so a group shares the blows).
+  animalsFight(dt) {
+    for (const n of this.herd()) {
+      const a = ANIMALS[n.kind];
+      if (!a.atk || !(n.hp > 0) || n.dead) continue;
+      if (n.strikeAnim > 0) n.strikeAnim -= dt;
+      if (n.cd > 0) { n.cd -= dt; continue; }
+      if (!(this.time - n.lastHit < 6)) continue; // left alone for a while: it calms down
+      const reach = a.reach * TILE + 4, foes = [];
+      this.forEntitiesNear(n.x, n.y, reach + 2 * TILE, (e) => {
+        if (e.entity !== 'unit' || e.dead || e.inside) return;
+        if (this.edgeDist(e, n) > reach) return;
+        if ((e.order && e.order.target === n) || e.id === n.foe) foes.push(e);
+      });
+      if (!foes.length) continue;
+      if (!this.animalRng) this.animalRng = mulberry32((this.map.seed | 0) ^ 0xe1e);
+      foes.sort((p, q) => p.id - q.id); // the same pick on every machine
+      const t = foes[Math.floor(this.animalRng() * foes.length)];
+      n.cd = a.cooldown;
+      n.strikeAnim = 0.4;
+      n.facing = t.x < n.x ? -1 : 1;
+      this.applyDamage(n, t, Math.max(1, a.atk - (t.def.armor || 0) - (t.boost ? AURAS[t.boost].armor : 0)));
+    }
   }
 
   // A grazing deer may step onto open grass or dirt that nothing else stands on.
@@ -2456,7 +2512,7 @@ class Game {
       if (n.dead) { gone = true; continue; }
       if (n.hx === undefined) { n.hx = n.tx; n.hy = n.ty; n.restT = rng() * DEER.rest[1]; }
       // Shot (some meat taken) or a hunter close by: it stays put.
-      if (n.amount < NODE_AMOUNT.deer || n.heldUntil > this.time) continue;
+      if (n.amount < (n.full || NODE_AMOUNT[n.kind]) || n.hp < n.maxHp || n.heldUntil > this.time) continue;
       if (n.x !== (n.tx + 0.5) * TILE || n.y !== (n.ty + 0.5) * TILE) continue; // still walking
       n.restT -= dt;
       if (n.restT > 0) continue;
@@ -2479,8 +2535,8 @@ class Game {
 
   // Walk each deer's drawn position toward the middle of its tile (also run by network clients).
   animateDeer(dt) {
-    const step = DEER.speed * dt;
     for (const n of this.herd()) {
+      const step = DEER.speed * ANIMALS[n.kind].speed * dt;
       const px = (n.tx + 0.5) * TILE, py = (n.ty + 0.5) * TILE, dx = px - n.x, dy = py - n.y;
       if (!dx && !dy) { n.walking = false; continue; }
       const d = Math.hypot(dx, dy);

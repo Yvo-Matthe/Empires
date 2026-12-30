@@ -152,6 +152,8 @@ function tryGenerateRealm(seed, size, players) {
     cluster(...R(9, 5), 'stone', 4);
     cluster(...R(3, 9), 'iron', 4);
     for (const [x, y] of [[-9, 8], [-8, 9], [-7, 7], [15, -2], [16, 0], [14, 1]]) place(...R(x, y), 'deer');
+    for (const [x, y] of [[5, 15], [6, 16], [4, 16]]) place(...R(x, y), 'goat');
+    place(...R(-13, 1), 'boar');
     for (let dy = -3; dy <= 3; dy++) for (let dx = 0; dx < 3; dx++) place(...R(12 + dx, -12 + dy + dx), 'tree');
     for (let dx = -4; dx <= 4; dx++) for (let dy = 0; dy < 2; dy++) place(...R(dx, -13 - dy), 'tree');
   }
@@ -165,7 +167,12 @@ function tryGenerateRealm(seed, size, players) {
     else if (r < 0.52) cluster(x, y, 'stone', 4 + Math.floor(rng() * 2));
     else if (r < 0.74) cluster(x, y, 'iron', 4 + Math.floor(rng() * 2));
     else if (r < 0.86) cluster(x, y, 'berries', 5);
-    else for (let d = 0; d < 4; d++) place(x + Math.floor(rng() * 4), y + Math.floor(rng() * 4), 'deer');
+    else {
+      // A herd of wild animals: mostly deer and goats, now and then boars or elephants.
+      const a = rng(), kind = a < 0.4 ? 'deer' : a < 0.65 ? 'goat' : a < 0.85 ? 'boar' : 'elephant';
+      const count = kind === 'elephant' ? 2 + Math.floor(rng() * 2) : kind === 'boar' ? 2 : 4;
+      for (let d = 0; d < count; d++) place(x + Math.floor(rng() * 4), y + Math.floor(rng() * 4), kind);
+    }
   }
   // Fish shoals in the shallows.
   for (let y = 2; y < H - 2; y++) for (let x = 2; x < W - 2; x++) {
@@ -251,6 +258,8 @@ function tryGenerateRealm(seed, size, players) {
       id: -nid++, entity: 'node', kind, res: NODE_RES[kind], amount: NODE_AMOUNT[kind],
       tx: x, ty: y, x: (x + 0.5) * TILE, y: (y + 0.5) * TILE, variant: rng(),
     };
+    // Strong animals must be brought down before their meat can be gathered.
+    if (ANIMALS[kind] && ANIMALS[kind].hp) node.hp = node.maxHp = ANIMALS[kind].hp;
     nodes.push(node);
     nodeAt[i] = node;
     if (t !== T_WATER) block[i] = B_NODE;

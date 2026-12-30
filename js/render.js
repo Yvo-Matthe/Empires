@@ -283,7 +283,7 @@ class Renderer {
     this.overview.width = W * S; this.overview.height = H * S;
     const oc = this.overview.getContext('2d');
     const img = oc.createImageData(W * S, H * S), d = img.data;
-    const NODE_RGB = { tree: [34, 72, 32], berries: [150, 60, 70], deer: [150, 110, 60], fish: [120, 170, 210], stone: [175, 175, 175],
+    const NODE_RGB = { tree: [34, 72, 32], berries: [150, 60, 70], deer: [150, 110, 60], goat: [190, 180, 160], boar: [90, 70, 55], elephant: [130, 130, 135], fish: [120, 170, 210], stone: [175, 175, 175],
       gold: [235, 200, 60], iron: [160, 85, 55] };
     for (let ty = 0; ty < H; ty++) for (let tx = 0; tx < W; tx++) {
       const i = ty * W + tx, t = map.terrain[i], nz = this.tileNoise[i];
@@ -296,7 +296,7 @@ class Renderer {
       else if (t === T_ROAD) rgb = [170, 142, 98];
       else if (t === T_DIRT) rgb = [126, 100, 66];
       else rgb = [70 + nz * 24 + shade * 3, 120 + nz * 24 + shade * 3, 46 + nz * 12];
-      const n = map.nodeAt[i] && map.nodeAt[i].kind !== 'deer' ? map.nodeAt[i] : null; // deer wander off
+      const n = map.nodeAt[i] && !ANIMALS[map.nodeAt[i].kind] ? map.nodeAt[i] : null; // animals wander off
       for (let sy = 0; sy < S; sy++) for (let sx = 0; sx < S; sx++) {
         let c = rgb;
         // Trees and deposits as little dots on their tile.
@@ -392,8 +392,8 @@ class Renderer {
         c.fillStyle = '#d0283f'; c.beginPath(); c.arc(bx, by, 1.8, 0, Math.PI * 2); c.fill();
         c.fillStyle = 'rgba(255,255,255,0.7)'; c.fillRect(bx - 1, by - 1, 1, 1);
       }
-    } else if (n.kind === 'deer') {
-      this.drawDeer(c, n, px + 16, py + 20);
+    } else if (ANIMALS[n.kind]) {
+      this.drawAnimal(c, n, px + 16, py + 20);
     } else if (n.kind === 'fish') {
       const r = mulberry32(n.tx * 19 + n.ty * 5);
       c.strokeStyle = 'rgba(255,255,255,0.35)'; c.lineWidth = 1;
@@ -430,6 +430,142 @@ class Renderer {
         }
       }
     }
+    c.restore();
+  }
+
+  drawAnimalHp(c, n) {
+    const w = n.kind === 'elephant' ? 30 : 22, top = n.y - (n.kind === 'elephant' ? 34 : 20);
+    const k = clamp(n.hp / n.maxHp, 0, 1);
+    c.fillStyle = 'rgba(0,0,0,0.6)';
+    c.fillRect(n.x - w / 2 - 1, top - 1, w + 2, 5);
+    c.fillStyle = k > 0.6 ? '#4cd137' : k > 0.3 ? '#fbc531' : '#e84118';
+    c.fillRect(n.x - w / 2, top, w * k, 3);
+  }
+
+  // Any animal standing at (x, y). A boar or elephant that has been brought down lies on its side.
+  drawAnimal(c, n, x, y) {
+    const down = n.maxHp && !(n.hp > 0);
+    if (down) {
+      c.save();
+      c.translate(x, y + 4); c.scale(1, 0.5); c.rotate(n.kind === 'elephant' ? 0.12 : 0.2);
+      c.globalAlpha = 0.9;
+      x = 0; y = 0;
+    }
+    if (n.kind === 'goat') this.drawGoat(c, n, x, y);
+    else if (n.kind === 'boar') this.drawBoar(c, n, x, y);
+    else if (n.kind === 'elephant') this.drawElephant(c, n, x, y);
+    else this.drawDeer(c, n, x, y);
+    if (down) c.restore();
+  }
+
+  // Shared pose numbers: which way it looks, how its legs swing, whether its head is down
+  // grazing, and how far it lunges when it strikes.
+  animalPose(n, rate = 14) {
+    const f = n.facing || (mulberry32(n.id * 13)() < 0.5 ? -1 : 1);
+    const swing = n.walking ? Math.sin((n.walkAnim || 0) * rate) * 1.5 : 0;
+    const graze = !n.walking && !(n.hp > 0 && this.game.time - n.lastHit < 6) && Math.sin(this.game.time * 0.7 + n.id) > 0.6 ? 1 : 0;
+    const lunge = n.strikeAnim > 0 ? Math.sin((n.strikeAnim / 0.4) * Math.PI) : 0;
+    return { f, swing, graze, lunge };
+  }
+
+  // A small wild goat: grey-white coat, curved horns and a beard.
+  drawGoat(c, n, x, y) {
+    const { f, swing, graze } = this.animalPose(n, 16);
+    c.save();
+    c.translate(x, y); c.scale(f, 1);
+    c.fillStyle = 'rgba(0,0,0,0.25)';
+    c.beginPath(); c.ellipse(0, 6, 8, 2.6, 0, 0, Math.PI * 2); c.fill();
+    c.fillStyle = '#8f877a';
+    c.fillRect(-6 + swing, 0, 2, 6); c.fillRect(4 - swing, 0, 2, 6);
+    c.fillStyle = '#b3ab9c';
+    c.fillRect(-3 - swing, 0, 2, 6); c.fillRect(2 + swing, 0, 2, 6);
+    c.fillStyle = '#cfc8b8';
+    c.beginPath(); c.ellipse(0, -1, 7.5, 4, 0, 0, Math.PI * 2); c.fill();
+    c.fillStyle = '#a89f8e';
+    c.beginPath(); c.ellipse(-1, 1, 6, 2, 0, 0, Math.PI * 2); c.fill();
+    c.fillStyle = '#fff8e8'; c.fillRect(-8, -3, 2, 2); // tail
+    const hy = graze ? 5 : 0;
+    c.fillStyle = '#c3bba9';
+    c.beginPath(); c.moveTo(5, -3); c.lineTo(8, -8 + hy); c.lineTo(10, -7 + hy); c.lineTo(8, -1); c.fill();
+    c.beginPath(); c.ellipse(9.5, -8 + hy, 3, 2.2, 0.4, 0, Math.PI * 2); c.fill();
+    c.fillStyle = '#6e665a'; c.fillRect(10, -6 + hy, 1.4, 3); // beard
+    c.strokeStyle = '#5b5348'; c.lineWidth = 1.4;
+    c.beginPath(); c.moveTo(8.5, -10 + hy); c.quadraticCurveTo(6, -15 + hy, 3.5, -11 + hy); c.stroke();
+    c.fillStyle = '#222'; c.fillRect(10.2, -9 + hy, 1, 1);
+    c.restore();
+  }
+
+  // A wild boar: dark bristly body, high shoulders, white tusks.
+  drawBoar(c, n, x, y) {
+    const { f, swing, graze, lunge } = this.animalPose(n, 18);
+    c.save();
+    c.translate(x + f * lunge * 3, y); c.scale(f, 1);
+    c.fillStyle = 'rgba(0,0,0,0.28)';
+    c.beginPath(); c.ellipse(0, 6, 10, 3, 0, 0, Math.PI * 2); c.fill();
+    c.fillStyle = '#2e241c';
+    c.fillRect(-7 + swing, 0, 2.5, 6); c.fillRect(4 - swing, 0, 2.5, 6);
+    c.fillStyle = '#3e3126';
+    c.fillRect(-4 - swing, 1, 2.5, 5); c.fillRect(1 + swing, 1, 2.5, 5);
+    c.fillStyle = '#4a3a2c';
+    c.beginPath(); c.ellipse(-1, -1, 9, 5, 0, 0, Math.PI * 2); c.fill();
+    // Bristly ridge along the back, higher at the shoulders.
+    c.fillStyle = '#2a2018';
+    c.beginPath(); c.moveTo(-8, -3); c.lineTo(-3, -7); c.lineTo(4, -7.5); c.lineTo(6, -4); c.lineTo(-6, -2); c.fill();
+    const hy = graze ? 3 : 0;
+    c.fillStyle = '#3b2e23';
+    c.beginPath(); c.moveTo(5, -5); c.lineTo(12, -1 + hy); c.lineTo(12, 2 + hy); c.lineTo(5, 3); c.fill();
+    c.fillStyle = '#5c4a3a'; c.fillRect(11.5, -1 + hy, 2, 3); // snout
+    c.strokeStyle = '#f2ead8'; c.lineWidth = 1.2;
+    c.beginPath(); c.moveTo(11, 1.5 + hy); c.quadraticCurveTo(13, 0 + hy, 12.5, -2 + hy); c.stroke(); // tusk
+    c.fillStyle = '#2a2018'; c.beginPath(); c.moveTo(6, -5); c.lineTo(7, -8); c.lineTo(8.5, -5); c.fill(); // ear
+    c.fillStyle = '#e8a040'; c.fillRect(8.5, -3 + hy, 1, 1); // eye
+    c.strokeStyle = '#2a2018'; c.lineWidth = 1;
+    c.beginPath(); c.moveTo(-9.5, -1); c.lineTo(-11, 1); c.stroke(); // tail
+    c.restore();
+  }
+
+  // An elephant: much bigger than any other animal, with big ears, tusks and a trunk that
+  // swings when it walks and rises when it strikes.
+  drawElephant(c, n, x, y) {
+    const { f, swing, graze, lunge } = this.animalPose(n, 8);
+    c.save();
+    c.translate(x + f * lunge * 4, y); c.scale(f, 1);
+    c.fillStyle = 'rgba(0,0,0,0.3)';
+    c.beginPath(); c.ellipse(0, 7, 19, 5, 0, 0, Math.PI * 2); c.fill();
+    // Legs: far pair darker, near pair lighter, thick like columns.
+    c.fillStyle = '#6e6c6e';
+    c.fillRect(-12 + swing * 1.5, -2, 5, 10); c.fillRect(6 - swing * 1.5, -2, 5, 10);
+    c.fillStyle = '#8a888b';
+    c.fillRect(-8 - swing * 1.5, -1, 5, 9); c.fillRect(2 + swing * 1.5, -1, 5, 9);
+    c.fillStyle = '#d8d2c4';
+    for (const lx of [-8 - swing * 1.5, 2 + swing * 1.5]) c.fillRect(lx, 7, 5, 1);
+    // Body with a lit back and a shaded belly.
+    c.fillStyle = '#8f8d90';
+    c.beginPath(); c.ellipse(-1, -8, 16, 10, 0, 0, Math.PI * 2); c.fill();
+    c.fillStyle = 'rgba(255,255,255,0.12)';
+    c.beginPath(); c.ellipse(-3, -13, 11, 4, -0.1, 0, Math.PI * 2); c.fill();
+    c.fillStyle = 'rgba(0,0,0,0.12)';
+    c.beginPath(); c.ellipse(-1, -2, 13, 3.5, 0, 0, Math.PI * 2); c.fill();
+    c.strokeStyle = '#555356'; c.lineWidth = 1.2;
+    c.beginPath(); c.moveTo(-16.5, -9); c.quadraticCurveTo(-19, -4, -18, 0); c.stroke(); // tail
+    // Head, ear and trunk.
+    const hy = graze ? 3 : -lunge * 2;
+    c.fillStyle = '#939194';
+    c.beginPath(); c.ellipse(13, -12 + hy, 7, 7.5, 0, 0, Math.PI * 2); c.fill();
+    c.fillStyle = '#7e7c80';
+    c.beginPath(); c.ellipse(8.5, -11 + hy, 5.5, 7.5, -0.2, 0, Math.PI * 2); c.fill(); // ear
+    c.fillStyle = 'rgba(0,0,0,0.12)';
+    c.beginPath(); c.ellipse(9, -10 + hy, 3.5, 5.5, -0.2, 0, Math.PI * 2); c.fill();
+    c.strokeStyle = '#939194'; c.lineWidth = 4; c.lineCap = 'round';
+    c.beginPath();
+    c.moveTo(18, -10 + hy);
+    if (lunge > 0.2) c.quadraticCurveTo(25, -14 + hy, 23, -24 + hy); // raised to trumpet
+    else c.quadraticCurveTo(21 + swing, -2 + hy, 19 + (graze ? 2 : swing), 5 + hy * 0.5);
+    c.stroke();
+    c.lineCap = 'butt';
+    c.strokeStyle = '#f4eedf'; c.lineWidth = 1.8;
+    c.beginPath(); c.moveTo(16, -7 + hy); c.quadraticCurveTo(20, -4 + hy, 22, -7 + hy); c.stroke(); // tusk
+    c.fillStyle = '#1c1c1c'; c.fillRect(15, -14 + hy, 1.4, 1.4);
     c.restore();
   }
 
@@ -482,7 +618,7 @@ class Renderer {
           c.fillStyle = '#6b4a2b';
           c.beginPath(); c.ellipse(n.tx * TILE + 16, n.ty * TILE + 20, 4, 3, 0, 0, Math.PI * 2); c.fill();
         }
-        if (n.kind === 'deer') {
+        if (ANIMALS[n.kind]) {
           c.fillStyle = '#e8e0cc';
           c.fillRect(n.tx * TILE + 11, n.ty * TILE + 18, 10, 2);
           c.fillRect(n.tx * TILE + 14, n.ty * TILE + 15, 2, 8);
@@ -563,12 +699,12 @@ class Renderer {
     if (ui.hover && !sel.includes(ui.hover) && !ui.hover.dead) this.drawSelection(c, ui.hover, 'rgba(255,255,255,0.5)');
 
     // Back to front: further up the diamond (smaller x + y) is further away.
-    const depth = (e) => (e.entity === 'node' && e.kind !== 'deer' ? this.depthOf((e.tx + 0.5) * TILE, (e.ty + 0.5) * TILE) : this.depthOf(e.x, e.y));
+    const depth = (e) => (e.entity === 'node' && !ANIMALS[e.kind] ? this.depthOf((e.tx + 0.5) * TILE, (e.ty + 0.5) * TILE) : this.depthOf(e.x, e.y));
     list.sort((a, b) => depth(a) - depth(b));
     for (const e of list) {
       if (e.entity === 'building') this.drawBuilding(c, e);
       else if (e.entity === 'node') {
-        if (e.kind === 'deer') { this.uprightAt(c, e.x, e.y); this.drawDeer(c, e, e.x, e.y + 4); }
+        if (ANIMALS[e.kind]) { this.uprightAt(c, e.x, e.y); this.drawAnimal(c, e, e.x, e.y + 4); }
         else this.drawNodeSprite(c, e);
       } else { this.uprightAt(c, e.x, e.y); this.drawUnit(c, e); }
     }
@@ -641,7 +777,11 @@ class Renderer {
 
     // Health bars
     for (const e of list) {
-      if (e.entity === 'node') continue;
+      if (e.entity === 'node') {
+        // A boar or elephant being hunted shows how close it is to falling.
+        if (e.hp > 0 && (e.hp < e.maxHp || sel.includes(e) || ui.hover === e)) { this.uprightAt(c, e.x, e.y); this.drawAnimalHp(c, e); }
+        continue;
+      }
       const recent = g.time - e.lastHit < 3;
       if (!(sel.includes(e) || recent || e.siege > 0 || (e.entity === 'building' && e.hp < e.maxHp && e.complete) || ui.hover === e)) continue;
       if (e.entity === 'building') { if (BUILDING_MODELS[e.type] && !e.def.walkable) this.labelTransform(c, e); else this.buildingTransform(c, e); } else this.uprightAt(c, e.x, e.y);
@@ -698,7 +838,7 @@ class Renderer {
     const cw = this.canvas.width, ch = this.canvas.height;
     for (let ty = ty0; ty <= ty1; ty++) for (let tx = tx0; tx <= tx1; tx++) {
       const n = map.nodeAt[ty * W + tx];
-      if (!n || n.dead || n.kind === 'deer' || n.kind === 'fish' || n.tx !== tx || n.ty !== ty) continue;
+      if (!n || n.dead || ANIMALS[n.kind] || n.kind === 'fish' || n.tx !== tx || n.ty !== ty) continue;
       if (!this.nodeSeen(ty * W + tx)) continue; // never seen: hidden (its crown would stick out of the fog)
       const q = this.toScreen((tx + 0.5) * TILE, (ty + 0.5) * TILE);
       if (q.x < -60 || q.y < -20 || q.x > cw + 60 || q.y > ch + 80) continue;
@@ -788,7 +928,7 @@ class Renderer {
           const gx = cx * CHUNK + tx, gy = cy * CHUNK + ty;
           if (gx >= this.W || gy >= this.H) continue;
           const n = map.nodeAt[gy * this.W + gx];
-          if (!n || n.dead || n.kind === 'deer' || n.kind === 'fish' || n.tx !== gx || n.ty !== gy || !this.nodeSeen(gy * this.W + gx)) continue;
+          if (!n || n.dead || ANIMALS[n.kind] || n.kind === 'fish' || n.tx !== gx || n.ty !== gy || !this.nodeSeen(gy * this.W + gx)) continue;
           here.push([this.depthOf((gx + 0.5) * TILE, (gy + 0.5) * TILE), n]);
         }
         here.sort((a, b) => a[0] - b[0]);
@@ -1019,9 +1159,9 @@ class Renderer {
   drawSelection(c, e, color) {
     c.strokeStyle = color;
     c.lineWidth = 1.5;
-    if (e.entity === 'unit' || (e.entity === 'node' && e.kind === 'deer')) {
+    if (e.entity === 'unit' || (e.entity === 'node' && ANIMALS[e.kind])) {
       this.uprightAt(c, e.x, e.y);
-      const r = (e.radius || 8) + 4;
+      const r = (e.radius || (e.kind === 'elephant' ? 15 : 8)) + 4;
       c.beginPath(); c.ellipse(e.x, e.y + 6, r, r * 0.5, 0, 0, Math.PI * 2); c.stroke();
       this.groundTransform(c);
     } else if (e.entity === 'building') {
@@ -1807,7 +1947,7 @@ class Renderer {
     const g = this.game, i = ty * this.W + tx, d = this.miniBase.data;
     const n = g.map.nodeAt[i];
     let rgb;
-    if (n) rgb = { tree: [28, 70, 30], berries: [170, 60, 70], deer: [160, 110, 60], fish: [120, 180, 220], stone: [170, 170, 170],
+    if (n) rgb = { tree: [28, 70, 30], berries: [170, 60, 70], deer: [160, 110, 60], goat: [190, 180, 160], boar: [90, 70, 55], elephant: [130, 130, 135], fish: [120, 180, 220], stone: [170, 170, 170],
       gold: [235, 200, 60], iron: [150, 80, 60] }[n.kind];
     else if (g.map.terrain[i] === T_WATER) rgb = [40, 90, 140];
     else if (g.map.terrain[i] === T_DIRT) rgb = [110, 96, 64];

@@ -1222,9 +1222,17 @@ class Game {
     }
     u.repathT -= dt;
     if (this.edgeDist(u, h) < 1.5 * TILE && this.closeIn(u, h, dt)) return;
-    if (!u.path.length || u.repathT <= 0) {
+    if (u.repathT <= 0) {
       u.repathT = 0.8;
       this.pathToEntity(u, h);
+      // A horse no path leads to (walled in by trees or buildings) is searched for only now
+      // and then and soon given up: each failed search covers a huge stretch of the map.
+      const end = u.path[u.path.length - 1];
+      const tx = Math.floor(h.x / TILE), ty = Math.floor(h.y / TILE);
+      if (end && Math.max(Math.abs(end[0] - tx), Math.abs(end[1] - ty)) > 1) {
+        u.repathT = 4;
+        if (++u.stuck > 6) { u.order = null; return; }
+      } else if (end) u.stuck = 0;
       if (!u.path.length) {
         // Already next to the horse's tile: walk straight up to it.
         if (this.edgeDist(u, h) < 3 * TILE && this.stepToward(u, h.x, h.y, dt)) return;

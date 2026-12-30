@@ -130,6 +130,9 @@ h2 { color: var(--gold); font-weight: normal; letter-spacing: 2px; }
 .unit-chip { width: 46px; height: 46px; padding: 0; font-size: 20px; position: relative; }
 .unit-chip b { position: absolute; right: 3px; bottom: 1px; font-size: 11px; }
 #commands { display: grid; grid-template-columns: repeat(4, 54px); grid-auto-rows: 54px; gap: 4px; flex: none; }
+/* A sergeant's icon: his soldiers' icon with a gold star above it on the right. */
+.ranked { position: relative; display: inline-block; line-height: 1.1; }
+.ranked .star { position: absolute; top: -0.25em; right: -0.35em; font-size: 0.65em; line-height: 1; color: var(--gold); text-shadow: 0 0 2px #000, 0 0 2px #000; pointer-events: none; }
 .cmd { position: relative; padding: 0; font-size: 24px; }
 .cmd.empty { visibility: hidden; }
 .cmd.poor .icon { opacity: 0.4; filter: grayscale(1); }

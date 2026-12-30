@@ -282,12 +282,17 @@ for (const [t, name, men] of [['spearman', 'Spear Sergeant', 'spearmen'], ['mili
   const b = UNITS[t], k = t + 'sgt';
   const cost = { ...b.cost, gold: (b.cost.gold || 0) + 40 };
   UNITS[k] = {
-    ...b, name, icon: '🚩', hp: Math.round(b.hp * 1.35), atk: b.atk + 2, armor: b.armor + 1, sight: b.sight + 2, cost, time: b.time + 10,
+    ...b, name, rank: true, hp: Math.round(b.hp * 1.35), atk: b.atk + 2, armor: b.armor + 1, sight: b.sight + 2, cost, time: b.time + 10,
     sergeant: t,
     desc: `Leads a squad of up to ${SQUAD_SIZE} ${men}: orders you give him go to his whole squad, and they keep formation around him. ` +
       `Every soldier of yours within ${SERGEANT_AURA.radius} tiles of him gets +${Math.round(SERGEANT_AURA.atk * 100)}% attack and +${SERGEANT_AURA.armor} armour. Right-click him with soldiers of his kind to add them, or press Fill squad.`,
   };
   SERGEANTS[t] = k;
+}
+
+// A unit's icon as HTML: a sergeant shows his soldiers' icon with a gold star above it on the right.
+function unitIcon(def) {
+  return def.rank ? `<span class="ranked">${def.icon}<span class="star">★</span></span>` : def.icon;
 }
 
 // Formations for soldiers. Each soldier remembers his formation; a group takes the formation of its

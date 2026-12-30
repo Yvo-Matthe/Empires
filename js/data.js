@@ -508,6 +508,12 @@ EMPIRES.rebels = {
   bonuses: [], weaknesses: [], mods: {},
 };
 const PLAYABLE_EMPIRES = Object.keys(EMPIRES).filter((k) => !EMPIRES[k].hidden);
+// Players in a single player Skirmish or Realm (you + computer players), 2 to 8 (MAX_PLAYERS in map.js).
+const PLAYER_COUNT_DEFAULT = 2;
+function cleanPlayerCount(n) {
+  n = Math.round(Number(n));
+  return Number.isFinite(n) ? Math.min(8, Math.max(2, n)) : PLAYER_COUNT_DEFAULT;
+}
 
 // How the computer plays. Easy hardly ever attacks: a small raid now and then, and only on enemies it has
 // found (seen, or been hit by). Medium scouts, attacks enemies once it finds them and takes the odd free

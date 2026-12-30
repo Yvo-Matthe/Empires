@@ -249,16 +249,31 @@ function showScreen(id) {
 }
 
 // ---------- single player ----------
+// Who plays a single player game: you, and the computer players chosen in the menu.
+function localPlayers() {
+  const n = cleanPlayerCount(App.local.players);
+  const mine = Math.max(0, PLAYABLE_EMPIRES.indexOf(App.empire));
+  return {
+    // The computer players take turns with the empires, starting with one that isn't yours.
+    empires: Array.from({ length: n }, (_, i) => PLAYABLE_EMPIRES[(mine + i) % PLAYABLE_EMPIRES.length]),
+    teams: localTeams(n, App.local.teams),
+    colors: [App.color, ...Array(n - 1).fill(null)],
+    leaders: [App.leader, ...Array(n - 1).fill(null)],
+    ai: [false, ...Array(n - 1).fill(true)],
+    ...gameSetup(n),
+  };
+}
+// Two teams: you and the players beside you (the first half) against the rest. Players start
+// in that order round the map, so team mates are neighbours.
+function localTeams(n, mode) {
+  if (mode !== 'two') return Array.from({ length: n }, (_, i) => i + 1);
+  return Array.from({ length: n }, (_, i) => (i < Math.ceil(n / 2) ? 1 : 2));
+}
 function startSinglePlayer() {
-  const other = PLAYABLE_EMPIRES.find((k) => k !== App.empire) || App.empire;
   const game = new Game({
     seed: Math.floor(Math.random() * 1e9),
-    empires: [App.empire, other],
-    colors: [App.color, null],
-    leaders: [App.leader, null],
+    ...localPlayers(),
     difficulty: $('difficulty').value,
-    ai: [false, true],
-    ...gameSetup(2),
     fog: $('fog-mode').value,
     cheats: App.cheats,
   });
@@ -273,11 +288,9 @@ function startRealm() {
   // Let the button repaint before the map is generated.
   setTimeout(() => {
     try {
-      const other = PLAYABLE_EMPIRES.find((k) => k !== App.empire) || App.empire;
       const game = new Game({
-        seed: Math.floor(Math.random() * 1e9), empires: [App.empire, other], colors: [App.color, null], leaders: [App.leader, null], difficulty: $('realm-difficulty').value, ai: [false, true],
+        seed: Math.floor(Math.random() * 1e9), ...localPlayers(), difficulty: $('realm-difficulty').value,
         realm: { size: realmSize($('realm-size').value), yearLen: yearLength($('realm-year').value) },
-        ...gameSetup(2),
         fog: $('fog-mode').value,
         cheats: App.cheats,
       });
@@ -592,8 +605,10 @@ function initPopLimit() {
   saved = saved && typeof saved === 'object' ? saved : {};
   App.local = {
     maxPop: cleanMaxPop(saved.maxPop), separate: !!saved.separate,
-    per: Array.isArray(saved.per) ? saved.per.slice(0, 2).map(cleanPlayerSetup) : [],
+    per: Array.isArray(saved.per) ? saved.per.slice(0, MAX_PLAYERS).map(cleanPlayerSetup) : [],
+    players: cleanPlayerCount(saved.players), teams: saved.teams === 'two' ? 'two' : 'ffa',
   };
+  initPlayerCount();
   setPopLimit(App.local.maxPop, App.local.separate, false);
   $('max-pop').onchange = () => {
     const n = cleanMaxPop($('max-pop').value);
@@ -612,10 +627,31 @@ function initPopLimit() {
     }
     App.local.separate = on;
     // Each player starts from the shared choice.
-    if (on) for (let i = 0; i < 2; i++) if (!App.local.per[i]) App.local.per[i] = sharedSetup();
+    if (on) for (let i = 0; i < MAX_PLAYERS; i++) if (!App.local.per[i]) App.local.per[i] = sharedSetup();
     saveLocalSetup();
     setPopLimit(App.local.maxPop, on, false);
   };
+}
+// How many players a single player Skirmish or Realm has (you + computer players), and teams.
+function initPlayerCount() {
+  $('player-count').innerHTML = Array.from({ length: MAX_PLAYERS - 1 }, (_, i) => i + 2)
+    .map((n) => `<option value="${n}">${n} (you + ${n - 1} computer${n > 2 ? 's' : ''})</option>`).join('');
+  const show = () => {
+    $('player-count').value = App.local.players;
+    $('team-mode').value = App.local.teams;
+    $('team-mode').disabled = App.local.players < 3;
+    $('players-hint').textContent = App.local.players > 4 ? 'More than 4 players: the battle map is bigger.' : '';
+  };
+  const changed = () => {
+    App.local.players = cleanPlayerCount($('player-count').value);
+    App.local.teams = $('team-mode').value === 'two' ? 'two' : 'ffa';
+    saveLocalSetup();
+    show();
+    if (App.local.separate) renderSetupPlayers(false);
+  };
+  $('player-count').onchange = changed;
+  $('team-mode').onchange = changed;
+  show();
 }
 function setPopLimit(maxPop, separate, locked) {
   maxPop = cleanMaxPop(maxPop);
@@ -634,7 +670,11 @@ function setPopLimit(maxPop, separate, locked) {
 function setupRows() {
   const l = App.lobby;
   if (l) return l.players.map((p, i) => ({ name: `${p.name}${p.ai ? ' 🤖' : ''}${i === App.slot ? ' (you)' : ''}`, setup: cleanPlayerSetup(p.setup) }));
-  return ['You', 'Computer 🤖'].map((name, i) => ({ name, setup: App.local.per[i] || sharedSetup() }));
+  const n = cleanPlayerCount(App.local.players), teams = localTeams(n, App.local.teams);
+  return Array.from({ length: n }, (_, i) => {
+    const name = i === 0 ? 'You' : `Computer${n > 2 ? ` ${i}` : ''} 🤖${App.local.teams === 'two' && teams[i] === 1 ? ' (ally)' : ''}`;
+    return { name, setup: App.local.per[i] || sharedSetup() };
+  });
 }
 function renderSetupPlayers(locked) {
   const dis = locked ? 'disabled' : '';
@@ -732,6 +772,8 @@ function setStartForces(preset, start, locked) {
 function showStartForces() {
   const tab = App.tab || 'realm';
   $('start-forces').classList.toggle('hidden', !(tab === 'realm' || tab === 'sp' || (tab === 'mp' && App.lobby)));
+  // A multiplayer room has its own player list in the lobby.
+  $('players-row').classList.toggle('hidden', tab === 'mp');
 }
 
 function escapeHtml(s) { return String(s).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`); }

@@ -142,8 +142,8 @@ for (const k in UNIVERSITY_TECHS) TECHS[k] = { ...UNIVERSITY_TECHS[k], at: 'univ
 // is done; a building with requiresTech can be placed only then. effect.unlocks lists what a tech
 // opens up (for its description and the AI).
 const UNLOCK_TECHS = {
-  swordsmen: { name: 'Swordsmen', icon: '⚔️', at: 'barracks', cost: { food: 50, gold: 75, iron: 50 }, time: 35,
-    effect: { unlocks: ['swordsman'] }, desc: 'Sword drill and mail: the Barracks can train Swordsmen (and their Sword Sergeant).' },
+  swordsmen: { name: 'Sword Drill', icon: '🤺', at: 'barracks', cost: { food: 50, gold: 75, iron: 50 }, time: 35,
+    effect: { unlocks: ['swordsman'] }, desc: 'Drill with sword and mail: the Barracks can train Swordsmen (and their Sword Sergeant).' },
   siegecraft: { name: 'Siegecraft', icon: '🪵', at: 'university', cost: { wood: 150, gold: 75, iron: 50 }, time: 40,
     effect: { unlocks: ['siegeworkshop'] }, desc: 'Your villagers learn to build a Siege Workshop.' },
   catapults: { name: 'Catapults', icon: '☄️', at: 'siegeworkshop', cost: { wood: 200, gold: 150 }, time: 45,
@@ -195,7 +195,7 @@ const UNITS = {
     desc: 'Cheap infantry. Deals heavy bonus damage to cavalry. Trained from a man who enlists at the Barracks.',
   },
   // Militia: the cheapest soldier, quick to train and there from the start. Swordsmen are stronger
-  // but need the Swordsmen research at the Barracks first.
+  // but need the Sword Drill research at the Barracks first.
   militia: {
     name: 'Militia', icon: '🪓', hp: 45, atk: 5, armor: 0, range: 0.4, cooldown: 1.7, speed: 56,
     sight: 6, cost: { wood: 15, gold: 5 }, time: 8, tags: ['infantry'], bonus: { civilian: 2 },

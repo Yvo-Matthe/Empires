@@ -26,7 +26,7 @@ test('militia is cheaper and quicker than a swordsman, who hits harder', () => {
   assert.strictEqual(S.UNITS.militiasgt.sergeant, 'militia', 'militia have a captain to lead them');
 });
 
-test('swordsmen need the Swordsmen research at the Barracks; militia do not', () => {
+test('swordsmen need the Sword Drill research at the Barracks; militia do not', () => {
   const g = new S.Game({ seed: 4, ai: [false, false] });
   const p = g.players[0];
   for (const r in p.res) p.res[r] = 2000;
@@ -34,7 +34,7 @@ test('swordsmen need the Swordsmen research at the Barracks; militia do not', ()
   assert.ok(g.trainable(b).includes('militia'));
   assert.ok(g.cmdTrain(b, 'militia').ok, 'militia right away');
   for (const t of ['swordsman', 'swordsmansgt']) {
-    assert.match(g.cmdTrain(b, t).error, /Swordsmen research at the Barracks/);
+    assert.match(g.cmdTrain(b, t).error, /Sword Drill research at the Barracks/);
   }
   assert.ok(g.researchable(b).includes('swordsmen'));
   assert.ok(g.cmdResearch(b, 'swordsmen').ok);
@@ -84,7 +84,7 @@ test('the computer researches what it needs: swordsmen, then knights and their h
   for (let i = 0; i < 10; i++) g.addUnitNear(1, 'peasant', tcOf(g, 1).x, tcOf(g, 1).y + 4 * S.TILE);
   const done = (t) => p.techs[t] || g.entities.some((e) => e.owner === 1 && e.research && e.research.tech === t);
   for (let i = 0; i < 120 && !(done('swordsmen') && done('chivalry')); i++) { ai.think(); run(g, 1); }
-  assert.ok(done('swordsmen'), 'Swordsmen researched');
+  assert.ok(done('swordsmen'), 'Sword Drill researched');
   assert.ok(done('chivalry'), 'Chivalry researched');
   // Knights waiting for horses make it research Horse Breeding at its Stable.
   run(g, 60);

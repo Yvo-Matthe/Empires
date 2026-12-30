@@ -1520,6 +1520,14 @@ class Renderer {
     const p = this.game.players[u.owner];
     const col = p.color, trim = p.trim;
     if (u.def.siege) { this.drawCatapult(c, u, col, trim); return; }
+    // People and horses are solid little 3D figures (js/units3d.js).
+    if (typeof UnitFigures !== 'undefined') {
+      if (!this.figures) this.figures = new UnitFigures(this);
+      c.save(); c.setTransform(1, 0, 0, 1, 0, 0);
+      const done = this.figures.draw(c, u);
+      c.restore();
+      if (done) return;
+    }
     const cav = u.def.tags.includes('cavalry') || u.def.horse;
     // A sergeant looks like his soldiers, with a banner on his back.
     const look = u.def.sergeant || u.type;

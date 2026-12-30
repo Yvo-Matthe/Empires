@@ -176,7 +176,7 @@ function describeSave(game, player = 0) {
   const provinces = game.realm ? game.provincesOf(player).length : 0;
   return {
     empire: p.empireKey,
-    title: cap ? `${cap.name} (${p.empire.name})` : p.empire.name,
+    title: cap ? `${cap.name} (${game.realmName(player)})` : game.realmName(player),
     date: game.realm ? game.realmDate().text : '',
     provinces,
     time: Math.floor(game.time),

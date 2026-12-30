@@ -300,7 +300,7 @@ class UnitFigures {
     if (!sp) return false;
     if (++this.calls % 5000 === 0) for (const id of this.heading.keys()) if (!this.r.game.byId.has(id)) this.heading.delete(id);
     const r = this.r, z = r.cam.zoom;
-    const S = Math.round(z * UNIT_SCALE * 1.2 * 25) / 25; // a bit bigger than the old flat figures, to show the detail
+    const S = Math.round(z * UNIT_SCALE * 25) / 25;
     // The heading on the turned view, in eighths of a turn.
     const wa = this.worldAngle(u), R = r.rotMatrix();
     const va = Math.atan2(R[2] * Math.cos(wa) + R[3] * Math.sin(wa), R[0] * Math.cos(wa) + R[1] * Math.sin(wa));

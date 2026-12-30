@@ -71,7 +71,7 @@ function buildMenu() {
   try { App.leader = cleanLeaderName(localStorage.getItem('empires.leader')); } catch { /* storage unavailable */ }
   $('leader-name').maxLength = LEADER_NAME_MAX;
   $('leader-name').value = App.leader || '';
-  $('leader-name').oninput = () => selectLeaderName($('leader-name').value);
+  $('leader-name').oninput = () => { selectLeaderName($('leader-name').value); renderRoster(); };
   bindSound('');
   bindSound('pause-');
   // Cheat codes (CHEAT_CODES), off unless ticked; in multiplayer the host's tick counts for everyone.
@@ -119,7 +119,7 @@ function buildMenu() {
   $('cmp-continue').onclick = () => { const st = loadCampaignSave(); if (st) openCampaign(new World({ state: st, humans: [0] }), {}); };
   $('cmp-over-menu').onclick = () => { $('cmp-over').classList.add('hidden'); leaveCampaign(); };
   refreshContinue();
-  $('mp-create').onclick = () => mpConnect({ t: 'create', startPreset: readStartForces().preset, start: readStartForces().start, maxPop: $('max-pop').value, fog: $('fog-mode').value, cheats: !!App.cheats });
+  $('mp-create').onclick = () => mpConnect({ t: 'create', startPreset: readStartForces().preset, start: readStartForces().start, maxPop: $('max-pop').value, fog: $('fog-mode').value, resources: $('res-level').value, cheats: !!App.cheats });
   $('mp-create-world').onclick = () => mpConnect({ t: 'createWorld', year: $('mp-year').value, difficulty: $('mp-world-difficulty').value });
   $('mp-join').onclick = () => mpConnect({ t: 'join', code: $('mp-code').value });
   $('mp-start').onclick = () => App.net && App.net.send({ t: 'start' });
@@ -213,6 +213,13 @@ function selectLeaderName(name) {
   try { localStorage.setItem('empires.leader', App.leader || ''); } catch { /* storage unavailable */ }
   if (App.net && App.lobby) App.net.send({ t: 'leader', leader: App.leader });
 }
+// Your clan or country name: the first row of the player table, also sent to a multiplayer room.
+function myTitle() { return cleanRealmName((App.local && App.local.roster[0] || {}).title); }
+function setMyTitle(v) {
+  App.local.roster[0] = { ...(App.local.roster[0] || {}), title: cleanRealmName(v) };
+  saveLocalSetup();
+  if (App.net && App.lobby) App.net.send({ t: 'title', title: myTitle() });
+}
 // Sound settings (Sound in js/sound.js), the same in the main menu and the pause menu.
 function bindSound(pre) {
   const mode = $(pre + 'sound-mode'), vol = $(pre + 'sound-volume');
@@ -235,11 +242,13 @@ function showCheats(on, locked) {
 }
 function showLeaderName() {
   if ($('leader-name')) $('leader-name').placeholder = EMPIRES[App.empire].leader;
+  if (App.local) renderRoster();
 }
 function showColor() {
   const c = App.color || EMPIRES[App.empire].color;
   document.querySelectorAll('#color-picks .swatch').forEach((b) => b.classList.toggle('selected', b.dataset.c === c));
   $('color-name').textContent = COLOR_NAMES[c] || '';
+  if (App.local) renderRoster();
 }
 
 function showScreen(id) {
@@ -251,17 +260,38 @@ function showScreen(id) {
 // ---------- single player ----------
 // Who plays a single player game: you, and the computer players chosen in the menu.
 function localPlayers() {
-  const n = cleanPlayerCount(App.local.players);
-  const mine = Math.max(0, PLAYABLE_EMPIRES.indexOf(App.empire));
+  const n = cleanPlayerCount(App.local.players), r = roster();
   return {
-    // The computer players take turns with the empires, starting with one that isn't yours.
-    empires: Array.from({ length: n }, (_, i) => PLAYABLE_EMPIRES[(mine + i) % PLAYABLE_EMPIRES.length]),
-    teams: localTeams(n, App.local.teams),
-    colors: [App.color, ...Array(n - 1).fill(null)],
-    leaders: [App.leader, ...Array(n - 1).fill(null)],
+    empires: r.map((x) => x.empire), teams: r.map((x) => x.team), colors: r.map((x) => x.color),
+    leaders: r.map((x) => x.leader), titles: r.map((x) => x.title),
     ai: [false, ...Array(n - 1).fill(true)],
     ...gameSetup(n),
   };
+}
+// Every player of a single player game as set in the menu's player table: empire, color,
+// clan or country name, leader's name and team. Your own empire, color and leader are the
+// ones picked above the table (the table changes them too).
+function roster() {
+  const n = cleanPlayerCount(App.local.players);
+  const mine = Math.max(0, PLAYABLE_EMPIRES.indexOf(App.empire));
+  const quick = localTeams(n, App.local.teams);
+  return Array.from({ length: n }, (_, i) => {
+    const saved = App.local.roster[i] || {};
+    return {
+      // Unless picked, the computer players take turns with the empires, starting with one that isn't yours.
+      empire: i === 0 ? App.empire : (Object.hasOwn(EMPIRES, saved.empire) && !EMPIRES[saved.empire].hidden ? saved.empire : PLAYABLE_EMPIRES[(mine + i) % PLAYABLE_EMPIRES.length]),
+      color: i === 0 ? App.color : cleanColor(saved.color),
+      leader: i === 0 ? App.leader : cleanLeaderName(saved.leader),
+      title: cleanRealmName(saved.title),
+      team: Number.isInteger(saved.team) && saved.team >= 1 && saved.team <= n ? saved.team : quick[i],
+    };
+  });
+}
+function cleanRoster(list) {
+  return (Array.isArray(list) ? list : []).slice(0, MAX_PLAYERS).map((x) => (x && typeof x === 'object' ? {
+    empire: typeof x.empire === 'string' ? x.empire : null, color: cleanColor(x.color), leader: cleanLeaderName(x.leader),
+    title: cleanRealmName(x.title), team: Number.isInteger(x.team) ? x.team : null,
+  } : {}));
 }
 // Two teams: you and the players beside you (the first half) against the rest. Players start
 // in that order round the map, so team mates are neighbours.
@@ -275,6 +305,7 @@ function startSinglePlayer() {
     ...localPlayers(),
     difficulty: $('difficulty').value,
     fog: $('fog-mode').value,
+    resources: $('res-level').value,
     cheats: App.cheats,
   });
   launch(game, 0, localCommands(game, 0), 'sp');
@@ -292,6 +323,7 @@ function startRealm() {
         seed: Math.floor(Math.random() * 1e9), ...localPlayers(), difficulty: $('realm-difficulty').value,
         realm: { size: realmSize($('realm-size').value), yearLen: yearLength($('realm-year').value) },
         fog: $('fog-mode').value,
+        resources: $('res-level').value,
         cheats: App.cheats,
       });
       launch(game, 0, localCommands(game, 0), 'sp');
@@ -468,7 +500,7 @@ async function mpConnect(first) {
       setMpStatus('Disconnected.', true);
     });
   }
-  App.net.send({ ...first, name, empire: App.empire, color: App.color, leader: App.leader, password: $('mp-pw').value, serverPassword: $('mp-server-pw').value });
+  App.net.send({ ...first, name, empire: App.empire, color: App.color, leader: App.leader, title: myTitle(), password: $('mp-pw').value, serverPassword: $('mp-server-pw').value });
   setMpStatus('');
 }
 
@@ -493,6 +525,7 @@ function renderLobby() {
     showCheats(App.cheats, false);
     setStartForces($('start-preset').value, readStartForces().start, false);
     setFog($('fog-mode').value, false);
+    setResourceLevel($('res-level').value, false);
     setPopLimit(App.local.maxPop, App.local.separate, false);
     return;
   }
@@ -502,7 +535,7 @@ function renderLobby() {
   const rows = [];
   for (let i = 0; i < l.max; i++) {
     const p = l.players[i];
-    if (!p) { rows.push(`<tr class="open"><td colspan="5">Open slot: share the code or add an AI player</td></tr>`); continue; }
+    if (!p) { rows.push(`<tr class="open"><td colspan="7">Open slot: share the code or add an AI player</td></tr>`); continue; }
     const editable = i === App.slot || (App.host && p.ai);
     const color = colors[i];
     // Colors someone else already flies are left out, so no two players look alike.
@@ -514,11 +547,30 @@ function renderLobby() {
       .map((k) => `<option value="${k}" ${k === p.empire ? 'selected' : ''}>${EMPIRES[k].name}</option>`).join('')}</select>`;
     const teamSel = `<select data-i="${i}" data-f="team" ${editable ? '' : 'disabled'}>${Array.from({ length: l.max }, (_, t) =>
       `<option value="${t + 1}" ${t + 1 === p.team ? 'selected' : ''}>Team ${t + 1}</option>`).join('')}</select>`;
-    const who = `<b>${escapeHtml(p.name)}</b>${p.ai ? ' 🤖' : ''}${i === App.slot ? ' (you)' : ''}${p.leader ? ` <span class="hint">👑 ${escapeHtml(p.leader)}</span>` : ''}`;
+    const who = `<b>${escapeHtml(p.name)}</b>${p.ai ? ' 🤖' : ''}${i === App.slot ? ' (you)' : ''}`;
+    const emp = EMPIRES[p.empire] || EMPIRES[PLAYABLE_EMPIRES[0]];
+    const text = (f, v, ph, title) => `<input data-i="${i}" data-f="${f}" maxlength="${LEADER_NAME_MAX}" value="${escapeHtml(v || '')}" placeholder="${escapeHtml(ph)}" title="${title}" ${editable ? '' : 'disabled'}>`;
+    const titleIn = text('title', p.title, emp.name, 'Name of the clan or country (empty: the empire\'s own name)');
+    const leaderIn = `👑 ${text('leader', p.leader, emp.leader, 'Name of the leader (empty: the empire\'s own leader)')}`;
     const remove = App.host && p.ai ? `<button class="remove" data-i="${i}" title="Remove AI player">✕</button>` : '';
-    rows.push(`<tr><td>${who}</td><td>${colorSel}</td><td>${empireSel}</td><td>${teamSel}</td><td>${remove}</td></tr>`);
+    rows.push(`<tr><td>${who}</td><td>${colorSel}</td><td>${titleIn}</td><td>${empireSel}</td><td>${leaderIn}</td><td>${teamSel}</td><td>${remove}</td></tr>`);
   }
-  $('mp-players').innerHTML = rows.join('');
+  // Keep typing in a name field while the lobby redraws for someone else's change.
+  const focus = document.activeElement && document.activeElement.closest && document.activeElement.closest('#mp-players input');
+  const keep = focus ? { i: focus.dataset.i, f: focus.dataset.f, v: focus.value, at: focus.selectionStart } : null;
+  $('mp-players').innerHTML = `<tr class="head"><th>Player</th><th>Color</th><th>Clan or country</th><th>Empire</th><th>Leader</th><th>Team</th><th></th></tr>` + rows.join('');
+  $('mp-players').querySelectorAll('input').forEach((inp) => {
+    inp.onchange = () => {
+      const i = +inp.dataset.i, f = inp.dataset.f, v = inp.value;
+      if (i === App.slot) {
+        if (f === 'leader') { $('leader-name').value = v; selectLeaderName(v); } else setMyTitle(v);
+      } else App.net.send({ t: 'setAi', i, [f]: v });
+    };
+  });
+  if (keep) {
+    const inp = $('mp-players').querySelector(`input[data-i="${keep.i}"][data-f="${keep.f}"]`);
+    if (inp) { inp.value = keep.v; inp.focus(); inp.setSelectionRange(keep.at, keep.at); }
+  }
   $('mp-players').querySelectorAll('select').forEach((sel) => {
     sel.onchange = () => {
       const i = +sel.dataset.i, f = sel.dataset.f, v = f === 'team' ? +sel.value : sel.value;
@@ -538,6 +590,7 @@ function renderLobby() {
   setStartForces(l.startPreset || 'standard', l.start, !App.host);
   setPopLimit(l.maxPop, l.separate, !App.host);
   setFog(l.fog, !App.host);
+  setResourceLevel(l.resources, !App.host);
   showCheats(l.cheats, !App.host);
   $('mp-host-tools').classList.toggle('hidden', !App.host);
   $('mp-add-ai').disabled = l.players.length >= l.max;
@@ -576,6 +629,7 @@ function initStartForces() {
   $('start-custom').querySelectorAll('input').forEach((inp) => { inp.onchange = changed; });
   initPopLimit();
   initFog();
+  initResourceLevel();
   App.tab = 'realm';
   showStartForces();
 }
@@ -607,6 +661,7 @@ function initPopLimit() {
     maxPop: cleanMaxPop(saved.maxPop), separate: !!saved.separate,
     per: Array.isArray(saved.per) ? saved.per.slice(0, MAX_PLAYERS).map(cleanPlayerSetup) : [],
     players: cleanPlayerCount(saved.players), teams: saved.teams === 'two' ? 'two' : 'ffa',
+    roster: cleanRoster(saved.roster),
   };
   initPlayerCount();
   setPopLimit(App.local.maxPop, App.local.separate, false);
@@ -639,19 +694,66 @@ function initPlayerCount() {
   const show = () => {
     $('player-count').value = App.local.players;
     $('team-mode').value = App.local.teams;
-    $('team-mode').disabled = App.local.players < 3;
     $('players-hint').textContent = App.local.players > 4 ? 'More than 4 players: the battle map is bigger.' : '';
+    renderRoster();
   };
-  const changed = () => {
+  $('player-count').onchange = () => {
     App.local.players = cleanPlayerCount($('player-count').value);
-    App.local.teams = $('team-mode').value === 'two' ? 'two' : 'ffa';
     saveLocalSetup();
     show();
     if (App.local.separate) renderSetupPlayers(false);
   };
-  $('player-count').onchange = changed;
-  $('team-mode').onchange = changed;
+  // A quick way to set every team number at once; the table can still change each one.
+  $('team-mode').onchange = () => {
+    const v = $('team-mode').value;
+    if (v === 'ffa' || v === 'two') {
+      App.local.teams = v;
+      for (const x of App.local.roster) if (x) delete x.team;
+      saveLocalSetup();
+    }
+    show();
+  };
   show();
+}
+// The player table of a single player game: one row per player.
+function renderRoster() {
+  const table = $('player-table');
+  if (!table) return;
+  const r = roster(), n = r.length;
+  const colors = resolveColors(r.map((x) => x.empire), r.map((x) => x.color));
+  // Teams that match neither quick choice show as "Own teams".
+  const teams = r.map((x) => x.team), same = (a) => a.every((t, i) => t === teams[i]);
+  const mode = same(localTeams(n, 'ffa')) ? 'ffa' : same(localTeams(n, 'two')) ? 'two' : 'own';
+  $('team-mode').querySelector('option[value="own"]').hidden = mode !== 'own';
+  $('team-mode').value = mode;
+  const rows = r.map((x, i) => {
+    const color = colors[i], taken = colors.filter((c, j) => j !== i);
+    const colorSel = `<select class="color-sel" data-i="${i}" data-f="color" style="--sw:${color}" title="Banner color">${PLAYER_COLORS
+      .filter((c) => c === color || !taken.includes(c))
+      .map((c) => `<option value="${c}" style="background:${c}" ${c === color ? 'selected' : ''}>${COLOR_NAMES[c]}</option>`).join('')}</select>`;
+    const empireSel = `<select data-i="${i}" data-f="empire" title="Empire">${PLAYABLE_EMPIRES
+      .map((k) => `<option value="${k}" ${k === x.empire ? 'selected' : ''}>${EMPIRES[k].name}</option>`).join('')}</select>`;
+    const text = (f, v, ph, title) => `<input data-i="${i}" data-f="${f}" maxlength="${LEADER_NAME_MAX}" value="${escapeHtml(v || '')}" placeholder="${escapeHtml(ph)}" title="${title}">`;
+    const teamSel = `<select data-i="${i}" data-f="team" title="Players on the same team are allies">${Array.from({ length: n }, (_, t) =>
+      `<option value="${t + 1}" ${t + 1 === x.team ? 'selected' : ''}>Team ${t + 1}</option>`).join('')}</select>`;
+    const who = i === 0 ? 'You' : `Computer${n > 2 ? ` ${i}` : ''} 🤖`;
+    return `<tr><td><b>${who}</b></td><td>${colorSel}</td><td>${text('title', x.title, EMPIRES[x.empire].name, 'Name of the clan or country (empty: the empire\'s own name)')}</td>
+      <td>${empireSel}</td><td>👑 ${text('leader', x.leader, EMPIRES[x.empire].leader, 'Name of the leader (empty: the empire\'s own leader)')}</td><td>${teamSel}</td></tr>`;
+  });
+  table.innerHTML = `<tr class="head"><th></th><th>Color</th><th>Clan or country</th><th>Empire</th><th>Leader</th><th>Team</th></tr>` + rows.join('');
+  table.querySelectorAll('select, input').forEach((el) => {
+    const set = () => {
+      const i = +el.dataset.i, f = el.dataset.f, v = el.value;
+      if (i === 0 && f === 'empire') return selectEmpire(v);
+      if (i === 0 && f === 'color') return selectColor(v);
+      if (i === 0 && f === 'leader') { $('leader-name').value = v; selectLeaderName(v); return; }
+      if (i === 0 && f === 'title') return setMyTitle(v);
+      App.local.roster[i] = { ...(App.local.roster[i] || {}), [f]: f === 'team' ? +v : v };
+      saveLocalSetup();
+      if (el.tagName === 'SELECT') renderRoster();
+    };
+    if (el.tagName === 'INPUT') el.oninput = set; else el.onchange = set;
+  });
 }
 function setPopLimit(maxPop, separate, locked) {
   maxPop = cleanMaxPop(maxPop);
@@ -738,6 +840,24 @@ function setFog(fog, locked) {
   $('fog-hint').textContent = FOG_MODES[fog].hint;
   $('fog-mode').disabled = locked;
 }
+// How rich the map is (RESOURCE_LEVELS): very low to very high.
+function initResourceLevel() {
+  $('res-level').innerHTML = Object.entries(RESOURCE_LEVELS).map(([k, r]) => `<option value="${k}">${r.name}</option>`).join('');
+  let saved = null;
+  try { saved = localStorage.getItem('empires.resources'); } catch { /* storage unavailable */ }
+  setResourceLevel(saved, false);
+  $('res-level').onchange = () => {
+    setResourceLevel($('res-level').value, false);
+    try { localStorage.setItem('empires.resources', $('res-level').value); } catch { /* storage unavailable */ }
+    if (App.net && App.lobby && App.host) App.net.send({ t: 'resources', resources: $('res-level').value });
+  };
+}
+function setResourceLevel(r, locked) {
+  r = cleanResourceLevel(r);
+  $('res-level').value = r;
+  $('res-hint').textContent = RESOURCE_LEVELS[r].hint;
+  $('res-level').disabled = locked;
+}
 function fillStartInputs(f) {
   $('start-custom').querySelectorAll('input').forEach((inp) => {
     const k = inp.dataset.k;
@@ -779,7 +899,7 @@ function showStartForces() {
 function escapeHtml(s) { return String(s).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`); }
 
 function mpStart(m) {
-  const game = new Game({ seed: m.seed, empires: m.empires, ai: m.ai, teams: m.teams, difficulty: m.difficulty, viewer: m.you, battle: m.battle, realm: m.realm, start: m.start, maxPop: m.maxPop, fog: m.fog, colors: m.colors, leaders: m.leaders, cheats: m.cheats });
+  const game = new Game({ seed: m.seed, empires: m.empires, ai: m.ai, teams: m.teams, difficulty: m.difficulty, viewer: m.you, battle: m.battle, realm: m.realm, start: m.start, maxPop: m.maxPop, fog: m.fog, resources: m.resources, colors: m.colors, leaders: m.leaders, titles: m.titles, cheats: m.cheats });
   game.ais = game.players.map(() => null); // the server plays the AI players
   game.battleName = m.battleName;
   $('cmp-battle').classList.add('hidden');
@@ -858,7 +978,7 @@ function showEnd() {
   $('end-reason').textContent = over.reason || (won ? 'Your enemies are vanquished. Your empire reigns supreme.' : 'Your reign has ended.');
   const t = Math.floor(over.time || g.time);
   const players = g.players.filter((p) => !p.neutral);
-  $('end-stats').innerHTML = `<tr><th></th>${players.map((p) => `<th style="color:${p.color}">${escapeHtml(p.name || p.empire.name)}</th>`).join('')}</tr>` +
+  $('end-stats').innerHTML = `<tr><th></th>${players.map((p) => `<th style="color:${p.color}">${escapeHtml(g.playerName(p.id))}</th>`).join('')}</tr>` +
     [['Units trained', 'trained'], ['Enemies killed', 'killed'], ['Units/buildings lost', 'lost'], ['Resources gathered', 'gathered'], ['Buildings built', 'built']]
       .map(([label, k]) => `<tr><td>${label}</td>${players.map((p) => `<td>${Math.floor(p.stats[k])}</td>`).join('')}</tr>`).join('') +
     `<tr><td>Game time</td><td colspan="${players.length}">${Math.floor(t / 60)}m ${t % 60}s</td></tr>`;

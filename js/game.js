@@ -6,7 +6,7 @@ const GRID_CELL = 8; // tiles per side of an entity bucket
 const CREW_REACH = 3 * TILE; // how close a crew member must stand for a siege engine to work
 
 class Game {
-  constructor({ seed = 1, empires = ['aldermark', 'valmont'], difficulty = 'normal', ai = [false, true], teams, viewer, battle, realm, start, maxPop, fog, colors, leaders, cheats } = {}) {
+  constructor({ seed = 1, empires = ['aldermark', 'valmont'], difficulty = 'normal', ai = [false, true], teams, viewer, battle, realm, start, maxPop, fog, resources, colors, leaders, titles, cheats } = {}) {
     if (empires.length < 2 || empires.length > MAX_PLAYERS) throw new Error(`A game needs 2-${MAX_PLAYERS} players`);
     // Players on the same team are allies; by default everyone fights alone.
     teams = teams || empires.map((_, i) => i + 1);
@@ -15,6 +15,11 @@ class Game {
     // World Council. realm = { size (tiles), yearLen (seconds) }.
     this.realm = realm ? { size: realm.size || 384, yearLen: realm.yearLen || 3600 } : null;
     this.map = this.realm ? generateRealm(seed, { size: this.realm.size, players: empires.length }) : generateMap(seed, empires.length);
+    // How rich the map is (RESOURCE_LEVELS): every node holds its usual amount times the scale.
+    // node.full remembers what a node held at the start.
+    this.resources = cleanResourceLevel(resources);
+    const richness = RESOURCE_LEVELS[this.resources].scale;
+    for (const n of this.map.nodes) n.amount = n.full = Math.max(1, Math.round(n.amount * richness));
     // Battle mode (from the world map): armies only, no economy. battle = { armies: [{ units: {type: n}, leader }] }
     this.battle = battle || null;
     // Population limit chosen in the menu: one number for everyone, or one per player.
@@ -55,6 +60,8 @@ class Game {
       color: banner[id],
       // The leader's name picked in the menu, or the empire's own leader.
       leader: cleanLeaderName((leaders || [])[id]) || EMPIRES[key].leader,
+      // The clan or country name picked in the menu (null: the empire's own name).
+      title: cleanRealmName((titles || [])[id]),
       res: { ...START_RES }, techs: {},
       pop: 0, popCap: 0, maxPop: limitOf(id), start: startOf(id), defeated: false, ai: ai[id],
       stats: { trained: 0, killed: 0, lost: 0, gathered: 0, built: 0 },
@@ -257,7 +264,7 @@ class Game {
     if (winTeam !== null && !this.over) {
       const winner = this.players.find((p) => p.team === winTeam && !p.defeated);
       this.over = { winner: winner.id, team: winTeam, time: this.time,
-        reason: `The World Council of ${year} elects ${winner.name || this.leaderName(winner.id)} World Leader (${v.byTeam.get(winTeam)} of ${v.total} votes)` };
+        reason: `The World Council of ${year} elects ${this.leaderName(winner.id)} of ${this.playerName(winner.id)} World Leader (${v.byTeam.get(winTeam)} of ${v.total} votes)` };
     }
   }
   realmStep(dt) {
@@ -388,6 +395,10 @@ class Game {
   }
   // The name of a player's leader (older saves have none stored: the empire's own leader).
   leaderName(pid) { const p = this.players[pid]; return p.leader || p.empire.leader; }
+  // A player's clan or country name: picked in the menu, else the empire's own.
+  realmName(pid) { const p = this.players[pid]; return p.title || p.empire.name; }
+  // How a player is named to others: the clan name, or the multiplayer name, or the empire.
+  playerName(pid) { const p = this.players[pid]; return p.title || p.name || p.empire.name; }
   buildingCost(pid, type) {
     const mods = (this.players[pid].empire.mods.buildCost || {})[type] || {};
     const cost = {};
@@ -2512,7 +2523,7 @@ class Game {
       if (n.dead) { gone = true; continue; }
       if (n.hx === undefined) { n.hx = n.tx; n.hy = n.ty; n.restT = rng() * DEER.rest[1]; }
       // Shot (some meat taken) or a hunter close by: it stays put.
-      if (n.amount < (n.full || NODE_AMOUNT[n.kind]) || n.hp < n.maxHp || n.heldUntil > this.time) continue;
+      if (n.amount < (n.full || NODE_AMOUNT.deer) || n.heldUntil > this.time) continue;
       if (n.x !== (n.tx + 0.5) * TILE || n.y !== (n.ty + 0.5) * TILE) continue; // still walking
       n.restT -= dt;
       if (n.restT > 0) continue;
@@ -2805,7 +2816,7 @@ class Game {
   checkVictory() {
     for (const p of this.players) {
       if (p.defeated || p.neutral) continue;
-      if (!this.entities.some((e) => e.owner === p.id && !e.dead)) this.forfeit(p.id, `${p.empire.name} has been wiped out`);
+      if (!this.entities.some((e) => e.owner === p.id && !e.dead)) this.forfeit(p.id, `${this.realmName(p.id)} has been wiped out`);
     }
     this.checkTeams();
   }

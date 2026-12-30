@@ -23,7 +23,7 @@ function makeSnapshot(game) {
         f: en.facing, g: en.female ? 1 : 0, mt: en.mount || 0, m: en.moving ? 1 : 0, a: en.attackAnim > 0 ? 1 : 0, w: en.working ? 1 : 0, lh, in: en.inside || 0,
         c: en.carry.amount > 0 ? [en.carry.res, Math.floor(en.carry.amount)] : 0,
         r: o ? [o.type, t && t.entity === 'node' ? t.res : t && t.def && t.def.farm ? 'food' : 0] : 0,
-        sq: en.sgt || 0, fm: en.formation || 0, bs: en.boost || 0, sk: en.skill === undefined ? 0 : Math.round(en.skill * 100),
+        st: en.stance || DEFAULT_STANCE, sq: en.sgt || 0, fm: en.formation || 0, bs: en.boost || 0, sk: en.skill === undefined ? 0 : Math.round(en.skill * 100),
         cw: en.def.siege ? [en.crew.length, en.manned ? 1 : 0, en.pulled ? 1 : 0, en.mode === 'attack' ? 1 : 0,
           en.switching ? [en.switching.to === 'attack' ? 1 : 0, r2(en.switching.t)] : 0] : 0,
       };
@@ -99,7 +99,7 @@ function applySnapshot(game, s) {
       en.inside = d.in || 0;
       en.carry = d.c ? { res: d.c[0], amount: d.c[1] } : { res: null, amount: 0 };
       en.order = d.r ? { type: d.r[0], target: d.r[1] ? { res: d.r[1] } : null } : null;
-      en.sgt = d.sq || 0; en.formation = d.fm || undefined; en.boost = d.bs || 0;
+      en.stance = d.st; en.sgt = d.sq || 0; en.formation = d.fm || undefined; en.boost = d.bs || 0;
       if (d.sk) en.skill = d.sk / 100;
       if (d.cw) {
         en.crew = Array(d.cw[0]).fill(0); en.manned = !!d.cw[1]; en.pulled = !!d.cw[2]; en.mode = d.cw[3] ? 'attack' : 'move';
@@ -216,6 +216,7 @@ function netCommands(net, game, pid) {
     },
     move(units, x, y, attackMove, face) { send('move', { u: ids(units), x, y, am: !!attackMove, ...(face ? { fx: face.x, fy: face.y } : {}) }); },
     stop(units) { send('stop', { u: ids(units) }); },
+    stance(units, s) { for (const u of units) u.stance = s; send('stance', { u: ids(units), s }); },
     dismount(units) { send('dismount', { u: ids(units) }); },
     shelter(units, b) { send('shelter', { u: ids(units), b: b.id }); },
     leave(b) { send('leave', { b: b.id }); },

@@ -361,6 +361,7 @@ class UI {
     if (k === '.' || k === ',') { this.nextIdle(); return; }
     if (k === '[' || k === ']') { this.r.turn(k === ']' ? 1 : -1); return; }
     if (k === 'm' || k === 'M') { this.toggleOverview(); return; }
+    if (k === 'g' || k === 'G') { this.cycleStance(); return; }
     if (k === 'l' || k === 'L') {
       const ld = this.game.entities.find((u) => u.owner === this.player && u.type === 'leader');
       // A sheltering leader: select the building they are in.
@@ -386,6 +387,46 @@ class UI {
       const c = this.commands()[slot];
       if (c && !c.disabled) c.action(e.shiftKey);
     }
+  }
+
+  // ---------- attack modes ----------
+  stanceUnits() { return this.selection.filter((u) => u.entity === 'unit' && u.owner === this.player && !u.dead); }
+  // The mode all the selected units are in, or null when they differ.
+  commonStance(units) {
+    const s = units.length && this.game.stanceOf(units[0]);
+    return units.every((u) => this.game.stanceOf(u) === s) ? s : null;
+  }
+  setStance(stance) {
+    const units = this.stanceUnits();
+    if (!units.length) return;
+    this.cmd.stance(units, stance);
+    this.updateStances();
+  }
+  // G steps Evasive, Cautious, Aggressive. A mixed group goes to Cautious first.
+  cycleStance() {
+    const keys = Object.keys(STANCES), now = this.commonStance(this.stanceUnits());
+    this.setStance(now ? keys[(keys.indexOf(now) + 1) % keys.length] : DEFAULT_STANCE);
+  }
+  updateStances() {
+    const bar = $('stances'), units = this.stanceUnits();
+    bar.classList.toggle('hidden', !units.length);
+    if (!units.length) return;
+    // Built once, so a click is never lost to the panel being redrawn under it.
+    // (again for each new game, so the buttons belong to it)
+    if (bar.ui !== this) {
+      bar.ui = this;
+      bar.innerHTML = '<span>Attack mode (G)</span>';
+      for (const [key, st] of Object.entries(STANCES)) {
+        const btn = document.createElement('button');
+        btn.dataset.stance = key;
+        btn.textContent = `${st.icon} ${st.name}`;
+        btn.title = st.desc;
+        btn.onclick = () => { this.setStance(key); btn.blur(); };
+        bar.appendChild(btn);
+      }
+    }
+    const now = this.commonStance(units);
+    for (const btn of bar.querySelectorAll('button')) btn.classList.toggle('current', btn.dataset.stance === now);
   }
 
   // Jump between the view from above (the whole realm) and the close-up view.
@@ -831,6 +872,7 @@ class UI {
       }
     }
     this.updateInfo();
+    this.updateStances();
   }
 
   showTip(el, c, key) {

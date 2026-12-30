@@ -168,7 +168,7 @@
       <div class="help">
         <b>Controls:</b> left-click / drag to select · right-click to move, gather, build or attack ·
         arrow keys or screen edges to scroll · mouse wheel to zoom · <b>H</b> Town Center · <b>L</b> leader · <b>.</b> idle villager ·
-        <b>Ctrl+1-9</b> set group · <b>1-9</b> select group · <b>Q W E R / A S D F / Z X C V</b> command buttons ·
+        <b>G</b> attack mode · <b>Ctrl+1-9</b> set group · <b>1-9</b> select group · <b>Q W E R / A S D F / Z X C V</b> command buttons ·
         <b>Shift</b> queue placements, or 5 units at once · <b>M</b> view of the whole realm · <b>Del</b> delete · <b>P</b> pause
       </div>
     </div>
@@ -179,7 +179,10 @@
     <div id="topbar"></div>
     <canvas id="view"></canvas>
     <div id="bottom">
-      <div id="info"></div>
+      <div id="info-col">
+        <div id="info"></div>
+        <div id="stances" class="hidden"></div>
+      </div>
       <div id="commands"></div>
       <div id="minimap-wrap"><canvas id="minimap" width="176" height="176"></canvas></div>
     </div>

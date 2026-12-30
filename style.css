@@ -97,6 +97,11 @@ h2 { color: var(--gold); font-weight: normal; letter-spacing: 2px; }
 #bottom { height: 196px; display: flex; gap: 10px; padding: 8px 10px; background: linear-gradient(#33271b, #1d160f); border-top: 2px solid var(--edge); }
 #minimap-wrap { width: 180px; height: 180px; border: 2px solid var(--edge); background: #000; flex: none; }
 #minimap { width: 176px; height: 176px; display: block; cursor: pointer; image-rendering: pixelated; }
+#info-col { flex: 1; min-width: 0; display: flex; gap: 8px; }
+#stances { display: flex; flex-direction: column; justify-content: center; gap: 4px; flex: none; }
+#stances span { color: var(--muted); font-size: 12px; text-align: center; }
+#stances button { padding: 6px 10px; white-space: nowrap; text-align: left; }
+#stances button.current { background: var(--gold); color: #1b150f; font-weight: bold; }
 #info { flex: 1; min-width: 0; overflow: hidden; padding: 4px 8px; background: #00000030; border: 1px solid #5a4630; border-radius: 4px; }
 #info .title { font-size: 17px; color: var(--gold); margin-bottom: 4px; }
 #info .motto { color: var(--muted); font-style: italic; }
@@ -176,6 +181,7 @@ h2 { color: var(--gold); font-weight: normal; letter-spacing: 2px; }
 
 @media (max-width: 900px) {
   #info { display: none; }
+  #info-col { justify-content: flex-end; }
   h1 { font-size: 42px; letter-spacing: 6px; }
 }
 #cmp-speed { display: flex; gap: 2px; }

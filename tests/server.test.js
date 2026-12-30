@@ -129,8 +129,17 @@ test('a host can fill a room with AI players and teams', async (t) => {
   a.send({ t: 'setAi', i: 2, color: '#27ae60' });
   l = await a.next('lobby', (m) => m.players[2].color === '#27ae60');
   assert.strictEqual(l.players[0].color, null);
+  // Clan names and leaders: each player their own, the host for the AI players; guests can't rename AIs.
+  b.send({ t: 'title', title: 'Clan  <McRae>' });
+  b.send({ t: 'setAi', i: 3, title: 'Not mine' });
+  a.send({ t: 'setAi', i: 3, title: 'Northmen', leader: 'Jarl Ulf' });
+  l = await a.next('lobby', (m) => m.players[1].title && m.players[3].leader === 'Jarl Ulf');
+  assert.strictEqual(l.players[1].title, 'Clan McRae');
+  assert.strictEqual(l.players[3].title, 'Northmen');
   a.send({ t: 'start' });
   const st = await b.next('start');
+  assert.deepStrictEqual(st.titles, [null, 'Clan McRae', null, 'Northmen']);
+  assert.deepStrictEqual(st.leaders, [null, null, null, 'Jarl Ulf']);
   assert.deepStrictEqual(st.colors, [null, '#e84393', '#27ae60', null]);
   assert.deepStrictEqual(st.teams, [1, 1, 2, 2]);
   assert.deepStrictEqual(st.ai, [false, false, true, true]);

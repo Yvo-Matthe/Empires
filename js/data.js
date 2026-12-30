@@ -452,6 +452,8 @@ const COLOR_NAMES = { '#2f6fd6': 'Blue', '#c0392b': 'Red', '#27ae60': 'Green', '
 // The leader's name typed in the menu: trimmed, at most LEADER_NAME_MAX letters, no control
 // characters. An empty name gives null: the empire's own leader (King Edric, Duchess Isolde...).
 const LEADER_NAME_MAX = 24;
+// The name of a player's clan or country, typed in the menu (same rules). Empty: the empire's name.
+function cleanRealmName(s) { return cleanLeaderName(s); }
 function cleanLeaderName(s) {
   if (typeof s !== 'string') return null;
   const n = s.replace(/[\u0000-\u001f\u007f<>]/g, '').replace(/\s+/g, ' ').trim().slice(0, LEADER_NAME_MAX).trim();

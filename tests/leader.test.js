@@ -42,3 +42,14 @@ test('the World Campaign uses the name, in its log and in battles', () => {
   const old = new S.World({ state: { ...w.s, leaders: undefined } });
   assert.strictEqual(old.leaderOf(0), S.EMPIRES.aldermark.leader);
 });
+
+test('each player can have a clan or country name; empty means the empire\'s own', () => {
+  const g = new S.Game({ seed: 3, empires: ['aldermark', 'valmont', 'aldermark'], titles: ['  House  Ashford ', null, ''], ai: [false, true, true] });
+  assert.strictEqual(g.realmName(0), 'House Ashford');
+  assert.strictEqual(g.realmName(1), S.EMPIRES.valmont.name);
+  assert.strictEqual(g.playerName(2), S.EMPIRES.aldermark.name);
+  g.forfeit(0, 'test');
+  const back = S.decodeGame(S.encodeGame(g));
+  assert.strictEqual(back.realmName(0), 'House Ashford');
+  assert.strictEqual(S.describeSave(g, 0).title, 'House Ashford');
+});

@@ -555,7 +555,7 @@ class Game {
       id, entity: 'unit', type, def, mount, owner: pid, x, y, hp: def.hp, maxHp: def.hp,
       radius: def.siege ? 16 : def.tags.includes('cavalry') || def.horse ? 10 : 7, order: null, path: [], finalPoint: null,
       carry: { res: null, amount: 0 }, cooldown: 0, scanT: Math.random() * 0.5, repathT: 0,
-      facing: 1, moving: false, anim: Math.random() * 10, lastHit: -99, attackAnim: 0,
+      facing: 1, moving: false, anim: Math.random() * 10, lastHit: -99, attackAnim: 0, stance: DEFAULT_STANCE,
     };
     // The workforce is men and women in turn.
     if (def.worker) { const p = this.players[pid]; u.female = (p.workers = (p.workers || 0) + 1) % 2 === 0; }
@@ -2005,13 +2005,17 @@ class Game {
     if (!o) return this.idle(u, dt);
     switch (o.type) {
       case 'move':
-        if (this.follow(u, dt)) { if (o.face) u.facing = o.face; u.order = null; }
+        if (this.follow(u, dt)) {
+          if (o.face) u.facing = o.face;
+          // Back to work after getting out of harm's way.
+          if (o.resume) this.setOrder(u, o.resume); else u.order = null;
+        }
         break;
       case 'attackMove': {
         u.scanT -= dt;
-        if (u.scanT <= 0) {
+        if (u.scanT <= 0 && this.stanceOf(u) !== 'evasive') {
           u.scanT = 0.4;
-          const t = this.findEnemy(u, Math.max(u.def.sight, u.def.siege ? u.def.range : 0) * TILE);
+          const t = this.findEnemy(u, (this.stanceOf(u) === 'aggressive' ? this.engageRadius(u) : Math.max(u.def.sight, u.def.siege ? u.def.range : 0)) * TILE);
           if (t) { const resume = o; this.setOrder(u, { type: 'attack', target: t, resume }); break; }
         }
         if (this.follow(u, dt)) u.order = null;
@@ -2036,10 +2040,83 @@ class Game {
     u.scanT -= dt;
     if (u.scanT > 0) return;
     u.scanT = 0.5;
-    if (u.def.worker || u.def.horse) return;
+    const stance = this.stanceOf(u);
+    if (stance === 'evasive') {
+      const threat = this.findThreat(u, EVADE_RANGE * TILE);
+      if (threat) this.flee(u, threat);
+      return;
+    }
+    if (u.def.horse || (u.def.worker && stance !== 'aggressive')) return;
     if (u.def.siege && u.mode !== 'attack') return; // packed up: it waits for orders
-    const t = this.findEnemy(u, Math.max(u.def.sight, u.def.siege ? u.def.range : 0) * TILE);
-    if (t) this.setOrder(u, { type: 'attack', target: t, auto: { x: u.x, y: u.y } });
+    const t = this.findEnemy(u, this.engageRadius(u) * TILE);
+    if (t) this.setOrder(u, { type: 'attack', target: t, auto: this.chaseFrom(u) });
+  }
+
+  // ---------- attack modes ----------
+  stanceOf(u) { return u.stance || DEFAULT_STANCE; }
+  // How far off (in tiles) a unit goes for an enemy it was not told to attack.
+  engageRadius(u) {
+    if (u.def.siege) return Math.max(u.def.sight, u.def.range);
+    if (this.stanceOf(u) === 'aggressive') return Math.max(u.def.sight, u.def.range) + AGGRESSIVE_REACH;
+    return Math.min(u.def.sight, Math.max(CAUTIOUS_ENGAGE, u.def.range + 0.5));
+  }
+  // Where a fight the unit started by itself began, and how far from there it may follow.
+  chaseFrom(u) {
+    const tiles = this.stanceOf(u) === 'aggressive' ? u.def.sight + AGGRESSIVE_CHASE : CAUTIOUS_CHASE;
+    return { x: u.x, y: u.y, leash: tiles * TILE };
+  }
+  // The nearest armed enemy unit within radius (pixels).
+  findThreat(u, radius) {
+    let best = null, bd = radius;
+    this.forEntitiesNear(u.x, u.y, radius + TILE, (e) => {
+      if (e.dead || e.entity !== 'unit' || e.def.horse || !this.isEnemy(u.owner, e.owner)) return;
+      if (e.def.worker && !(e.order && e.order.type === 'attack')) return;
+      const d = this.edgeDist(u, e);
+      if (d <= bd) { bd = d; best = e; }
+    });
+    return best;
+  }
+  // Step away from a danger, straight back or off to a side, then take up \"resume\" again.
+  flee(u, from, resume = null) {
+    if (u.def.siege) return;
+    const away = Math.atan2(u.y - from.y, u.x - from.x);
+    for (const turn of [0, 0.8, -0.8, 1.6, -1.6]) {
+      const x = clamp(u.x + Math.cos(away + turn) * EVADE_STEP * TILE, 4, this.map.w * TILE - 4);
+      const y = clamp(u.y + Math.sin(away + turn) * EVADE_STEP * TILE, 4, this.map.h * TILE - 4);
+      if (!Pathfinder.passable(this.map, Math.floor(x / TILE), Math.floor(y / TILE)) || dist(x, y, u.x, u.y) < 2 * TILE) continue;
+      this.setOrder(u, { type: 'move', x, y, resume });
+      return;
+    }
+  }
+  // What a unit does when an enemy strikes it, going by its attack mode.
+  struck(u, attacker) {
+    if (u.def.siege || u.inside || attacker.dead || attacker.x === undefined) return;
+    const o = u.order, working = !!o && (o.type === 'gather' || o.type === 'return' || o.type === 'build' || o.type === 'haul');
+    const stance = this.stanceOf(u);
+    if (stance === 'evasive') {
+      if (!o || working) this.flee(u, attacker, o);
+      return;
+    }
+    if (u.def.horse || attacker.entity !== 'unit') return;
+    const free = !o || (o.type === 'move' && this.players[u.owner].ai);
+    // Villagers carry on working unless they are told to be aggressive.
+    if (u.def.worker ? stance !== 'aggressive' || !(free || working) : !free) return;
+    const auto = this.chaseFrom(u);
+    // Go after whoever is doing the hurting, even from a little further off, but no more than that.
+    if (stance === 'cautious') auto.leash = Math.max(auto.leash, Math.min(this.edgeDist(u, attacker) + 2 * TILE, (u.def.sight + 4) * TILE));
+    this.setOrder(u, { type: 'attack', target: attacker, auto, resume: u.def.worker && working ? o : undefined });
+  }
+  cmdStance(units, stance) {
+    if (!Object.hasOwn(STANCES, stance)) return;
+    for (const u of this.withSquads(units)) {
+      u.stance = stance;
+      u.scanT = 0;
+      const o = u.order;
+      if (!o || o.type !== 'attack' || !(o.auto || o.resume)) continue;
+      // Break off, or rein in, a fight the unit had picked for itself.
+      if (stance === 'evasive') this.setOrder(u, o.resume || null);
+      else if (o.auto) o.auto.leash = this.chaseFrom(u).leash;
+    }
   }
 
   // Nearest enemy unit (preferring armed ones) or building within radius.
@@ -2063,15 +2140,22 @@ class Game {
     if (!t || t.dead || t.inside || (t.owner !== undefined && !this.isEnemy(u.owner, t.owner)) || (t.entity === 'node' && !(t.hp > 0))) {
       if (o.resume) { this.setOrder(u, o.resume); return; }
       // Look for the next enemy nearby before giving up.
-      const next = this.findEnemy(u, u.def.sight * TILE);
-      if (next && !u.def.worker) { o.target = next; u.path = []; return; }
+      const stance = this.stanceOf(u);
+      const radius = stance === 'aggressive' || o.auto ? this.engageRadius(u) : stance === 'evasive' ? 0 : u.def.sight;
+      const next = radius && this.findEnemy(u, radius * TILE);
+      if (next && (!u.def.worker || stance === 'aggressive')) {
+        o.target = next; u.path = [];
+        // What he goes for next was not ordered, so he does not follow it to the ends of the earth.
+        if (!o.auto) o.auto = this.chaseFrom(u);
+        return;
+      }
       if (o.auto) { this.setOrder(u, { type: 'move', x: o.auto.x, y: o.auto.y }); return; }
       u.order = null;
       return;
     }
     // Auto-acquired targets are not chased forever.
-    if (o.auto && dist(u.x, u.y, o.auto.x, o.auto.y) > (u.def.sight + 4) * TILE) {
-      this.setOrder(u, { type: 'move', x: o.auto.x, y: o.auto.y });
+    if (o.auto && dist(u.x, u.y, o.auto.x, o.auto.y) > (o.auto.leash || (u.def.sight + 4) * TILE)) {
+      this.setOrder(u, o.resume || { type: 'move', x: o.auto.x, y: o.auto.y });
       return;
     }
     const range = u.def.range * TILE + 4;
@@ -2194,11 +2278,7 @@ class Game {
       this.events.push({ type: 'alert', owner: owner.id, x: target.x, y: target.y });
     }
     if (target.hp <= 0) { this.kill(target, attacker); return; }
-    // Idle soldiers fight back; peasants keep working.
-    if (target.entity === 'unit' && !target.def.worker && !target.def.horse && !target.def.siege && attacker && attacker.entity === 'unit' && !attacker.dead &&
-        (!target.order || target.order.type === 'move' && this.players[target.owner].ai)) {
-      this.setOrder(target, { type: 'attack', target: attacker, auto: { x: target.x, y: target.y } });
-    }
+    if (target.entity === 'unit' && attacker && attacker.owner !== undefined) this.struck(target, attacker);
     const ai = this.ais[target.owner];
     if (ai && attacker && attacker.entity === 'unit') ai.onAttacked(target, attacker);
   }

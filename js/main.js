@@ -14,6 +14,7 @@ function localCommands(game, pid) {
     smart: (units, x, y, target) => game.cmdSmart(pid, units, x, y, target),
     move: (units, x, y, am, face) => game.cmdMove(units, x, y, am, face),
     stop: (units) => game.cmdStop(units),
+    stance: (units, s) => game.cmdStance(units, s),
     dismount: (units) => game.cmdDismount(units),
     shelter: (units, b) => game.cmdShelter(units, b),
     leave: (b) => game.cmdLeave(b),

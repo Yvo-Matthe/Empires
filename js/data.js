@@ -382,6 +382,22 @@ const BUILDINGS = {
   },
 };
 
+// Attack modes: how a unit behaves around enemies when nothing else was ordered. Every new
+// unit is Cautious. Orders from the player are always carried out, whatever the mode.
+const STANCES = {
+  evasive: { name: 'Evasive', icon: '🕊️', desc: 'Never picks a fight. Backs away from enemies and attacks, and carries on with its orders.' },
+  cautious: { name: 'Cautious', icon: '🛡️', desc: 'Fights enemies that come close or strike it, without chasing them far. Villagers keep working.' },
+  aggressive: { name: 'Aggressive', icon: '⚔️', desc: 'Seeks out any enemy it sees and keeps after it. Villagers fight too.' },
+};
+const DEFAULT_STANCE = 'cautious';
+// Distances in tiles.
+const CAUTIOUS_ENGAGE = 4; // a cautious soldier goes for enemies this close (archers: anything in range)
+const CAUTIOUS_CHASE = 5; // and follows them this far from where he stood
+const AGGRESSIVE_REACH = 2; // an aggressive one looks this far beyond his sight
+const AGGRESSIVE_CHASE = 14; // and follows this much further than his sight
+const EVADE_RANGE = 4; // an idle evasive unit moves off when an armed enemy gets this close
+const EVADE_STEP = 5;
+
 // A House or Big House (BUILDINGS.x.upgrade) grows into the next building once `workers`
 // villagers have gone inside; they are used up when it is done, `time` seconds later.
 

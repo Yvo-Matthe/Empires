@@ -198,6 +198,12 @@ if it has a unique unit).
   stood, hurting every enemy close by; they wreck buildings but cannot hit enemies within 3 tiles.
   The engine takes no population of its own. The computer staffs its workshops, builds, crews and
   hitches catapults and uses them too.
+- **Attack modes:** every unit is in one of three modes, set with the buttons beside the unit panel
+  or with `G`; new units are **Cautious**. **Evasive** units never pick a fight: they back away from
+  enemies and attacks and carry on with their orders. **Cautious** soldiers fight enemies that come
+  close or strike them, without chasing them far; villagers keep working. **Aggressive** units go
+  after any enemy they see and keep at it, villagers too. Your own move and attack orders are
+  carried out in every mode.
 - **Victory:** kill the enemy leader (or destroy everything they have). When a leader dies, that
   player's realm crumbles. In team games the last team standing wins.
 
@@ -212,6 +218,7 @@ if it has a unique unit).
 | `Shift` while placing | Place several buildings |
 | `Shift` + train button | Queue 5 units at once (a building's queue holds up to 10) |
 | `H` / `L` / `.` | Select Town Center / leader / next idle villager |
+| `G` | Attack mode of the selected units: Evasive, Cautious, Aggressive |
 | `M` | Realm: switch between the view of the whole realm and the close-up view |
 | `Ctrl+1-9`, `1-9` | Assign / select control group (double-tap to jump) |
 | `Del`, `Esc`, `P` | Delete selection, cancel, pause / menu |

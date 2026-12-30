@@ -85,3 +85,14 @@ test('a hurt elephant is saved and loaded with its health', () => {
   const b2 = g2.map.nodes.find((n) => n.id === beast.id);
   assert.strictEqual(b2.hp, hp);
 });
+
+test('a hurt boar or elephant stands its ground instead of wandering off', () => {
+  const g = new S.Game({ seed: 5, ai: [false, false] });
+  const hurt = g.herd().filter((n) => n.kind === 'boar' || n.kind === 'elephant');
+  assert.ok(hurt.length, 'boars or elephants on the map');
+  for (const n of hurt) n.hp = n.maxHp - 1;
+  const start = new Map(hurt.map((n) => [n, [n.tx, n.ty]]));
+  run(g, 90);
+  const moved = hurt.filter((n) => n.tx !== start.get(n)[0] || n.ty !== start.get(n)[1]);
+  assert.strictEqual(moved.length, 0, `${moved.length} hurt animals walked away`);
+});

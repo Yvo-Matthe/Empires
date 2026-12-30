@@ -119,7 +119,7 @@ function buildMenu() {
   $('cmp-continue').onclick = () => { const st = loadCampaignSave(); if (st) openCampaign(new World({ state: st, humans: [0] }), {}); };
   $('cmp-over-menu').onclick = () => { $('cmp-over').classList.add('hidden'); leaveCampaign(); };
   refreshContinue();
-  $('mp-create').onclick = () => mpConnect({ t: 'create', startPreset: readStartForces().preset, start: readStartForces().start, maxPop: $('max-pop').value, fog: $('fog-mode').value, cheats: !!App.cheats });
+  $('mp-create').onclick = () => mpConnect({ t: 'create', startPreset: readStartForces().preset, start: readStartForces().start, maxPop: $('max-pop').value, fog: $('fog-mode').value, resources: $('res-level').value, cheats: !!App.cheats });
   $('mp-create-world').onclick = () => mpConnect({ t: 'createWorld', year: $('mp-year').value, difficulty: $('mp-world-difficulty').value });
   $('mp-join').onclick = () => mpConnect({ t: 'join', code: $('mp-code').value });
   $('mp-start').onclick = () => App.net && App.net.send({ t: 'start' });
@@ -305,6 +305,7 @@ function startSinglePlayer() {
     ...localPlayers(),
     difficulty: $('difficulty').value,
     fog: $('fog-mode').value,
+    resources: $('res-level').value,
     cheats: App.cheats,
   });
   launch(game, 0, localCommands(game, 0), 'sp');
@@ -322,6 +323,7 @@ function startRealm() {
         seed: Math.floor(Math.random() * 1e9), ...localPlayers(), difficulty: $('realm-difficulty').value,
         realm: { size: realmSize($('realm-size').value), yearLen: yearLength($('realm-year').value) },
         fog: $('fog-mode').value,
+        resources: $('res-level').value,
         cheats: App.cheats,
       });
       launch(game, 0, localCommands(game, 0), 'sp');
@@ -523,6 +525,7 @@ function renderLobby() {
     showCheats(App.cheats, false);
     setStartForces($('start-preset').value, readStartForces().start, false);
     setFog($('fog-mode').value, false);
+    setResourceLevel($('res-level').value, false);
     setPopLimit(App.local.maxPop, App.local.separate, false);
     return;
   }
@@ -587,6 +590,7 @@ function renderLobby() {
   setStartForces(l.startPreset || 'standard', l.start, !App.host);
   setPopLimit(l.maxPop, l.separate, !App.host);
   setFog(l.fog, !App.host);
+  setResourceLevel(l.resources, !App.host);
   showCheats(l.cheats, !App.host);
   $('mp-host-tools').classList.toggle('hidden', !App.host);
   $('mp-add-ai').disabled = l.players.length >= l.max;
@@ -625,6 +629,7 @@ function initStartForces() {
   $('start-custom').querySelectorAll('input').forEach((inp) => { inp.onchange = changed; });
   initPopLimit();
   initFog();
+  initResourceLevel();
   App.tab = 'realm';
   showStartForces();
 }
@@ -835,6 +840,24 @@ function setFog(fog, locked) {
   $('fog-hint').textContent = FOG_MODES[fog].hint;
   $('fog-mode').disabled = locked;
 }
+// How rich the map is (RESOURCE_LEVELS): very low to very high.
+function initResourceLevel() {
+  $('res-level').innerHTML = Object.entries(RESOURCE_LEVELS).map(([k, r]) => `<option value="${k}">${r.name}</option>`).join('');
+  let saved = null;
+  try { saved = localStorage.getItem('empires.resources'); } catch { /* storage unavailable */ }
+  setResourceLevel(saved, false);
+  $('res-level').onchange = () => {
+    setResourceLevel($('res-level').value, false);
+    try { localStorage.setItem('empires.resources', $('res-level').value); } catch { /* storage unavailable */ }
+    if (App.net && App.lobby && App.host) App.net.send({ t: 'resources', resources: $('res-level').value });
+  };
+}
+function setResourceLevel(r, locked) {
+  r = cleanResourceLevel(r);
+  $('res-level').value = r;
+  $('res-hint').textContent = RESOURCE_LEVELS[r].hint;
+  $('res-level').disabled = locked;
+}
 function fillStartInputs(f) {
   $('start-custom').querySelectorAll('input').forEach((inp) => {
     const k = inp.dataset.k;
@@ -876,7 +899,7 @@ function showStartForces() {
 function escapeHtml(s) { return String(s).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`); }
 
 function mpStart(m) {
-  const game = new Game({ seed: m.seed, empires: m.empires, ai: m.ai, teams: m.teams, difficulty: m.difficulty, viewer: m.you, battle: m.battle, realm: m.realm, start: m.start, maxPop: m.maxPop, fog: m.fog, colors: m.colors, leaders: m.leaders, titles: m.titles, cheats: m.cheats });
+  const game = new Game({ seed: m.seed, empires: m.empires, ai: m.ai, teams: m.teams, difficulty: m.difficulty, viewer: m.you, battle: m.battle, realm: m.realm, start: m.start, maxPop: m.maxPop, fog: m.fog, resources: m.resources, colors: m.colors, leaders: m.leaders, titles: m.titles, cheats: m.cheats });
   game.ais = game.players.map(() => null); // the server plays the AI players
   game.battleName = m.battleName;
   $('cmp-battle').classList.add('hidden');

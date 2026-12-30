@@ -39,9 +39,14 @@ test('two players can create, join and play a room', async (t) => {
   assert.match(lobby.code, /^[A-Z]{4}$/);
   b.send({ t: 'join', code: lobby.code, name: 'Guest', empire: 'valmont' });
   await a.next('lobby', (m) => m.players.length === 2);
+  // Only the host sets how rich the map is; everyone gets the same setting.
+  b.send({ t: 'resources', resources: 'verylow' });
+  a.send({ t: 'resources', resources: 'high' });
+  await b.next('lobby', (m) => m.resources === 'high');
   a.send({ t: 'start' });
   const [sa, sb] = await Promise.all([a.next('start'), b.next('start')]);
   assert.strictEqual(sa.seed, sb.seed);
+  assert.deepStrictEqual([sa.resources, sb.resources], ['high', 'high']);
   assert.deepStrictEqual([sa.you, sb.you], [0, 1]);
 
   const snap = await b.next('snap');

@@ -571,6 +571,17 @@ const FOG_MODES = {
 };
 function cleanFog(f) { return Object.hasOwn(FOG_MODES, f) ? f : 'explore'; }
 
+// How rich the map is, chosen before the game starts. Every resource on the map (trees, berry
+// bushes, deer, fish, stone, gold and iron) holds this many times its usual amount.
+const RESOURCE_LEVELS = {
+  verylow: { name: 'Very low', scale: 0.25, hint: 'Almost nothing to gather: every tree, mine, bush, deer and shoal holds a quarter of the usual.' },
+  low: { name: 'Low', scale: 0.5, hint: 'Every resource on the map holds half the usual amount.' },
+  medium: { name: 'Medium', scale: 1, hint: 'The usual amount of every resource.' },
+  high: { name: 'High', scale: 2, hint: 'Every resource on the map holds twice the usual amount.' },
+  veryhigh: { name: 'Very high', scale: 4, hint: 'A very rich land: every resource on the map holds four times the usual amount.' },
+};
+function cleanResourceLevel(r) { return Object.hasOwn(RESOURCE_LEVELS, r) ? r : 'medium'; }
+
 // Population limit chosen before the game starts, for everyone or for each player apart.
 // Houses, Town Centers and Castles still give the room; this is the most they can give.
 const POP_LIMITS = [10, 25, 50, 75, 100, 150, 200, 250, 300, 400, 500, 750, 1000, 1500, 2000, 3000, 4000];

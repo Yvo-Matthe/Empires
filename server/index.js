@@ -213,7 +213,7 @@ function broadcast(room, msg) { const s = JSON.stringify(msg); for (const p of r
 function roomState(room) {
   broadcast(room, {
     t: 'lobby', code: room.code, difficulty: room.difficulty, max: MAX_PLAYERS, locked: !!room.password, map: room.map, year: room.year,
-    startPreset: room.startPreset, start: room.start, maxPop: room.maxPop, separate: !!room.separate, fog: room.fog, cheats: !!room.cheats,
+    startPreset: room.startPreset, start: room.start, maxPop: room.maxPop, separate: !!room.separate, fog: room.fog, resources: room.resources, cheats: !!room.cheats,
     players: room.players.map((p) => ({ name: p.name, empire: p.empire, team: p.team, ai: !!p.ai, color: p.color || null, leader: p.leader || null, setup: playerSetup(room, p) })),
   });
   room.players.forEach((p, i) => send(p.ws, { t: 'you', slot: i, host: p.ws === room.host }));
@@ -265,14 +265,14 @@ function startRoom(room) {
   const setups = room.players.map((p) => playerSetup(room, p));
   const start = room.separate ? setups.map((x) => x.start) : room.start;
   const maxPop = room.separate ? setups.map((x) => x.maxPop) : room.maxPop;
-  const fog = room.fog, cheats = !!room.cheats;
-  const game = new S.Game({ seed, empires, teams, ai, difficulty: room.difficulty, viewer: -1, realm, start, maxPop, fog, colors, leaders, cheats });
+  const fog = room.fog, resources = room.resources, cheats = !!room.cheats;
+  const game = new S.Game({ seed, empires, teams, ai, difficulty: room.difficulty, viewer: -1, realm, start, maxPop, fog, resources, colors, leaders, cheats });
   game.players.forEach((p, i) => { p.name = names[i]; });
   room.match = new Match(game);
   room.players.forEach((p, i) => {
     p.slot = i;
     if (p.ws) room.match.seat(p.ws, i);
-    send(p.ws, { t: 'start', seed, empires, names, teams, ai, difficulty: room.difficulty, you: i, realm, start, maxPop, fog, colors, leaders, cheats });
+    send(p.ws, { t: 'start', seed, empires, names, teams, ai, difficulty: room.difficulty, you: i, realm, start, maxPop, fog, resources, colors, leaders, cheats });
   });
   room.match.start();
 }
@@ -358,6 +358,9 @@ function roomMessage(ws, room, m) {
     }
     case 'cheats':
       if (isHost && !room.match) { room.cheats = !!m.on; roomState(room); }
+      break;
+    case 'resources':
+      if (isHost && !room.match && Object.hasOwn(S.RESOURCE_LEVELS, m.resources)) { room.resources = m.resources; roomState(room); }
       break;
     case 'fog':
       if (isHost && !room.match && Object.hasOwn(S.FOG_MODES, m.fog)) { room.fog = m.fog; roomState(room); }
@@ -571,7 +574,7 @@ wss.on('connection', (ws, req) => {
     switch (m.t) {
       case 'create': {
         leaveAll(ws);
-        const r = { kind: 'room', code: newCode(), players: [], match: null, host: ws, difficulty: 'normal', map: 'skirmish', year: 'long', startPreset: 'standard', start: null, fog: S.cleanFog(m.fog), cheats: !!m.cheats,
+        const r = { kind: 'room', code: newCode(), players: [], match: null, host: ws, difficulty: 'normal', map: 'skirmish', year: 'long', startPreset: 'standard', start: null, fog: S.cleanFog(m.fog), resources: S.cleanResourceLevel(m.resources), cheats: !!m.cheats,
           password: hashPassword(cleanPassword(m.password)) };
         setForces(r, m.startPreset, m.start);
         r.maxPop = S.cleanMaxPop(m.maxPop);

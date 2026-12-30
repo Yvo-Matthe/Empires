@@ -14,7 +14,7 @@ Total War, alone or with friends. Every player has a **leader**; if the leader d
 
 ## Play
 
-**On Windows, the easy way:** download `Empires-<version>.exe` from the [latest release](https://github.com/Yvo-Matthe/Empires/releases/latest) and double-click it. Nothing else
+**On Windows, the easy way:** download `Empires-<version>.zip` from the [latest release](https://github.com/Yvo-Matthe/Empires/releases/latest), right-click it, choose **Extract All...** and double-click `Empires.exe`. Nothing else
 needs installing. It opens the game in its own window and runs the game server inside, so single
 player, the world campaign and hosting multiplayer all just work. The first time, Windows may show
 "Windows protected your PC" (the program isn't signed): press **More info** > **Run anyway**. When it

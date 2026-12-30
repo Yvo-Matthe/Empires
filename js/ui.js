@@ -57,7 +57,7 @@ class UI {
       const mine = ev.votes[this.player];
       this.message(`🗳️ The World Council of ${ev.year} has met: you have ${mine} of ${ev.total} votes, ${ev.need} are needed.`, ev.winTeam === null ? '' : 'good');
     } else if (ev.type === 'cheat') {
-      const what = `+${ev.amount} ${RES_ICON[ev.res]} ${ev.res}`;
+      const what = ev.res === 'all' ? `+${ev.amount} of every resource` : `+${ev.amount} ${RES_ICON[ev.res]} ${ev.res}`;
       if (ev.owner === this.player) this.message(`🪄 Cheat code ${ev.code}: ${what}!`, 'good');
       else this.message(`🪄 ${this.ownerName(ev.owner)} used a cheat code: ${what}.`, 'warn');
     } else if (ev.type === 'impact') {

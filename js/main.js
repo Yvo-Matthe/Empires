@@ -231,7 +231,7 @@ function showCheats(on, locked) {
   $('cheats').checked = !!on;
   $('cheats').disabled = locked;
   $('cheats-hint').textContent = locked ? `The host has turned cheat codes ${on ? 'on' : 'off'} for this game.`
-    : `In the game press Enter and type foodstock, woodstock, stonestock, goldstock or ironstock: +${CHEAT_AMOUNT} of it.`;
+    : `In the game press Enter and type foodstock, woodstock, stonestock, goldstock or ironstock: +${CHEAT_AMOUNT} of it; devall: +${CHEAT_ALL_AMOUNT} of everything.`;
 }
 function showLeaderName() {
   if ($('leader-name')) $('leader-name').placeholder = EMPIRES[App.empire].leader;

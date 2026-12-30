@@ -459,9 +459,11 @@ function cleanLeaderName(s) {
 }
 
 // Cheat codes, typed in the chat (Enter) when "Enable cheat codes" is ticked in the menu
-// (in multiplayer the host decides for the whole room). Each gives CHEAT_AMOUNT of one resource.
-const CHEAT_CODES = { foodstock: 'food', woodstock: 'wood', stonestock: 'stone', goldstock: 'gold', ironstock: 'iron' };
+// (in multiplayer the host decides for the whole room). Each gives CHEAT_AMOUNT of one resource;
+// devall ('all') gives CHEAT_ALL_AMOUNT of every resource.
+const CHEAT_CODES = { foodstock: 'food', woodstock: 'wood', stonestock: 'stone', goldstock: 'gold', ironstock: 'iron', devall: 'all' };
 const CHEAT_AMOUNT = 1000;
+const CHEAT_ALL_AMOUNT = 10000;
 // The resource a chat line asks for, or null when it is no cheat code (any case, spaces trimmed).
 function cheatCode(text) {
   const k = typeof text === 'string' ? text.trim().toLowerCase() : '';

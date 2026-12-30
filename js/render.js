@@ -952,6 +952,30 @@ class Renderer {
     return { x0: Math.min(...cs.map((q) => q.x)), x1: Math.max(...cs.map((q) => q.x)), y0: b.def.walkable ? topG : top, y1: bot };
   }
 
+  // Is the screen point m on the building itself: on its ground, or on its walls and roof?
+  // The box above is wider than the picture, and would cover a farm that shows past a roof.
+  buildingHit(b, m) {
+    const box = this.buildingScreenBox(b);
+    if (m.x < box.x0 || m.x > box.x1 || m.y < box.y0 || m.y > box.y1) return false;
+    const w = this.toWorld(m.x, m.y);
+    if (w.x >= b.x0 && w.x < b.x1 && w.y >= b.y0 && w.y < b.y1) return true;
+    const model = !b.def.walkable && BUILDING_MODELS[b.type];
+    if (b.def.walkable || (!b.complete && b.progress <= 0.02)) return false; // flat on the ground
+    if (!model) return true;
+    // Draw the model into a single pixel placed under the pointer and see if it gets painted
+    // (the soft shadow is too faint to count).
+    if (!this.hitCtx) {
+      const cv = document.createElement('canvas');
+      cv.width = cv.height = 1;
+      this.hitCtx = cv.getContext('2d', { willReadFrequently: true });
+    }
+    const c = this.hitCtx, p = this.game.players[b.owner];
+    c.setTransform(1, 0, 0, 1, 0, 0);
+    c.clearRect(0, 0, 1, 1);
+    model.draw(new IsoPainter(this, c, b, b.complete ? 1 : b.progress, m.x, m.y), b.x1 - b.x0, p.color, p.trim, b);
+    return c.getImageData(0, 0, 1, 1).data[3] > 128;
+  }
+
   // Where a standing building's front picture goes: its bottom middle sits near the front corner
   // of its diamond, widened to the diamond's width.
   buildingTransform(c, b) {

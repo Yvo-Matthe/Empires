@@ -21,8 +21,10 @@ function b3Shade(color, k) {
 }
 
 class IsoPainter {
-  constructor(renderer, c, b, rise = 1) {
+  // (ox, oy) is the screen point that lands on the canvas's own origin; picking uses it.
+  constructor(renderer, c, b, rise = 1, ox = 0, oy = 0) {
     this.r = renderer; this.c = c; this.b = b;
+    this.ox = ox; this.oy = oy;
     this.z = renderer.cam.zoom;
     this.rise = rise; // 0..1 while the building goes up
     const [r0, r1, r2, r3] = renderer.rotMatrix();
@@ -31,7 +33,7 @@ class IsoPainter {
   // Screen point of footprint point (x, y) at height h.
   p(x, y, h = 0) {
     const q = this.r.toScreen(this.b.x0 + x, this.b.y0 + y);
-    return [q.x, q.y - h * B3_HEIGHT * this.rise * this.z];
+    return [q.x - this.ox, q.y - h * B3_HEIGHT * this.rise * this.z - this.oy];
   }
   // Which way a world direction points on the turned view: [rx, ry].
   turn(nx, ny) { const R = this.R; return [R[0] * nx + R[1] * ny, R[2] * nx + R[3] * ny]; }

@@ -15,7 +15,8 @@ test('cheat codes are recognised in any case, other text is not', () => {
   assert.strictEqual(S.cheatCode('  WoodStock '), 'woodstock');
   assert.strictEqual(S.cheatCode('gold stock'), null);
   assert.strictEqual(S.cheatCode('hello'), null);
-  assert.deepStrictEqual(Object.values(S.CHEAT_CODES).sort(), ['food', 'gold', 'iron', 'stone', 'wood']);
+  assert.deepStrictEqual(Object.values(S.CHEAT_CODES).sort(), ['all', 'food', 'gold', 'iron', 'stone', 'wood']);
+  assert.strictEqual(S.cheatCode('DevAll'), 'devall');
 });
 
 test('each code gives 1000 of its resource, only when the game allows cheats', () => {
@@ -26,11 +27,17 @@ test('each code gives 1000 of its resource, only when the game allows cheats', (
 
   const g = new S.Game({ seed: 4, empires: ['aldermark', 'valmont'], cheats: true });
   for (const [code, res] of Object.entries(S.CHEAT_CODES)) {
+    if (res === 'all') continue;
     const was = g.players[0].res[res];
     assert.ok(g.cmdCheat(0, code).ok);
     assert.strictEqual(g.players[0].res[res], was + S.CHEAT_AMOUNT);
   }
   assert.strictEqual(S.CHEAT_AMOUNT, 1000);
+  // devall: 10000 of every resource.
+  const had = { ...g.players[0].res };
+  assert.ok(g.cmdCheat(0, 'devall').ok);
+  for (const r of ['food', 'wood', 'stone', 'gold', 'iron']) assert.strictEqual(g.players[0].res[r], had[r] + 10000);
+  assert.ok(g.events.some((e) => e.type === 'cheat' && e.code === 'devall' && e.res === 'all' && e.amount === 10000));
   assert.ok(g.events.some((e) => e.type === 'cheat' && e.owner === 0 && e.res === 'iron'));
   assert.ok(g.cmdCheat(0, 'nonsense').error);
   // Saved with the game.

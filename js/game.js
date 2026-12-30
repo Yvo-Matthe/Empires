@@ -1705,10 +1705,10 @@ class Game {
     const code = cheatCode(text), p = this.players[pid];
     if (!code || !p || p.neutral || p.defeated) return { error: 'That is not a cheat code' };
     if (!this.cheats) return { error: 'Cheat codes are off in this game' };
-    const res = CHEAT_CODES[code];
-    p.res[res] += CHEAT_AMOUNT;
-    this.events.push({ type: 'cheat', owner: pid, code, res, amount: CHEAT_AMOUNT });
-    return { ok: true, res, amount: CHEAT_AMOUNT };
+    const res = CHEAT_CODES[code], amount = res === 'all' ? CHEAT_ALL_AMOUNT : CHEAT_AMOUNT;
+    for (const r of res === 'all' ? RESOURCES : [res]) p.res[r] += amount;
+    this.events.push({ type: 'cheat', owner: pid, code, res, amount });
+    return { ok: true, res, amount };
   }
 
   cmdDelete(e) {

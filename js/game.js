@@ -2522,8 +2522,8 @@ class Game {
     for (const n of list) {
       if (n.dead) { gone = true; continue; }
       if (n.hx === undefined) { n.hx = n.tx; n.hy = n.ty; n.restT = rng() * DEER.rest[1]; }
-      // Shot (some meat taken) or a hunter close by: it stays put.
-      if (n.amount < (n.full || NODE_AMOUNT.deer) || n.heldUntil > this.time) continue;
+      // Shot (some meat taken), hurt, or a hunter close by: it stays put.
+      if (n.amount < (n.full || NODE_AMOUNT[n.kind]) || n.hp < n.maxHp || n.heldUntil > this.time) continue;
       if (n.x !== (n.tx + 0.5) * TILE || n.y !== (n.ty + 0.5) * TILE) continue; // still walking
       n.restT -= dt;
       if (n.restT > 0) continue;

@@ -6,7 +6,10 @@
 
 // Buildings stand this much taller than their footprint numbers say, so a door fits a person
 // and a wall is a storey high next to the 3D figures (js/units3d.js).
-const B3_HEIGHT = 1.7;
+const B3_HEIGHT = 1.3;
+// Doors and windows are drawn this much bigger, and not stretched by B3_HEIGHT, so they keep
+// their shape and a person fits through a door.
+const B3_DETAIL = 1.35;
 const B3_LIGHT = { left: 1, right: 0.74, top: 1.12 }; // brightness of faces turned left / right / up
 
 function b3Shade(color, k) {
@@ -198,18 +201,21 @@ class IsoPainter {
 // Wall details, drawn on a face with IsoPainter.onFace (u along the wall, v up, in pixels).
 const B3 = {
   door(c, u, w, hgt) {
+    w *= B3_DETAIL; hgt *= B3_DETAIL / B3_HEIGHT;
+    const arch = w / 3 / B3_HEIGHT;
     c.fillStyle = 'rgba(0,0,0,0.3)'; c.fillRect(u - w / 2 - 1.5, 0, w + 3, hgt + 1.5);
     c.fillStyle = '#3a2614'; c.fillRect(u - w / 2, 0, w, hgt);
-    c.beginPath(); c.ellipse(u, hgt, w / 2, w / 3, 0, 0, Math.PI); c.fill();
+    c.beginPath(); c.ellipse(u, hgt, w / 2, arch, 0, 0, Math.PI); c.fill();
     c.strokeStyle = 'rgba(0,0,0,0.35)'; c.lineWidth = 0.8;
     for (let k = -w / 2 + w / 3; k < w / 2 - 1; k += w / 3) { c.beginPath(); c.moveTo(u + k, 0); c.lineTo(u + k, hgt); c.stroke(); }
   },
   window(c, u, v, w = 6, h = 6) {
+    w *= B3_DETAIL; h *= B3_DETAIL / B3_HEIGHT;
     c.fillStyle = '#2b2015'; c.fillRect(u - w / 2, v, w, h);
     c.fillStyle = 'rgba(255,214,130,0.55)'; c.fillRect(u - w / 2 + 1, v + 1, w - 2, h - 2);
     c.fillStyle = '#5a3f26'; c.fillRect(u - 0.4, v, 0.8, h); c.fillRect(u - w / 2, v + h / 2 - 0.4, w, 0.8);
   },
-  slit(c, u, v) { c.fillStyle = '#1e1810'; c.fillRect(u - 1, v, 2, 7); },
+  slit(c, u, v) { c.fillStyle = '#1e1810'; c.fillRect(u - 1.2, v, 2.4, 7 * B3_DETAIL / B3_HEIGHT); },
   beams(c, len, hgt, color = '#6b4a2b') {
     c.fillStyle = color;
     c.fillRect(0, hgt - 2.5, len, 2.5); c.fillRect(0, 0, len, 2);

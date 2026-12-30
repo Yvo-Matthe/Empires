@@ -14,7 +14,7 @@ class Game {
     // Realm mode (realm.js): one big seamless map with provinces, free towns and a yearly
     // World Council. realm = { size (tiles), yearLen (seconds) }.
     this.realm = realm ? { size: realm.size || 384, yearLen: realm.yearLen || 3600 } : null;
-    this.map = this.realm ? generateRealm(seed, { size: this.realm.size, players: empires.length }) : generateMap(seed);
+    this.map = this.realm ? generateRealm(seed, { size: this.realm.size, players: empires.length }) : generateMap(seed, empires.length);
     // Battle mode (from the world map): armies only, no economy. battle = { armies: [{ units: {type: n}, leader }] }
     this.battle = battle || null;
     // Population limit chosen in the menu: one number for everyone, or one per player.

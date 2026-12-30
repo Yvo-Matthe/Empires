@@ -100,7 +100,7 @@
           <span class="or">or</span>
           <input id="mp-code" maxlength="4" placeholder="CODE" class="code-input">
           <button id="mp-join">Join</button>
-          <div class="hint">A <b>battle room</b> is one real-time match for up to 4 players and AI. A <b>world</b> is a
+          <div class="hint">A <b>battle room</b> is one real-time match for up to 8 players and AI. A <b>world</b> is a
             campaign on the world map that keeps going between sessions: pick the same empire as a friend to rule it
             together (co-op), or the other empire to fight each other. To come back later, join with the same code and name.
             Set a <b>password</b> when you create a room or world so only the friends you give it to can join; they need it to rejoin too.</div>
@@ -122,7 +122,7 @@
             <label>Map <select id="mp-map"></select></label>
             <label id="mp-room-year-wrap">One game year lasts <select id="mp-room-year"></select></label>
           </div>
-          <div class="hint">Players on the same team are allies. Up to 4 players, humans and AI in any mix. A realm is one huge
+          <div class="hint">Players on the same team are allies. Up to 8 players, humans and AI in any mix. A realm is one huge
             seamless map with free towns to take and a World Council every year.</div>
           <button id="mp-start" class="primary">Start Battle</button>
           <span id="mp-wait" class="hint">Waiting for the host to start…</span>
@@ -131,6 +131,16 @@
         <div id="mp-status" class="status"></div>
       </div>
       <div id="start-forces" class="panel forces">
+        <div id="players-row" class="fog-row">
+          <label>Players <select id="player-count"
+            title="You and up to seven computer players. With more than four players the battle map is bigger; a Realm gives every player a capital of their own."></select></label>
+          <label>Teams <select id="team-mode"
+            title="Everyone against everyone, or two teams: you and the computer players next to you against the rest.">
+            <option value="ffa">Everyone against everyone</option>
+            <option value="two">Two teams</option>
+          </select></label>
+          <span id="players-hint" class="hint"></span>
+        </div>
         <label>Start with <select id="start-preset"
           title="Who stands by your Town Center when the game begins, besides your king. Every player, the computer too, starts the same unless you set each player apart."></select></label>
         <span id="start-hint" class="hint"></span>

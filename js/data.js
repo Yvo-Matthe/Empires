@@ -177,6 +177,13 @@ const MARKET = {
 const UNIT_SPEED = 0.85;
 
 // range is in tiles, measured edge to edge. speed in px/s (before UNIT_SPEED). bonus is extra damage vs a tag.
+// No emoji shows a wooden club, so the militia's icon is drawn here (it sits wherever an emoji would).
+const CLUB_ICON = '<svg class="svg-icon" viewBox="0 0 32 32" aria-hidden="true">' +
+  '<path d="M2 26 12 15C12 7 17 1 24 2s8 8 6 13-9 7-13 6L7 31Z" fill="#b57b42" stroke="#2e1b0d" stroke-width="1.8" stroke-linejoin="round"/>' +
+  '<path d="M13.5 12 21 20.5" stroke="#cfd6dc" stroke-width="3.2"/>' +
+  '<path d="M5 24l5 5M8 21l5 5" stroke="#2e1b0d" stroke-width="1.6"/>' +
+  '<g fill="#eef2f5" stroke="#2e1b0d" stroke-width="0.8"><circle cx="20" cy="7" r="2"/><circle cx="26" cy="8" r="2"/><circle cx="24" cy="14" r="2"/></g></svg>';
+
 const UNITS = {
   peasant: {
     name: 'Villager', icon: '🧑‍🌾', hp: 40, atk: 3, armor: 0, range: 0.4, cooldown: 1.5, speed: 56,
@@ -197,7 +204,7 @@ const UNITS = {
   // Militia: the cheapest soldier, quick to train and there from the start. Swordsmen are stronger
   // but need the Sword Drill research at the Barracks first.
   militia: {
-    name: 'Militia', icon: '🪓', hp: 45, atk: 5, armor: 0, range: 0.4, cooldown: 1.7, speed: 56,
+    name: 'Militia', icon: CLUB_ICON, hp: 45, atk: 5, armor: 0, range: 0.4, cooldown: 1.7, speed: 56,
     sight: 6, cost: { wood: 15, gold: 5 }, time: 8, tags: ['infantry'], bonus: { civilian: 2 },
     desc: 'Farmhands with axes and clubs. Cheap and quick to train, but no match for real soldiers. Trained from a man who enlists at the Barracks.',
   },
@@ -276,7 +283,7 @@ const LEADER_AURA = { radius: 5, atk: 0.3, armor: 2 };
 // u.boost is 0 (none), 1 (a sergeant's) or 2 (the leader's).
 const AURAS = [null, SERGEANT_AURA, LEADER_AURA];
 const SERGEANTS = {};
-for (const [t, name, men] of [['spearman', 'Spear Sergeant', 'spearmen'], ['militia', 'Militia Captain', 'militia'], ['swordsman', 'Sword Sergeant', 'swordsmen'],
+for (const [t, name, men] of [['spearman', 'Spear Sergeant', 'spearmen'], ['militia', 'Militia Sergeant', 'militia'], ['swordsman', 'Sword Sergeant', 'swordsmen'],
   ['archer', 'Archer Sergeant', 'archers'], ['knight', 'Knight Sergeant', 'knights'], ['paladin', 'Paladin Sergeant', 'royal paladins'],
   ['longbowman', 'Longbow Sergeant', 'longbowmen']]) {
   const b = UNITS[t], k = t + 'sgt';

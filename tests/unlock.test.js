@@ -23,7 +23,7 @@ test('militia is cheaper and quicker than a swordsman, who hits harder', () => {
   assert.ok(m.time < a.time, 'quicker to train');
   assert.ok(a.atk > m.atk && a.atk >= 10, 'swordsmen hit harder than before (8)');
   assert.ok(!m.requiresTech, 'militia are there from the start');
-  assert.strictEqual(S.UNITS.militiasgt.sergeant, 'militia', 'militia have a captain to lead them');
+  assert.strictEqual(S.UNITS.militiasgt.sergeant, 'militia', 'militia have a sergeant to lead them');
 });
 
 test('swordsmen need the Sword Drill research at the Barracks; militia do not', () => {

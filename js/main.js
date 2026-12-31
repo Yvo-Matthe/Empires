@@ -26,6 +26,8 @@ function localCommands(game, pid) {
     callStaff: (b) => game.cmdCallStaff(b),
     releaseStaff: (b) => game.cmdReleaseStaff(b),
     siegeMode: (units, mode) => game.cmdSiegeMode(units, mode),
+    callCrew: (cat) => game.cmdCallCrew(cat),
+    bombard: (units, x, y) => game.cmdBombard(units, x, y),
     formation: (units, f) => game.cmdFormation(units, f),
     fillSquad: (units) => game.cmdFillSquad(units),
     leaveSquad: (units) => game.cmdLeaveSquad(units),

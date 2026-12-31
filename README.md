@@ -156,7 +156,7 @@ if it has a unique unit).
 - **Economy:** five resources. Villagers gather **food** (berry bushes, hunting deer, fishing
   shoals from the shore, and farms, which never run out), **wood** (trees), **stone**, **gold** and
   **iron** (iron veins pay for armoured troops: Swordsmen, Knights and Paladins), and carry it to
-  a Town Center or a Mill / Lumber Camp / Mining Camp. Houses raise your population cap. The top bar
+  a Town Center or a Mill / Lumber Camp / Mining Camp. Houses raise your population cap; send 5 villagers into a House to make it a Big House, then 10 more to make it a new Town Center. The top bar
   shows how many villagers work each resource, and the 💤 button jumps to idle villagers.
 - **Economic upgrades:** Handcarts (Town Center: carry more, walk faster), Horse Collar and Heavy
   Plough (Mill: farms), Hunting and Nets (Mill: berries, deer, fish), Felling Axes and Bow Saws
@@ -184,14 +184,17 @@ if it has a unique unit).
   building cost. Short on them, the villagers wait until you have them. Selecting a damaged building
   shows what a full repair costs.
 - **Build menu:** villagers have an economy page and a military page; `X` flips between them.
-- **Army:** Barracks (Militia, Spearman, and Swordsman and Knight after research there), Archery Range (Archer) and the
+- **Army:** Barracks (Militia and Spearman; Swordsman after the Sword Drill research there, then Knight after
+  the Chivalry research, which needs Sword Drill first), Archery Range (Archer) and the
   Castle (your empire's unique unit). Spearmen counter cavalry, cavalry counters archers,
   archers counter infantry. Watch Towers, Town Centers and Castles shoot arrows.
 - **Catapults:** a Siege Workshop (needs a Barracks) builds catapults. A catapult only shoots while
   **two swordsmen** (on foot) crew it, and only moves while a **heavy horse** pulls it as well:
-  right-click it with the swordsmen and with a riderless heavy horse. It has two modes:
-  **Move mode** (`W`, packed up: can travel, cannot shoot) and **Attack mode** (`E`, set up: shoots
-  at anything in range, cannot move). Switching takes 10 seconds and needs the crew; ordering it to
+  press **Call crew** (`R`) on the catapult, or right-click it with the swordsmen and a riderless
+  heavy horse. Clicking the catapult, its horse or its crew selects all of them. It has two modes:
+  **Move mode** (`W`, packed up: can travel, cannot shoot) and **Battle mode** (`E`, set up: shoots
+  at anything in range, cannot move). **Ground** (`Z`, then click a spot) makes it bombard that spot:
+  it rolls into range, sets up and keeps throwing there until told otherwise. Switching takes 10 seconds and needs the crew; ordering it to
   move packs it up by itself, and ordering it to attack sets it up once it is in range. Move or
   attack with the catapult and its crew and horse follow; **Release crew** (`C`) frees them, and
   ordering a crew member elsewhere frees their seat. Stones fly 10 tiles in an arc and land where the target

@@ -23,7 +23,7 @@ test('militia is cheaper and quicker than a swordsman, who hits harder', () => {
   assert.ok(m.time < a.time, 'quicker to train');
   assert.ok(a.atk > m.atk && a.atk >= 10, 'swordsmen hit harder than before (8)');
   assert.ok(!m.requiresTech, 'militia are there from the start');
-  assert.strictEqual(S.UNITS.militiasgt.sergeant, 'militia', 'militia have a captain to lead them');
+  assert.strictEqual(S.UNITS.militiasgt.sergeant, 'militia', 'militia have a sergeant to lead them');
 });
 
 test('swordsmen need the Sword Drill research at the Barracks; militia do not', () => {
@@ -41,6 +41,19 @@ test('swordsmen need the Sword Drill research at the Barracks; militia do not', 
   run(g, S.TECHS.swordsmen.time + 1);
   assert.ok(p.techs.swordsmen);
   assert.ok(g.cmdTrain(b, 'swordsman').ok, 'now swordsmen');
+});
+
+test('knights come after swordsmen: Chivalry needs Sword Drill first', () => {
+  const g = new S.Game({ seed: 4, ai: [false, false] });
+  const p = g.players[0];
+  for (const r in p.res) p.res[r] = 2000;
+  const b = place(g, 0, 'barracks');
+  assert.ok(!g.researchable(b).includes('chivalry'), 'Chivalry is not offered yet');
+  assert.ok(g.cmdResearch(b, 'chivalry').error);
+  assert.strictEqual(g.unitLockReason(0, 'knight'), 'Requires Sword Drill and then Chivalry research at the Barracks');
+  p.techs.swordsmen = true;
+  assert.strictEqual(g.unitLockReason(0, 'knight'), 'Requires Chivalry research at the Barracks');
+  assert.ok(g.researchable(b).includes('chivalry'));
 });
 
 test('knights, medium and heavy horses and catapults are locked until researched', () => {

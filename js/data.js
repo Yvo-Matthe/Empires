@@ -147,9 +147,12 @@ const UNLOCK_TECHS = {
     effect: { unlocks: ['swordsman'] }, desc: 'Drill with sword and mail: the Barracks can train Swordsmen (and their Sword Sergeant).' },
   siegecraft: { name: 'Siegecraft', icon: '🪵', at: 'university', cost: { wood: 150, gold: 75, iron: 50 }, time: 40,
     effect: { unlocks: ['siegeworkshop'] }, desc: 'Your villagers learn to build a Siege Workshop.' },
+  catapults: { name: 'Stone Throwing', icon: '⚙️', at: 'siegeworkshop', cost: { wood: 200, gold: 150 }, time: 45,
+    effect: { unlocks: ['catapult'] }, desc: 'Ropes, winches and counterweights: the Siege Workshop can build catapults.' },
+  chivalry: { name: 'Chivalry', icon: '🗡️', at: 'barracks', cost: { food: 100, gold: 150, iron: 50 }, time: 45,
   catapults: { name: 'Catapults', icon: '☄️', at: 'siegeworkshop', cost: { wood: 200, gold: 150 }, time: 45,
     effect: { unlocks: ['catapult'] }, desc: 'The Siege Workshop can build catapults.' },
-  chivalry: { name: 'Chivalry', icon: '🗡️', at: 'barracks', cost: { food: 100, gold: 150, iron: 50 }, time: 45,
+  chivalry: { name: 'Chivalry', icon: '🗡️', at: 'barracks', cost: { food: 100, gold: 150, iron: 50 }, time: 45, requires: 'swordsmen',
     effect: { unlocks: ['knight'] }, desc: 'Knightly orders: the Barracks can train Knights (and Knight Sergeants).' },
   fortifications: { name: 'Fortifications', icon: '🏰', at: 'towncenter', cost: { food: 100, stone: 200, gold: 150 }, time: 60,
     effect: { unlocks: ['castle'] }, desc: 'Your masons learn to raise great keeps: unlocks building a Castle (it also needs a Stable).' },
@@ -178,6 +181,13 @@ const MARKET = {
 const UNIT_SPEED = 0.85;
 
 // range is in tiles, measured edge to edge. speed in px/s (before UNIT_SPEED). bonus is extra damage vs a tag.
+// No emoji shows a wooden club, so the militia's icon is drawn here (it sits wherever an emoji would).
+const CLUB_ICON = '<svg class="svg-icon" viewBox="0 0 32 32" aria-hidden="true">' +
+  '<path d="M2 26 12 15C12 7 17 1 24 2s8 8 6 13-9 7-13 6L7 31Z" fill="#b57b42" stroke="#2e1b0d" stroke-width="1.8" stroke-linejoin="round"/>' +
+  '<path d="M13.5 12 21 20.5" stroke="#cfd6dc" stroke-width="3.2"/>' +
+  '<path d="M5 24l5 5M8 21l5 5" stroke="#2e1b0d" stroke-width="1.6"/>' +
+  '<g fill="#eef2f5" stroke="#2e1b0d" stroke-width="0.8"><circle cx="20" cy="7" r="2"/><circle cx="26" cy="8" r="2"/><circle cx="24" cy="14" r="2"/></g></svg>';
+
 const UNITS = {
   peasant: {
     name: 'Villager', icon: '🧑‍🌾', hp: 40, atk: 3, armor: 0, range: 0.4, cooldown: 1.5, speed: 56,
@@ -198,7 +208,7 @@ const UNITS = {
   // Militia: the cheapest soldier, quick to train and there from the start. Swordsmen are stronger
   // but need the Sword Drill research at the Barracks first.
   militia: {
-    name: 'Militia', icon: '🪓', hp: 45, atk: 5, armor: 0, range: 0.4, cooldown: 1.7, speed: 56,
+    name: 'Militia', icon: CLUB_ICON, hp: 45, atk: 5, armor: 0, range: 0.4, cooldown: 1.7, speed: 56,
     sight: 6, cost: { wood: 15, gold: 5 }, time: 8, tags: ['infantry'], bonus: { civilian: 2 },
     desc: 'Farmhands with axes and clubs. Cheap and quick to train, but no match for real soldiers. Trained from a man who enlists at the Barracks.',
   },
@@ -241,7 +251,7 @@ const UNITS = {
   // Siege engines are built at the Siege Workshop. A catapult shoots only while two swordsmen
   // crew it (see SIEGE_CREW: right-click it with them), and it moves only while a heavy horse
   // pulls it as well (right-click it with a riderless heavy horse). It has two modes: Move mode
-  // (packed up, can travel, cannot shoot) and Attack mode (set up, can shoot, cannot move).
+  // (packed up, can travel, cannot shoot) and Battle mode (set up, can shoot, cannot move).
   // Switching takes SIEGE_PACK_TIME seconds and needs the crew. Its stones land where the target
   // stood when they were thrown and hurt everything close by. It cannot hit units standing right
   // next to it (minRange, in tiles), and takes no population (its crew and horse do).
@@ -249,7 +259,7 @@ const UNITS = {
     name: 'Catapult', icon: '☄️', hp: 160, atk: 22, armor: 2, range: 10, minRange: 3, cooldown: 5, speed: 30,
     sight: 6, cost: { wood: 180, gold: 90 }, time: 30, tags: ['siege'], bonus: { building: 80, siege: 20 },
     siege: true, crew: 2, splash: 1, projectile: true, requiresTech: 'catapults',
-    desc: 'Hurls stones over walls. Two swordsmen must crew it to shoot, and a heavy horse must pull it to move. Switch between Move mode and Attack mode: setting up or packing takes a while. Wrecks buildings and packed troops, but cannot hit enemies right next to it.',
+    desc: 'Hurls stones over walls. Two swordsmen must crew it to shoot, and a heavy horse must pull it to move. Switch between Move mode and Battle mode: setting up or packing takes a while. Wrecks buildings and packed troops, but cannot hit enemies right next to it.',
   },
   // Unique units, trained at the Castle by their empire only.
   paladin: {
@@ -277,18 +287,23 @@ const LEADER_AURA = { radius: 5, atk: 0.3, armor: 2 };
 // u.boost is 0 (none), 1 (a sergeant's) or 2 (the leader's).
 const AURAS = [null, SERGEANT_AURA, LEADER_AURA];
 const SERGEANTS = {};
-for (const [t, name, men] of [['spearman', 'Spear Sergeant', 'spearmen'], ['militia', 'Militia Captain', 'militia'], ['swordsman', 'Sword Sergeant', 'swordsmen'],
+for (const [t, name, men] of [['spearman', 'Spear Sergeant', 'spearmen'], ['militia', 'Militia Sergeant', 'militia'], ['swordsman', 'Sword Sergeant', 'swordsmen'],
   ['archer', 'Archer Sergeant', 'archers'], ['knight', 'Knight Sergeant', 'knights'], ['paladin', 'Paladin Sergeant', 'royal paladins'],
   ['longbowman', 'Longbow Sergeant', 'longbowmen']]) {
   const b = UNITS[t], k = t + 'sgt';
   const cost = { ...b.cost, gold: (b.cost.gold || 0) + 40 };
   UNITS[k] = {
-    ...b, name, icon: '🚩', hp: Math.round(b.hp * 1.35), atk: b.atk + 2, armor: b.armor + 1, sight: b.sight + 2, cost, time: b.time + 10,
+    ...b, name, rank: true, hp: Math.round(b.hp * 1.35), atk: b.atk + 2, armor: b.armor + 1, sight: b.sight + 2, cost, time: b.time + 10,
     sergeant: t,
     desc: `Leads a squad of up to ${SQUAD_SIZE} ${men}: orders you give him go to his whole squad, and they keep formation around him. ` +
       `Every soldier of yours within ${SERGEANT_AURA.radius} tiles of him gets +${Math.round(SERGEANT_AURA.atk * 100)}% attack and +${SERGEANT_AURA.armor} armour. Right-click him with soldiers of his kind to add them, or press Fill squad.`,
   };
   SERGEANTS[t] = k;
+}
+
+// A unit's icon as HTML: a sergeant shows his soldiers' icon with a gold star above it on the right.
+function unitIcon(def) {
+  return def.rank ? `<span class="ranked">${def.icon}<span class="star">★</span></span>` : def.icon;
 }
 
 // Formations for soldiers. Each soldier remembers his formation; a group takes the formation of its
@@ -308,10 +323,11 @@ const MAN_COST = { food: 60 };
 const VILLAGER_ICON = { man: '👨‍🌾', woman: '👩‍🌾' };
 
 // Who can crew a siege engine, which horse pulls it, and how many seconds it takes to switch
-// between Move mode and Attack mode.
+// between Move mode and Battle mode.
 const SIEGE_CREW = ['swordsman'];
 const SIEGE_HORSE = 'heavyhorse';
 const SIEGE_PACK_TIME = 10;
+const SIEGE_TURN = 2.5; // radians a second an engine swings round to aim
 
 // Fighting skill (Yvo's rule, like Fate of the Dragon): a soldier leaves training at 100%. When he
 // has not fought or trained for SKILL.grace seconds he slowly forgets: he loses SKILL.perMinute every
@@ -368,7 +384,7 @@ const BUILDINGS = {
     desc: 'Needs a Mill and the Animal Husbandry research there. Breeds light horses, and medium and heavy horses after research here. Needs two villagers (men or women) working inside: right-click it with them or press Call workers. Each horse takes 1 population. Right-click a horse with a villager or soldier to mount it.' },
   siegeworkshop: { name: 'Siege Workshop', icon: '🛠️', size: 3, hp: 1200, armor: 2, cost: { wood: 200, iron: 50 }, time: 40,
     sight: 5, trains: ['catapult'], requires: 'barracks', requiresTech: 'siegecraft', staff: 2,
-    desc: 'Needs a Barracks, and the Siegecraft research at the University. Builds catapults after the Catapults research here. Needs two villagers (men or women) working inside: right-click it with them or press Call workers. A catapult needs two swordsmen to shoot and a heavy horse to move.' },
+    desc: 'Needs a Barracks, and the Siegecraft research at the University. Builds catapults after the Stone Throwing research here. Needs two villagers (men or women) working inside: right-click it with them or press Call workers. A catapult needs two swordsmen to shoot and a heavy horse to move.' },
   blacksmith: { name: 'Blacksmith', icon: '⚒️', size: 3, hp: 1200, armor: 2, cost: { wood: 150 }, time: 35, sight: 5, requires: 'barracks',
     desc: 'Forge of your realm. Researches better weapons and armour for melee soldiers, better arrows and armour for archers, and horseshoes and barding for horses. Every empire has its own research here and pays more or less for some.' },
   university: { name: 'University', icon: '🎓', size: 3, hp: 1500, armor: 2, cost: { wood: 200, stone: 50 }, time: 45, sight: 5,
@@ -405,8 +421,8 @@ const EVADE_STEP = 5;
 // The villager build menu has two pages (grid slots Q W E R / A S D F / Z X C V; X flips
 // the page and V is Stop).
 const BUILD_MENU = {
-  economy: ['house', 'farm', 'mill', 'lumbercamp', 'miningcamp', 'market', 'towncenter'],
-  military: ['blacksmith', 'university', 'barracks', 'archeryrange', 'stable', 'siegeworkshop', 'tower', 'castle'],
+  economy: ['house', 'farm', 'mill', 'lumbercamp', 'miningcamp', 'market', 'blacksmith', 'university'],
+  military: ['barracks', 'archeryrange', 'stable', 'siegeworkshop', 'tower', 'castle'],
 };
 
 const EMPIRES = {

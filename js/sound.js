@@ -53,6 +53,7 @@ const Sound = {
   lastLine: {},
   lastSpeak: 0,
   lastAmbient: 0,
+  lastStep: 0,
   ambientT: 0,
   voices: [],
   seen: new WeakMap(), // where each horse was at the last look, to hear if it moves
@@ -229,11 +230,11 @@ const Sound = {
     this.tone(bp, { freq: f * 2.85, to: f * 2.1, type: 'square', at: 0.45, dur: 0.6, vol: 0.08 });
   },
 
-  // Light steps of a grazing animal in the grass.
+  // Light steps of a grazing animal: two quiet, low taps.
   rustle(vol = 1, pan = 0) {
     if (!this.audio()) return;
     const d = this.out(vol, pan);
-    for (let i = 0; i < 3; i++) this.noise(d, { at: i * 0.16 + Math.random() * 0.05, dur: 0.09, vol: 0.12, filter: 'highpass', freq: 2500, q: 0.7 });
+    for (let i = 0; i < 2; i++) this.tone(d, { freq: 150, to: 90, at: i * 0.18 + Math.random() * 0.04, dur: 0.06, vol: 0.05, attack: 0.008 });
   },
 
   thump(d, at = 0, vol = 0.5) {
@@ -425,11 +426,15 @@ const Sound = {
     };
     const where = (e) => ({ pan: clamp((renderer.toScreen(e.x, e.y).x / renderer.canvas.width - 0.5) * 1.6, -0.8, 0.8), vol: Math.max(0.25, 1 - Math.hypot(e.x - cx, e.y - cy) / Math.max(W, H)) * Math.min(1, c.zoom + 0.2) });
     const now = performance.now();
-    // Grazing animals: soft steps while walking, now and then a call.
+    // Grazing animals: a few soft steps while walking, now and then a call.
     for (const n of game.herd ? game.herd() : []) {
       if (n.dead || !near(n) || !tileSeen(n)) continue;
       const p = where(n);
-      if (n.walking && Math.random() < 0.15) this.rustle(0.6 * p.vol, p.pan);
+      // One step sound at most every 10 s, however big the herd.
+      if (n.walking && now - this.lastStep > 10000 && Math.random() < 0.05) {
+        this.lastStep = now;
+        this.rustle(0.6 * p.vol, p.pan);
+      }
       // A hunted boar or elephant cries out far more often.
       const angry = n.hp > 0 && game.time - n.lastHit < 6;
       if (now - this.lastAmbient > (angry ? 1500 : 4000) && Math.random() < (angry ? 0.5 : n.walking ? 0.05 : 0.015)) {

@@ -514,7 +514,10 @@ class Game {
   unitLockReason(pid, type) {
     const tech = UNITS[type] && UNITS[type].requiresTech;
     if (!tech || this.players[pid].techs[tech]) return '';
-    return `Requires ${TECHS[tech].name} research at the ${BUILDINGS[TECHS[tech].at].name}`;
+    // Name the research that comes first too, while it is still missing.
+    const before = TECHS[tech].requires;
+    const first = before && !this.players[pid].techs[before] ? `${TECHS[before].name} and then ` : '';
+    return `Requires ${first}${TECHS[tech].name} research at the ${BUILDINGS[TECHS[tech].at].name}`;
   }
   unitUnlocked(pid, type) { return !this.unitLockReason(pid, type); }
   // A man costs more than a woman: he can enlist at the Barracks.
@@ -559,7 +562,7 @@ class Game {
     };
     // The workforce is men and women in turn.
     if (def.worker) { const p = this.players[pid]; u.female = (p.workers = (p.workers || 0) + 1) % 2 === 0; }
-    if (def.siege) { u.crew = []; u.manned = false; u.horse = 0; u.pulled = false; u.mode = 'move'; u.switching = null; }
+    if (def.siege) { u.crew = []; u.manned = false; u.horse = 0; u.pulled = false; u.mode = 'move'; u.switching = null; u.heading = 0; }
     if (def.sergeant) u.squad = [];
     u.sgt = 0; // the sergeant whose squad this soldier is in
     if (this.hasSkill(u)) { u.skill = 1; u.fought = this.time; } // fresh from training: 100%
@@ -722,17 +725,55 @@ class Game {
     return units.filter((u) => !(u.order && (u.order.type === 'crew' || u.order.type === 'hitch') && units.includes(u.order.target)));
   }
 
-  // Where crew member i stands: behind the engine, one on each side. If trees or a wall
-  // are in the way, beside or in front of it instead. The horse stands in front.
+  // The engine a unit belongs to (itself, or the one it crews or pulls), or null.
+  engineOf(u) {
+    if (!u || u.entity !== 'unit' || u.dead) return null;
+    if (u.def.siege) return u;
+    // A client of a server game knows the ids but not the orders.
+    return this.entities.find((c) => c.entity === 'unit' && c.def.siege && !c.dead && c.owner === u.owner &&
+      (c.horse === u.id || c.crew.includes(u.id))) || null;
+  }
+  // The engine with its horse and crew: they are picked and ordered as one.
+  teamOf(cat) { return [cat, ...[cat.horse, ...cat.crew].map((id) => this.byId.get(id)).filter((u) => u && !u.dead)]; }
+
+  // Where crew member i stands: behind the engine, one on each side, going by the way it
+  // points (cat.heading). The horse (i < 0) walks in front. If trees or a wall are in the
+  // way, beside it instead.
   crewSeat(cat, i) {
-    const side = i === 0 ? -1 : 1, f = cat.facing;
-    const spots = i < 0 ? [[f * 50, 0], [f * 42, 22], [f * 42, -22], [0, 30], [0, -30]]
-      : [[-f * 32, side * 16], [0, side * 28], [f * 32, side * 16], [-f * 32, -side * 16], [0, -side * 28]];
-    for (const [dx, dy] of spots) {
-      const x = cat.x + dx, y = cat.y + dy;
+    const side = i === 0 ? -1 : 1, fx = Math.cos(cat.heading), fy = Math.sin(cat.heading);
+    // [along the engine, to its side] in pixels.
+    const spots = i < 0 ? [[46, 0], [38, 22], [38, -22], [0, 32], [0, -32]]
+      : [[-18, side * 25], [0, side * 28], [18, side * 25], [-18, -side * 25], [0, -side * 28]];
+    for (const [along, across] of spots) {
+      const x = cat.x + fx * along - fy * across, y = cat.y + fy * along + fx * across;
       if (Pathfinder.passable(this.map, Math.floor(x / TILE), Math.floor(y / TILE))) return { x, y };
     }
     return { x: cat.x, y: cat.y };
+  }
+
+  // Swing an engine round towards an angle, a little at a time.
+  turnEngine(cat, a, dt) {
+    const d = Math.atan2(Math.sin(a - cat.heading), Math.cos(a - cat.heading));
+    const step = SIEGE_TURN * dt;
+    cat.heading += Math.abs(d) <= step ? d : Math.sign(d) * step;
+  }
+
+  // Fill the empty places of an engine with the nearest free swordsmen and heavy horse.
+  cmdCallCrew(cat) {
+    if (!cat || cat.dead || !cat.def.siege) return { error: 'Select a catapult' };
+    this.pruneCrew(cat);
+    const need = cat.def.crew - cat.crew.length;
+    if (need <= 0 && cat.horse) return { error: 'Its crew and horse are already there' };
+    const free = (u) => u.entity === 'unit' && !u.dead && !u.inside && u.owner === cat.owner &&
+      !(u.order && ['crew', 'hitch', 'mount', 'drill', 'discharge'].includes(u.order.type));
+    const horses = this.entities.filter((u) => free(u) && this.canHitch(u));
+    const crew = need > 0 ? this.cmdCrew(this.entities.filter((u) => free(u) && this.canCrew(u)), cat) : [];
+    const horse = cat.horse ? null : this.cmdHitch(horses, cat);
+    const lack = [];
+    if (crew.length < need) lack.push(`${need - crew.length} more swordsm${need - crew.length > 1 ? 'en' : 'an'} on foot`);
+    if (!cat.horse) lack.push('a free heavy horse from the Stable');
+    if (lack.length) return { error: `The catapult still needs ${lack.join(' and ')}` };
+    return { ok: true, sent: crew.length + (horse ? 1 : 0) };
   }
 
   // A crew member or the horse keeps its place at the engine (order 'crew' or 'hitch').
@@ -741,14 +782,22 @@ class Game {
     if (!cat || cat.dead || cat.owner !== u.owner || (horse ? cat.horse !== u.id : !cat.crew.includes(u.id))) { this.setOrder(u, null); return; }
     const seat = this.crewSeat(cat, horse ? -1 : cat.crew.indexOf(u.id));
     const d = dist(u.x, u.y, seat.x, seat.y);
-    if (d < 3) { u.facing = cat.facing; u.working = cat.moving || cat.attackAnim > 0 || !!cat.switching; return; }
-    if (d < 3 * TILE && !u.path.length) {
-      const ox = u.x, oy = u.y;
-      this.stepToward(u, seat.x, seat.y, dt);
-      if (u.x !== ox || u.y !== oy) return;
-      // Something is in the way: close in by the path finder instead.
-      if (dist(u.x, u.y, cat.x, cat.y) <= CREW_REACH * 0.6) { u.moving = false; u.facing = cat.facing; return; }
-      u.repathT = 0;
+    // Once at the engine they keep step with it: straight to their place, quick enough to
+    // swing round with it. A set-up engine's horse just waits where it is.
+    if (dist(u.x, u.y, cat.x, cat.y) <= CREW_REACH) {
+      u.path = [];
+      const parked = horse && (cat.mode === 'attack' || cat.switching);
+      if (!parked && d > 0.5) {
+        const step = Math.min(d, Math.max(u.def.speed, 70) * dt);
+        u.x += ((seat.x - u.x) / d) * step;
+        u.y += ((seat.y - u.y) / d) * step;
+        u.moving = d > 2 || cat.moving;
+      }
+      u.working = !u.moving && (cat.moving || cat.attackAnim > 0 || !!cat.switching);
+      u.facing = cat.facing;
+      // They look the way the engine points.
+      u.heading = cat.heading;
+      return;
     }
     u.repathT -= dt;
     if (!u.path.length || u.repathT <= 0) {
@@ -780,11 +829,47 @@ class Game {
     }
     if (cat.mode !== mode) cat.switching = { to: mode, t: SIEGE_PACK_TIME };
   }
+  // Attack ground: the engines bombard the chosen spot until told otherwise. Picking the
+  // crew or horse counts as picking their catapult.
+  cmdBombard(units, x, y) {
+    const cats = [...new Set(units.map((u) => this.engineOf(u)).filter(Boolean))];
+    x = clamp(x, 0, this.map.w * TILE - 1); y = clamp(y, 0, this.map.h * TILE - 1);
+    const can = cats.filter((c) => dist(c.x, c.y, x, y) >= (c.def.minRange || 0) * TILE);
+    for (const c of can) this.setOrder(c, { type: 'bombard', x, y });
+    if (cats.length && !can.length) return { error: 'Too close: a catapult cannot hit right next to itself' };
+    return { ok: true };
+  }
+  doBombard(u, o, dt) {
+    const d = dist(u.x, u.y, o.x, o.y);
+    if (d < (u.def.minRange || 0) * TILE) { u.order = null; return; }
+    if (d <= u.def.range * TILE) {
+      u.path = [];
+      u.facing = o.x < u.x ? -1 : 1;
+      this.turnEngine(u, Math.atan2(o.y - u.y, o.x - u.x), dt);
+      if (u.mode !== 'attack') { this.siegeMode(u, 'attack'); return; }
+      if (u.cooldown <= 0) {
+        u.cooldown = u.def.cooldown;
+        u.attackAnim = 0.6;
+        this.fireStone(u, o);
+      }
+      return;
+    }
+    // Too far: roll closer (it packs up first if it is set up).
+    if (!u.path.length) {
+      const tx = Math.floor(o.x / TILE), ty = Math.floor(o.y / TILE);
+      this.pathTo(u, { x0: tx, y0: ty, x1: tx, y1: ty }, Math.max(1, Math.floor(u.def.range) - 2));
+      if (!u.path.length && ++u.stuck > 6) { u.order = null; return; }
+    }
+    this.follow(u, dt);
+  }
   // Mode buttons: set up where it stands, or pack up and wait for orders.
   cmdSiegeMode(units, mode) {
     for (const u of units) {
       if (!u.def || !u.def.siege || u.dead) continue;
-      if (mode === 'attack' && u.order) this.setOrder(u, null);
+      // Battle mode stops it where it is (a catapult bombarding a spot carries on);
+      // Move mode also ends a bombardment.
+      const ground = u.order && u.order.type === 'bombard';
+      if (u.order && (mode === 'attack' ? !ground : ground)) this.setOrder(u, null);
       this.siegeMode(u, mode);
     }
   }
@@ -1435,7 +1520,7 @@ class Game {
   // Set the formation of soldiers (and the squads of any sergeants among them), and form up where they stand.
   cmdFormation(units, formation) {
     if (!FORMATIONS[formation]) return;
-    units = this.withSquads(units).filter((u) => !u.dead && this.isSoldier(u));
+    units = this.withoutCrew(this.withSquads(units)).filter((u) => !u.dead && this.isSoldier(u));
     for (const u of units) u.formation = formation;
     const idle = units.filter((u) => !u.order || u.order.type === 'move');
     if (!idle.length) return;
@@ -1565,6 +1650,16 @@ class Game {
       if (rest.length) this.cmdMove(rest, x, y);
       if (joined.length) return 'squad';
     }
+    // Right-clicking a catapult's horse or crew is the same as right-clicking the catapult.
+    if (target && target.entity === 'unit' && target.owner === pid && !target.def.siege) target = this.engineOf(target) || target;
+    // With a catapult selected, right-click a free swordsman or heavy horse to attach it.
+    if (target && target.entity === 'unit' && target.owner === pid && !units.includes(target)) {
+      const cat = units.find((u) => u.def.siege);
+      if (cat && (this.canCrew(target) || this.canHitch(target))) {
+        const got = this.canHitch(target) ? this.cmdHitch([target], cat) : this.cmdCrew([target], cat)[0];
+        if (got) return this.canHitch(target) ? 'hitch' : 'crew';
+      }
+    }
     if (target && target.entity !== 'node' && this.isEnemy(pid, target.owner)) {
       this.cmdAttack(units, target);
       return 'attack';
@@ -1590,7 +1685,8 @@ class Game {
       const crew = this.cmdCrew(units, target);
       const h = this.cmdHitch(units, target);
       if (h) crew.push(h);
-      const rest = units.filter((u) => !crew.includes(u) && u !== target);
+      const team = this.teamOf(target);
+      const rest = units.filter((u) => !crew.includes(u) && !team.includes(u));
       if (rest.length) this.cmdMove(rest, x, y);
       return h && crew.length === 1 ? 'hitch' : 'crew';
     }
@@ -1978,6 +2074,9 @@ class Game {
     u.working = false;
     if (u.def.siege) {
       this.updateCrew(u);
+      // It points the way it rolls.
+      const last = u.last || (u.last = { x: u.x, y: u.y });
+      if (dist(u.x, u.y, last.x, last.y) > 2) { this.turnEngine(u, Math.atan2(u.y - last.y, u.x - last.x), dt * 6); last.x = u.x; last.y = u.y; }
       if (!u.manned) return; // keeps its orders and waits for a crew
       if (u.switching) {
         // The crew packs it up or sets it up; meanwhile it neither moves nor shoots.
@@ -2030,6 +2129,7 @@ class Game {
         break;
       }
       case 'attack': this.doAttack(u, o, dt); break;
+      case 'bombard': this.doBombard(u, o, dt); break;
       case 'gather': this.doGather(u, o, dt); break;
       case 'return': this.doReturn(u, o, dt); break;
       case 'build': this.doBuild(u, o, dt); break;
@@ -2179,7 +2279,8 @@ class Game {
     if (d <= range) {
       u.path = [];
       u.facing = t.x < u.x ? -1 : 1;
-      // A siege engine sets up before it shoots.
+      // A siege engine turns to its target and sets up before it shoots.
+      if (u.def.siege) this.turnEngine(u, Math.atan2(t.y - u.y, t.x - u.x), dt);
       if (u.def.siege && u.mode !== 'attack') { this.siegeMode(u, 'attack'); return; }
       if (u.cooldown <= 0) {
         u.cooldown = u.def.cooldown;
@@ -2336,6 +2437,9 @@ class Game {
 
   // Soft collision between units.
   separate() {
+    // A catapult, its horse and its crew stand close and do not shove each other.
+    const engine = (u) => (u.def.siege ? u.id : u.order && (u.order.type === 'crew' || u.order.type === 'hitch') ? u.order.target.id : 0);
+    const sameEngine = (u, v) => { const a = engine(u); return !!a && a === engine(v); };
     const units = this.entities.filter((e) => e.entity === 'unit' && !e.inside);
     // One-tile cells: two units can only touch if they are at most (16 + 16) * 0.85 px apart,
     // less than a tile, so the 3x3 cells around a unit hold everyone it can touch.
@@ -2352,7 +2456,7 @@ class Game {
         const list = grid.get((gy + oy) * cols + gx + ox);
         if (!list) continue;
         for (const v of list) {
-          if (v.id <= u.id) continue;
+          if (v.id <= u.id || sameEngine(u, v)) continue;
           const dx = v.x - u.x, dy = v.y - u.y, d = Math.hypot(dx, dy) || 0.01;
           const min = (u.radius + v.radius) * 0.85;
           if (d >= min) continue;

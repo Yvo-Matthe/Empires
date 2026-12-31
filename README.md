@@ -189,8 +189,9 @@ if it has a unique unit).
   archers counter infantry. Watch Towers, Town Centers and Castles shoot arrows.
 - **Catapults:** a Siege Workshop (needs a Barracks) builds catapults. A catapult only shoots while
   **two swordsmen** (on foot) crew it, and only moves while a **heavy horse** pulls it as well:
-  right-click it with the swordsmen and with a riderless heavy horse. It has two modes:
-  **Move mode** (`W`, packed up: can travel, cannot shoot) and **Attack mode** (`E`, set up: shoots
+  press **Call crew** (`R`) on the catapult, or right-click it with the swordsmen and a riderless
+  heavy horse. Clicking the catapult, its horse or its crew selects all of them. It has two modes:
+  **Move mode** (`W`, packed up: can travel, cannot shoot) and **Battle mode** (`E`, set up: shoots
   at anything in range, cannot move). Switching takes 10 seconds and needs the crew; ordering it to
   move packs it up by itself, and ordering it to attack sets it up once it is in range. Move or
   attack with the catapult and its crew and horse follow; **Release crew** (`C`) frees them, and

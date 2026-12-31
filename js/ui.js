@@ -236,11 +236,13 @@ class UI {
   pick(x, y) {
     const g = this.game, r = this.r, z = r.cam.zoom, m = r.toScreen(x, y);
     // Far out, troops are small dots: grab them from a little further away.
-    let best = null, bestD = Math.max(16 * z, 7);
+    let best = null, bestD = 1;
     for (const e of g.entities) {
       if (e.entity !== 'unit' || e.inside || (e.owner !== this.player && !g.isVisible(e))) continue;
       const q = r.toScreen(e.x, e.y);
-      const d = Math.hypot(q.x - m.x, q.y - 8 * z - m.y);
+      // A catapult is much bigger than a man, so more of the screen counts as a click on it.
+      const reach = e.def.siege ? Math.max(38 * z, 14) : Math.max(16 * z, 7);
+      const d = Math.hypot(q.x - m.x, q.y - (e.def.siege ? 14 : 8) * z - m.y) / reach;
       if (d < bestD) { bestD = d; best = e; }
     }
     if (best) return best;
@@ -268,9 +270,14 @@ class UI {
     return null;
   }
 
-  // Clicking one soldier of a squad selects the whole squad with its sergeant.
+  // Clicking a catapult, its horse or its crew selects all of them; clicking one soldier of
+  // a squad selects the whole squad with its sergeant.
   withSquads(list) {
     const g = this.game;
+    for (const u of list.slice()) {
+      const cat = u.owner === this.player && g.engineOf(u);
+      if (cat) list = [...new Set([cat, ...list, ...g.teamOf(cat)])];
+    }
     const sgts = list.map((u) => (u.def && u.def.sergeant ? u : u.sgt && g.byId.get(u.sgt))).filter((s) => s && !s.dead && s.owner === this.player);
     if (!sgts.length) return list;
     return [...new Set([...sgts, ...list, ...g.withSquads(sgts)])];
@@ -617,7 +624,8 @@ class UI {
       } else if (units.some((u) => !u.def.horse)) {
         out.push({ icon: '⚔️', name: 'Attack-move', desc: 'Move and fight anything on the way.', action: () => { this.mode = 'attackMove'; this.placing = null; } });
       }
-      const soldiers = units.filter((u) => g.isSoldier(u));
+      // Swordsmen crewing a catapult keep their post: no soldiers' orders for them.
+      const soldiers = g.withoutCrew(units).filter((u) => g.isSoldier(u));
       if (soldiers.length && !units.some((u) => u.def.worker)) {
         // Formations on A S D: the one this group marches in now is marked.
         const now = g.groupFormation(soldiers);
@@ -681,21 +689,33 @@ class UI {
           action: () => { this.mode = 'haul'; this.placing = null; },
         };
       }
-      const cats = units.filter((u) => u.def.siege);
+      // A catapult shows its own buttons; so do its crew and horse.
+      const cats = [...new Set(units.map((u) => g.engineOf(u)).filter(Boolean))];
       if (cats.length) {
         const packing = cats.some((c) => c.switching && c.switching.to === 'move'), setting = cats.some((c) => c.switching && c.switching.to === 'attack');
+        // ✓ marks the mode they are in; pressing it again does nothing.
+        const inMode = (m) => cats.every((c) => c.mode === m && !c.switching);
         out[1] = {
-          icon: '🛞', name: packing ? 'Move mode (packing up...)' : 'Move mode', disabled: cats.every((c) => c.mode === 'move' && !c.switching),
+          icon: '🐎', label: inMode('move') ? 'Move ✓' : packing ? 'Move…' : 'Move', name: packing ? 'Move mode (packing up...)' : inMode('move') ? 'Move mode (current)' : 'Move mode',
           desc: `The crew packs the catapult up for travel (${SIEGE_PACK_TIME} seconds). In Move mode a heavy horse can pull it, but it cannot shoot. Ordering it to move does this by itself.`,
           action: () => this.cmd.siegeMode(cats, 'move'),
         };
         out[2] = {
-          icon: '🎯', name: setting ? 'Attack mode (setting up...)' : 'Attack mode', disabled: cats.every((c) => c.mode === 'attack' && !c.switching),
-          desc: `The crew sets the catapult up where it stands (${SIEGE_PACK_TIME} seconds). In Attack mode it shoots at anything in range, but cannot move. Ordering it to attack does this by itself once in range.`,
+          icon: '🎯', label: inMode('attack') ? 'Battle ✓' : setting ? 'Battle…' : 'Battle', name: setting ? 'Battle mode (setting up...)' : inMode('attack') ? 'Battle mode (current)' : 'Battle mode',
+          desc: `The crew sets the catapult up where it stands (${SIEGE_PACK_TIME} seconds). In Battle mode it shoots at anything in range, but cannot move. Ordering it to attack does this by itself once in range.`,
           action: () => this.cmd.siegeMode(cats, 'attack'),
         };
+        if (cats.some((c) => c.crew.length < c.def.crew || !c.horse)) {
+          out[3] = {
+            icon: '📯', label: 'Crew', name: 'Call crew and horse',
+            desc: 'The nearest free swordsmen and heavy horse come to the catapult. You can also right-click the catapult with them, or right-click them with the catapult selected.',
+            action: () => {
+              for (const c of cats) { const r = this.cmd.callCrew(c); if (r && r.error) this.message(r.error + '.', 'warn'); }
+            },
+          };
+        }
       }
-      const crews = units.filter((u) => u.def.siege || (u.order && (u.order.type === 'crew' || u.order.type === 'hitch')));
+      const crews = cats.filter((c) => c.crew.length || c.horse);
       if (crews.length && !riders.length) {
         out[10] = {
           icon: '🔓', name: 'Release crew', desc: 'The crew and the horse leave the catapult. Without two swordsmen it cannot shoot, and without a heavy horse it cannot move.',
@@ -952,17 +972,17 @@ class UI {
       if (e.mount) html += `<div class="status">🐎 Riding a ${UNITS[e.mount].name.toLowerCase()}${e.def.worker ? ` · hauls up to ${UNITS[e.mount].haul}` : ''}</div>`;
       if (e.type === 'leader' && e.owner === this.player && e.order && e.order.type === 'shelter') html += `<div class="status">🏰 Riding to take shelter</div>`;
       if (e.def.horse && e.owner === this.player) {
-        html += e.order && e.order.type === 'hitch' ? `<div class="status">🛞 Pulling a catapult</div>`
+        html += e.order && e.order.type === 'hitch' ? `<div class="status">🐎 Pulling a catapult</div>`
           : `<div class="status">No rider. Right-click it with a villager or soldier to mount.${e.type === SIEGE_HORSE ? ' Or select it and right-click a catapult to pull it.' : ''}</div>`;
       }
       if (e.def.siege && e.owner === this.player) {
         const n = e.crew ? e.crew.length : 0;
         html += e.manned ? `<div class="status">👷 Crew ${n} / ${e.def.crew} swordsmen: ready</div>`
-          : `<div class="warn">👷 Crew ${n} / ${e.def.crew} swordsmen: ${n < e.def.crew ? 'right-click it with swordsmen to crew it' : 'the crew is on its way'}. It cannot shoot or change mode until then.</div>`;
+          : `<div class="warn">👷 Crew ${n} / ${e.def.crew} swordsmen: ${n < e.def.crew ? 'press Call crew, or right-click it with swordsmen' : 'the crew is on its way'}. It cannot shoot or change mode until then.</div>`;
         html += e.pulled ? `<div class="status">🐎 A heavy horse pulls it</div>`
-          : `<div class="warn">🐎 No heavy horse: it cannot move. Select a heavy horse from the Stable and right-click the catapult.</div>`;
-        if (e.switching) html += `<div class="warn">⏳ ${e.switching.to === 'attack' ? 'Setting up for Attack mode' : 'Packing up for Move mode'}: ${Math.ceil(e.switching.t)} s</div>`;
-        else html += e.mode === 'attack' ? `<div class="status">🎯 Attack mode: shoots, cannot move</div>` : `<div class="status">🛞 Move mode: can travel, cannot shoot</div>`;
+          : `<div class="warn">🐎 No heavy horse: it cannot move. Press Call crew, or right-click the catapult with a heavy horse from the Stable.</div>`;
+        if (e.switching) html += `<div class="warn">⏳ ${e.switching.to === 'attack' ? 'Setting up for Battle mode' : 'Packing up for Move mode'}: ${Math.ceil(e.switching.t)} s</div>`;
+        else html += e.mode === 'attack' ? `<div class="status">🎯 Battle mode: shoots, cannot move</div>` : `<div class="status">🐎 Move mode: can travel, cannot shoot</div>`;
       }
       if (!e.def.worker && e.order && e.order.type === 'crew' && e.owner === this.player) html += `<div class="status">👷 Crewing a catapult</div>`;
       if (e.def.worker && e.owner === this.player) {

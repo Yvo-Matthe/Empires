@@ -137,23 +137,61 @@ function u3Look(sp) {
   return { torso: '#7a6a55', legs: '#4a3a2a', tabard: sp.col, hat: 'helm', arms: '#7a6a55', weapon: 'sword' };
 }
 
+// A wooden catapult on four wheels, pointing forward. `pack` is 1 when packed up for travel
+// (arm lying flat) and 0 when set up (braced, arm cocked back); `step` turns the wheels and
+// `throwing` swings the arm up and over.
+function u3Catapult(P, sp, step, pack, throwing) {
+  const wood = '#8a6238', dark = '#5e4024';
+  for (const s of [-8.6, 8.6]) {
+    for (const f of [-10, 10]) {
+      // A wheel: a flat round face seen edge on from the sides, with a turning spoke.
+      const hub = [f, s, 4.6], a = step * Math.PI / 2;
+      const rim = (k) => [f + Math.cos(k) * 4.6, s, 4.6 + Math.sin(k) * 4.6];
+      for (let i = 0; i < 10; i++) P.stick(rim((i / 10) * Math.PI * 2), rim(((i + 1) / 10) * Math.PI * 2), 1.8, '#3f2a17');
+      for (let i = 0; i < 4; i++) P.stick(hub, rim(a + (i * Math.PI) / 2), 0.8, '#a07a4a');
+    }
+  }
+  // The frame: two beams with cross pieces, the owner's colour along the sides.
+  for (const s of [-5.5, 5.5]) P.block(0, s, 3.5, 7.5, 30, 2.6, wood);
+  for (const f of [-13, 0, 13]) P.block(f, 0, 3.8, 6.6, 3, 11, dark);
+  for (const s of [-7, 7]) P.block(-6, s, 4.6, 6.8, 9, 0.6, sp.col, { bias: 0.04 });
+  if (pack < 0.5) {
+    // Braces staked into the ground.
+    for (const f of [-1, 1]) for (const s of [-1, 1]) P.stick([f * 13, s * 5.5, 6], [f * 19, s * 10, 0], 1.8, dark);
+  }
+  // Uprights and the crossbar the arm strikes.
+  const top = 20 - pack * 8;
+  for (const s of [-5.5, 5.5]) P.block(3, s, 6, top, 2.6, 2.4, dark);
+  P.block(3, 0, top - 1.5, top + 1.5, 2.8, 14, wood, { bias: 0.05 });
+  // The throwing arm, pivoting on the frame: cocked back low when set up, flung forward right
+  // after a throw, lying level when packed.
+  const pivot = [-1, 0, 8];
+  const ang = throwing ? 1.25 : 2.75 + pack * (Math.PI - 2.75);
+  const end = [pivot[0] + Math.cos(ang) * 17, 0, pivot[2] + Math.sin(ang) * 17 + pack * 2];
+  P.stick(pivot, end, 2.8, wood, { bias: 0.08 });
+  P.ball(end[0], 0, end[2], 3, dark, { bias: 0.09 });
+  if (!throwing && pack < 0.5) P.ball(end[0], 0, end[2] + 2, 2.3, '#8d877c', { bias: 0.1 });
+}
+
 // A horse standing (or walking, by `step` 0..1) with its feet at h = 0.
 function u3Horse(P, sp, step, moving) {
   const bulk = sp.breed === 'light' ? 0.86 : sp.breed === 'heavy' ? 1.16 : 1;
   const coat = sp.coat, dark = u3Shade(coat, 0.6);
-  const legH = 7 * (sp.breed === 'heavy' ? 0.95 : 1), bodyW = 5.2 * bulk, bodyL = 17 * bulk;
+  // Broad enough to still read as a horse when it walks straight towards or away from you.
+  const legH = 7 * (sp.breed === 'heavy' ? 0.95 : 1), bodyW = 7 * bulk, bodyL = 16 * bulk;
   const ph = step * Math.PI * 2, sw = moving ? 2.2 : 0;
   // Legs: diagonal pairs move together.
-  const legs = [[5.2, -1.6, Math.sin(ph)], [5.2, 1.6, -Math.sin(ph)], [-5.2, -1.6, -Math.sin(ph)], [-5.2, 1.6, Math.sin(ph)]];
+  const legs = [[5.2, -2.4, Math.sin(ph)], [5.2, 2.4, -Math.sin(ph)], [-5.2, -2.4, -Math.sin(ph)], [-5.2, 2.4, Math.sin(ph)]];
   for (const [lf, ls, k] of legs) {
     P.block(lf * bulk + k * sw * 0.5, ls * bulk, 0, legH, 1.9, 1.9, coat, { tf: -k * sw * 0.6, l1: 2.2, w1: 2.2 });
     P.block(lf * bulk + k * sw * 0.5, ls * bulk, 0, 1.2, 2.3, 2.3, '#2a1a10');
   }
   // Barrel body, neck, head.
   P.block(0, 0, legH - 0.5, legH + 5.5 * bulk, bodyL, bodyW, coat, { l1: bodyL * 0.95, w1: bodyW * 0.9 });
-  P.block(bodyL / 2 - 1.5, 0, legH + 3, legH + 11 * bulk, 3.6 * bulk, 3 * bulk, coat, { tf: 3.2, l1: 2.6 * bulk, w1: 2.4 * bulk });
-  P.block(bodyL / 2 + 2.6, 0, legH + 8.5 * bulk, legH + 11.5 * bulk, 5.4 * bulk, 2.6 * bulk, coat, { tf: 1.2, l1: 4.4 * bulk, w1: 2.2 * bulk, bias: 0.05 });
-  P.block(bodyL / 2 - 0.4, 0, legH + 9 * bulk, legH + 12.5 * bulk, 1.6, 1, dark, { tf: 2.6, bias: 0.06 }); // mane
+  P.block(bodyL / 2 - 1.5, 0, legH + 3, legH + 14 * bulk, 3.6 * bulk, 3.8 * bulk, coat, { tf: 3.2, l1: 2.6 * bulk, w1: 3 * bulk });
+  P.block(bodyL / 2 + 2.6, 0, legH + 12 * bulk, legH + 15 * bulk, 5.4 * bulk, 3.6 * bulk, coat, { tf: 1.2, l1: 4.4 * bulk, w1: 3.2 * bulk, bias: 0.05 });
+  for (const e of [-1, 1]) P.block(bodyL / 2 + 1.4, e * 1.3 * bulk, legH + 15 * bulk, legH + 17.5 * bulk, 1.2, 1.1, dark, { l1: 0.4, w1: 0.4, bias: 0.07 }); // ears
+  P.block(bodyL / 2 - 0.4, 0, legH + 11 * bulk, legH + 16 * bulk, 1.6, 1.2, dark, { tf: 2.6, bias: 0.06 }); // mane
   P.block(-bodyL / 2 - 0.8, 0, legH + 1, legH + 5 * bulk, 1.4, 1.2, dark, { tf: -1.6, bias: -0.05 }); // tail
   if (sp.leader || sp.breed === 'medium' || (sp.breed === 'heavy' && !sp.horseOnly)) {
     // Caparison in the owner's colours, hanging over the sides.
@@ -165,7 +203,7 @@ function u3Horse(P, sp, step, moving) {
   if (sp.breed === 'heavy') {
     // Steel barding on the chest and head.
     P.block(bodyL / 2 - 0.6, 0, legH, legH + 6 * bulk, 2.4, bodyW + 0.6, '#b8bec4', { bias: 0.02 });
-    P.block(bodyL / 2 + 2.8, 0, legH + 9.6 * bulk, legH + 11.8 * bulk, 3.6, 2.8 * bulk, '#c8cdd2', { tf: 1, bias: 0.07 });
+    P.block(bodyL / 2 + 2.8, 0, legH + 13.1 * bulk, legH + 15.3 * bulk, 3.6, 3.8 * bulk, '#c8cdd2', { tf: 1, bias: 0.07 });
   }
   return { back: legH + 5.5 * bulk };
 }
@@ -177,7 +215,7 @@ function u3Person(P, sp, step, moving, swing, base, mounted) {
   const hip = mounted ? base + 1 : base + 7.5;
   // Legs (astride the horse they hang down its sides).
   if (mounted) {
-    for (const s of [-1, 1]) P.block(0.6, s * 3.6, base - 5, base + 1.5, 2.2, 1.8, lk.legs, { tf: 0.8 });
+    for (const s of [-1, 1]) P.block(0.6, s * 4.3, base - 5, base + 1.5, 2.2, 1.8, lk.legs, { tf: 0.8 });
   } else if (lk.dress) {
     P.block(0, 0, base, hip + 3, 5.2, 6, lk.torso, { l1: 3.4, w1: 4.6 });
   } else {
@@ -271,6 +309,9 @@ function u3Person(P, sp, step, moving, swing, base, mounted) {
   }
 }
 
+// A catapult is drawn this much bigger than a man, turning in sixteenths.
+const ENGINE_SCALE = 1.7, ENGINE_HEADINGS = 16;
+
 class UnitFigures {
   constructor(renderer) {
     this.r = renderer;
@@ -286,6 +327,8 @@ class UnitFigures {
     if (!h) { h = { x: u.x, y: u.y, a: u.facing < 0 ? Math.PI : 0 }; this.heading.set(u.id, h); }
     const o = u.order, t = o && o.target;
     const dx = u.x - h.x, dy = u.y - h.y;
+    // A catapult's crew and horse point the way it does.
+    if (u.order && (u.order.type === 'crew' || u.order.type === 'hitch') && u.heading !== undefined && !(u.attackAnim > 0)) { h.a = u.heading; h.x = u.x; h.y = u.y; return h.a; }
     if (dx * dx + dy * dy > 0.25) { h.a = Math.atan2(dy, dx); h.x = u.x; h.y = u.y; }
     if (t && !u.moving && (u.working || u.attackAnim > 0)) {
       const tx = t.x !== undefined ? t.x : (t.tx + 0.5) * TILE, ty = t.y !== undefined ? t.y : (t.ty + 0.5) * TILE;
@@ -295,6 +338,48 @@ class UnitFigures {
   }
 
   // Draws u on the screen context c (screen pixels). Returns false if u is not a figure.
+  // Draws a catapult, pointing the way it rolls or aims.
+  drawEngine(c, u) {
+    const r = this.r, z = r.cam.zoom, p = r.game.players[u.owner];
+    const S = Math.round(z * UNIT_SCALE * ENGINE_SCALE * 25) / 25;
+    const wa = u.heading || 0, R = r.rotMatrix();
+    const va = Math.atan2(R[2] * Math.cos(wa) + R[3] * Math.sin(wa), R[0] * Math.cos(wa) + R[1] * Math.sin(wa));
+    const dir = ((Math.round(va / (Math.PI * 2 / ENGINE_HEADINGS)) % ENGINE_HEADINGS) + ENGINE_HEADINGS) % ENGINE_HEADINGS;
+    const sw = u.switching;
+    const pack = Math.round((sw ? (sw.to === 'attack' ? sw.t / SIEGE_PACK_TIME : 1 - sw.t / SIEGE_PACK_TIME) : u.mode === 'attack' ? 0 : 1) * 4) / 4;
+    const step = u.moving ? Math.floor((((u.anim || 0) * 3) % 1) * 4) / 4 : 0;
+    const throwing = u.attackAnim > 0;
+    const key = `engine|${p.color}|${dir}|${pack}|${step}|${throwing ? 1 : 0}|${S}`;
+    const pic = this.picture(key, S, () => {
+      const cv = document.createElement('canvas');
+      cv.width = Math.ceil(64 * S); cv.height = Math.ceil(72 * S);
+      const P = new FigurePainter(cv.getContext('2d'), 32 * S, 50 * S, S, dir * (Math.PI * 2 / ENGINE_HEADINGS));
+      u3Catapult(P, { col: p.color }, step, pack, throwing);
+      P.flush();
+      return cv;
+    });
+    const q = r.toScreen(u.x, u.y);
+    c.fillStyle = 'rgba(0,0,0,0.28)';
+    c.beginPath(); c.ellipse(q.x, q.y, 20 * z * UNIT_SCALE, 9 * z * UNIT_SCALE, 0, 0, Math.PI * 2); c.fill();
+    c.drawImage(pic, Math.round(q.x - 32 * S), Math.round(q.y - 50 * S));
+    return { x: q.x, y: q.y - 36 * z * UNIT_SCALE * ENGINE_SCALE };
+  }
+
+  // A cached figure picture, made by `make` the first time.
+  picture(key, S, make) {
+    let pic = this.cache.get(key);
+    if (pic) { this.cache.delete(key); this.cache.set(key, pic); return pic; } // most recently used last
+    pic = make();
+    this.cache.set(key, pic);
+    // Keep the pictures under about 100 MB, dropping the ones not used for longest.
+    this.pixels += pic.width * pic.height;
+    while (this.pixels > 25e6 && this.cache.size > 1) {
+      const [k, old] = this.cache.entries().next().value;
+      this.cache.delete(k); this.pixels -= old.width * old.height;
+    }
+    return pic;
+  }
+
   draw(c, u) {
     const sp = u3Spec(this.r, u);
     if (!sp) return false;
@@ -310,12 +395,10 @@ class UnitFigures {
     const swingRaw = u.attackAnim > 0 ? Math.sin((u.attackAnim / 0.25) * Math.PI) : (u.working ? Math.abs(Math.sin((u.anim || 0) * 6)) : 0);
     const swing = Math.round(Math.max(0, swingRaw) * 3) / 3;
     const key = `${sp.look}|${sp.female ? 1 : 0}|${sp.col}|${sp.breed || ''}|${sp.horseOnly ? 1 : 0}|${sp.tool || ''}|${sp.carry || ''}|${dir}|${moving ? step : 'i'}|${swing}|${S}`;
-    let pic = this.cache.get(key);
-    if (pic) { this.cache.delete(key); this.cache.set(key, pic); } // most recently used last
-    else {
-      pic = document.createElement('canvas');
-      pic.width = Math.ceil(64 * S); pic.height = Math.ceil(72 * S);
-      const pc = pic.getContext('2d');
+    const pic = this.picture(key, S, () => {
+      const cv = document.createElement('canvas');
+      cv.width = Math.ceil(64 * S); cv.height = Math.ceil(72 * S);
+      const pc = cv.getContext('2d');
       const P = new FigurePainter(pc, 32 * S, 56 * S, S, dir * (Math.PI * 2 / U3_HEADINGS));
       let base = 0;
       if (sp.breed) {
@@ -324,14 +407,8 @@ class UnitFigures {
         if (!sp.horseOnly) u3Person(P, sp, step, false, swing, base, true);
       } else u3Person(P, sp, step, moving, swing, 0, false);
       P.flush();
-      this.cache.set(key, pic);
-      // Keep the pictures under about 100 MB, dropping the ones not used for longest.
-      this.pixels += pic.width * pic.height;
-      while (this.pixels > 25e6 && this.cache.size > 1) {
-        const [k, old] = this.cache.entries().next().value;
-        this.cache.delete(k); this.pixels -= old.width * old.height;
-      }
-    }
+      return cv;
+    });
     const q = r.toScreen(u.x, u.y);
     const footY = q.y + 6 * z * UNIT_SCALE; // the old figures stood a little below their point
     // Shadow on the ground, then the figure.

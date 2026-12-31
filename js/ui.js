@@ -170,6 +170,17 @@ class UI {
       this.mode = null;
       return;
     }
+    if (this.mode === 'bombard') {
+      const units = this.myUnits();
+      const r = this.cmd.bombard(units, w.x, w.y);
+      if (r && r.error) this.message(r.error + '.', 'warn');
+      else {
+        if (typeof Sound !== 'undefined') Sound.order(units, 'attack', null);
+        this.r.markers.push({ x: w.x, y: w.y, t: performance.now(), color: '#ff5a5a' });
+      }
+      if (!e.shiftKey) this.mode = null;
+      return;
+    }
     if (this.mode === 'attackMove') {
       const units = this.myUnits();
       const t = this.pick(w.x, w.y);
@@ -513,7 +524,7 @@ class UI {
       this.mouseWorld = this.r.toWorld(this.mouse.x, this.mouse.y);
       this.hover = this.placing ? null : this.pick(this.mouseWorld.x, this.mouseWorld.y);
     }
-    this.r.canvas.style.cursor = this.mode === 'attackMove' || this.mode === 'haul' ? 'crosshair' :
+    this.r.canvas.style.cursor = this.mode === 'attackMove' || this.mode === 'haul' || this.mode === 'bombard' ? 'crosshair' :
       this.hover && this.hover.entity !== 'node' && this.game.isEnemy(this.player, this.hover.owner) && this.myUnits().length ? 'crosshair' : 'default';
 
     this.panelT -= dt;
@@ -704,6 +715,11 @@ class UI {
           icon: '🎯', label: inMode('attack') ? 'Battle ✓' : setting ? 'Battle…' : 'Battle', name: setting ? 'Battle mode (setting up...)' : inMode('attack') ? 'Battle mode (current)' : 'Battle mode',
           desc: `The crew sets the catapult up where it stands (${SIEGE_PACK_TIME} seconds). In Battle mode it shoots at anything in range, but cannot move. Ordering it to attack does this by itself once in range.`,
           action: () => this.cmd.siegeMode(cats, 'attack'),
+        };
+        out[8] = {
+          icon: '☄️', label: 'Ground', name: 'Attack ground',
+          desc: 'Then click a spot: the catapult rolls into range, sets up and keeps throwing stones there until you give another order. The stones hurt enemies near where they land.',
+          action: () => { this.mode = 'bombard'; this.placing = null; },
         };
         if (cats.some((c) => c.crew.length < c.def.crew || !c.horse)) {
           out[3] = {
@@ -981,6 +997,7 @@ class UI {
           : `<div class="warn">👷 Crew ${n} / ${e.def.crew} swordsmen: ${n < e.def.crew ? 'press Call crew, or right-click it with swordsmen' : 'the crew is on its way'}. It cannot shoot or change mode until then.</div>`;
         html += e.pulled ? `<div class="status">🐎 A heavy horse pulls it</div>`
           : `<div class="warn">🐎 No heavy horse: it cannot move. Press Call crew, or right-click the catapult with a heavy horse from the Stable.</div>`;
+        if (e.order && e.order.type === 'bombard') html += `<div class="status">☄️ Attacking the ground</div>`;
         if (e.switching) html += `<div class="warn">⏳ ${e.switching.to === 'attack' ? 'Setting up for Battle mode' : 'Packing up for Move mode'}: ${Math.ceil(e.switching.t)} s</div>`;
         else html += e.mode === 'attack' ? `<div class="status">🎯 Battle mode: shoots, cannot move</div>` : `<div class="status">🐎 Move mode: can travel, cannot shoot</div>`;
       }
@@ -989,7 +1006,7 @@ class UI {
         const o = e.order;
         const what = !o ? 'Idle' : o.type === 'build' ? (o.target && o.target.entity === 'building' && o.target.complete ? 'Repairing' : 'Building') : o.type === 'gather' ? `Gathering ${o.target && o.target.res ? o.target.res : 'food'}` :
           o.type === 'return' ? 'Returning resources' : o.type === 'haul' ? `Hauling ${o.target && o.target.res ? o.target.res : 'food'} for the gatherers` :
-          o.type === 'mount' ? 'Going to mount a horse' : o.type === 'staff' ? (o.target && o.target.def ? `Going to work at the ${o.target.def.name}` : 'Going to work') : o.type === 'enlist' ? (o.target && o.target.def ? `Going to enlist at the ${o.target.def.name}` : 'Going to enlist') : 'Moving';
+          o.type === 'bombard' ? 'Bombarding' : o.type === 'mount' ? 'Going to mount a horse' : o.type === 'staff' ? (o.target && o.target.def ? `Going to work at the ${o.target.def.name}` : 'Going to work') : o.type === 'enlist' ? (o.target && o.target.def ? `Going to enlist at the ${o.target.def.name}` : 'Going to enlist') : 'Moving';
         html += `<div class="status">${what}${e.carry.amount > 0 ? ` · carrying ${Math.floor(e.carry.amount)} ${e.carry.res}` : ''}</div>`;
       }
       html += `<div class="desc">${e.def.desc}</div>`;

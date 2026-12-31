@@ -134,6 +134,7 @@ class Match {
       case 'release': if (own(b) && b.entity === 'building') g.cmdReleaseRecruits(b); break;
       case 'callStaff': if (own(b) && b.entity === 'building') { const r = g.cmdCallStaff(b); if (r.error) notice(r.error); } break;
       case 'releaseStaff': if (own(b) && b.entity === 'building') g.cmdReleaseStaff(b); break;
+      case 'bombard': if (units.length) { const r = g.cmdBombard(units, num(m.x), num(m.y)); if (r.error) notice(r.error); } break;
       case 'callCrew': { const c = lookup(m.id); if (own(c) && c.entity === 'unit') { const r = g.cmdCallCrew(c); if (r.error) notice(r.error); } break; }
       case 'siegeMode': if (m.mode === 'move' || m.mode === 'attack') g.cmdSiegeMode(units, m.mode); break;
       case 'formation': if (typeof m.f === 'string' && Object.hasOwn(S.FORMATIONS, m.f)) g.cmdFormation(units, m.f); break;

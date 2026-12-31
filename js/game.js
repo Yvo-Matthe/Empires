@@ -824,11 +824,47 @@ class Game {
     }
     if (cat.mode !== mode) cat.switching = { to: mode, t: SIEGE_PACK_TIME };
   }
+  // Attack ground: the engines bombard the chosen spot until told otherwise. Picking the
+  // crew or horse counts as picking their catapult.
+  cmdBombard(units, x, y) {
+    const cats = [...new Set(units.map((u) => this.engineOf(u)).filter(Boolean))];
+    x = clamp(x, 0, this.map.w * TILE - 1); y = clamp(y, 0, this.map.h * TILE - 1);
+    const can = cats.filter((c) => dist(c.x, c.y, x, y) >= (c.def.minRange || 0) * TILE);
+    for (const c of can) this.setOrder(c, { type: 'bombard', x, y });
+    if (cats.length && !can.length) return { error: 'Too close: a catapult cannot hit right next to itself' };
+    return { ok: true };
+  }
+  doBombard(u, o, dt) {
+    const d = dist(u.x, u.y, o.x, o.y);
+    if (d < (u.def.minRange || 0) * TILE) { u.order = null; return; }
+    if (d <= u.def.range * TILE) {
+      u.path = [];
+      u.facing = o.x < u.x ? -1 : 1;
+      this.turnEngine(u, Math.atan2(o.y - u.y, o.x - u.x), dt);
+      if (u.mode !== 'attack') { this.siegeMode(u, 'attack'); return; }
+      if (u.cooldown <= 0) {
+        u.cooldown = u.def.cooldown;
+        u.attackAnim = 0.6;
+        this.fireStone(u, o);
+      }
+      return;
+    }
+    // Too far: roll closer (it packs up first if it is set up).
+    if (!u.path.length) {
+      const tx = Math.floor(o.x / TILE), ty = Math.floor(o.y / TILE);
+      this.pathTo(u, { x0: tx, y0: ty, x1: tx, y1: ty }, Math.max(1, Math.floor(u.def.range) - 2));
+      if (!u.path.length && ++u.stuck > 6) { u.order = null; return; }
+    }
+    this.follow(u, dt);
+  }
   // Mode buttons: set up where it stands, or pack up and wait for orders.
   cmdSiegeMode(units, mode) {
     for (const u of units) {
       if (!u.def || !u.def.siege || u.dead) continue;
-      if (mode === 'attack' && u.order) this.setOrder(u, null);
+      // Battle mode stops it where it is (a catapult bombarding a spot carries on);
+      // Move mode also ends a bombardment.
+      const ground = u.order && u.order.type === 'bombard';
+      if (u.order && (mode === 'attack' ? !ground : ground)) this.setOrder(u, null);
       this.siegeMode(u, mode);
     }
   }
@@ -2082,6 +2118,7 @@ class Game {
         break;
       }
       case 'attack': this.doAttack(u, o, dt); break;
+      case 'bombard': this.doBombard(u, o, dt); break;
       case 'gather': this.doGather(u, o, dt); break;
       case 'return': this.doReturn(u, o, dt); break;
       case 'build': this.doBuild(u, o, dt); break;

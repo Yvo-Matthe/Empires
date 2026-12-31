@@ -318,3 +318,36 @@ test('horse and crew keep their places in front of and behind it, whichever way 
     assert.ok(crew.every((u) => ahead(u) < 0), 'crew behind');
   }
 });
+
+test('attack ground: rolls into range, sets up and keeps throwing stones at the spot', () => {
+  const { g, cat, x, y } = field();
+  g.clearArea(Math.floor(x / T) + 8, Math.floor(y / T), 12);
+  crewUp(g, cat);
+  hitch(g, cat);
+  run(g, 2);
+  let stones = [];
+  const fire = g.fireStone.bind(g);
+  g.fireStone = (src, t) => { stones.push([t.x, t.y]); fire(src, t); };
+  assert.ok(g.cmdBombard([cat], x + T, y).error, 'too close');
+  const tx = x + 14 * T, ty = y;
+  assert.ok(g.cmdBombard(g.teamOf(cat), tx, ty).ok, 'ordered through the whole team');
+  assert.strictEqual(cat.crew.length, 2, 'the team stays together');
+  run(g, 40);
+  assert.strictEqual(cat.mode, 'attack');
+  assert.ok(Math.hypot(cat.x - tx, cat.y - ty) <= cat.def.range * T + 1, 'rolled into range');
+  assert.ok(stones.length >= 3, 'keeps throwing: ' + stones.length);
+  assert.ok(stones.every(([a, b]) => a === tx && b === ty));
+  // Enemies standing on the spot get hurt.
+  const foe = g.addUnit(1, 'spearman', tx, ty);
+  foe.def = { ...foe.def, sight: 0, speed: 0 };
+  run(g, 8);
+  assert.ok(foe.dead || foe.hp < foe.maxHp);
+  g.cmdStop([cat]);
+  const n = stones.length;
+  run(g, 10);
+  assert.ok(!cat.order || cat.order.type !== 'bombard');
+  g.cmdBombard([cat], tx, ty);
+  g.cmdSiegeMode([cat], 'move');
+  assert.ok(!cat.order, 'Move mode ends the bombardment');
+  assert.ok(n > 0);
+});

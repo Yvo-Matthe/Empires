@@ -250,6 +250,7 @@ function netCommands(net, game, pid) {
     release(b) { send('release', { b: b.id }); },
     callStaff(b) { send('callStaff', { b: b.id }); return { ok: true }; },
     releaseStaff(b) { send('releaseStaff', { b: b.id }); },
+    bombard(units, x, y) { send('bombard', { u: ids(units), x, y }); return { ok: true }; },
     callCrew(cat) { send('callCrew', { id: cat.id }); return { ok: true }; },
     siegeMode(units, mode) { send('siegeMode', { u: ids(units), mode }); },
     formation(units, f) { send('formation', { u: ids(units), f }); },

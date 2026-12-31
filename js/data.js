@@ -404,8 +404,8 @@ const EVADE_STEP = 5;
 // The villager build menu has two pages (grid slots Q W E R / A S D F / Z X C V; X flips
 // the page and V is Stop).
 const BUILD_MENU = {
-  economy: ['house', 'farm', 'mill', 'lumbercamp', 'miningcamp', 'market', 'towncenter'],
-  military: ['blacksmith', 'university', 'barracks', 'archeryrange', 'stable', 'siegeworkshop', 'tower', 'castle'],
+  economy: ['house', 'farm', 'mill', 'lumbercamp', 'miningcamp', 'market', 'blacksmith', 'university'],
+  military: ['barracks', 'archeryrange', 'stable', 'siegeworkshop', 'tower', 'castle'],
 };
 
 const EMPIRES = {

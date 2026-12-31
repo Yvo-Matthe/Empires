@@ -150,7 +150,7 @@ const UNLOCK_TECHS = {
     effect: { unlocks: ['catapult'] }, desc: 'The Siege Workshop can build catapults.' },
   chivalry: { name: 'Chivalry', icon: '🗡️', at: 'barracks', cost: { food: 100, gold: 150, iron: 50 }, time: 45,
     effect: { unlocks: ['knight'] }, desc: 'Knightly orders: the Barracks can train Knights (and Knight Sergeants).' },
-  fortifications: { name: 'Fortifications', icon: '🏰', at: 'towncenter', cost: { food: 100, stone: 200, gold: 150 }, time: 60,
+  fortifications: { name: 'Fortifications', icon: '🏰', at: 'university', cost: { food: 100, stone: 200, gold: 150 }, time: 60,
     effect: { unlocks: ['castle'] }, desc: 'Your masons learn to raise great keeps: unlocks building a Castle (it also needs a Stable).' },
   husbandry: { name: 'Animal Husbandry', icon: '🐴', at: 'mill', cost: { food: 75, wood: 100 }, time: 30,
     effect: { unlocks: ['stable'] }, desc: 'Your villagers learn to keep horses: unlocks building a Stable (light horses).' },
@@ -372,13 +372,13 @@ const BUILDINGS = {
     desc: 'Forge of your realm. Researches better weapons and armour for melee soldiers, better arrows and armour for archers, and horseshoes and barding for horses. Every empire has its own research here and pays more or less for some.' },
   university: { name: 'University', icon: '🎓', size: 3, hp: 1500, armor: 2, cost: { wood: 200, stone: 50 }, time: 45, sight: 5,
     requires: 'blacksmith', requiresResearch: { at: 'blacksmith', count: UNIVERSITY_NEEDS },
-    desc: 'House of learning. Researches stronger buildings, faster building, better tower and castle arrows, Siegecraft (for the Siege Workshop), siege engineering and maps.' },
+    desc: 'House of learning. Researches stronger buildings, faster building, better tower and castle arrows, Siegecraft (for the Siege Workshop), Fortifications (for the Castle), siege engineering and maps.' },
   tower: { name: 'Watch Tower', icon: '🗼', size: 2, hp: 900, armor: 3, cost: { wood: 25, stone: 125 }, time: 40,
     sight: 9, attack: { atk: 6, range: 7, cooldown: 2, arrows: 1 }, desc: 'Defensive tower that shoots arrows.' },
   castle: {
     name: 'Castle', icon: '🏰', size: 4, hp: 4200, armor: 5, cost: { stone: 600, gold: 100 }, time: 120, pop: 10,
     sight: 10, trains: ['@unique', '@uniquesgt'], requires: 'stable', requiresTech: 'fortifications', attack: { atk: 7, range: 8, cooldown: 1.6, arrows: 3 }, shelter: true, enlist: true,
-    desc: 'Mighty fortress. Needs a Stable and the Fortifications research at the Town Center. Turns men into your empire\'s unique unit: queue one, then send in a male villager. Your leader can take shelter inside.',
+    desc: 'Mighty fortress. Needs a Stable and the Fortifications research at the University. Turns men into your empire\'s unique unit: queue one, then send in a male villager. Your leader can take shelter inside.',
   },
 };
 

@@ -43,7 +43,7 @@ test('University research strengthens buildings, building speed, towers, catapul
   const p = g.players[0];
   rich(p);
   const uni = place(g, 0, 'university');
-  assert.deepStrictEqual([...g.researchable(uni)].sort(), ['arrowslits', 'cartography', 'masonry', 'siegecraft', 'siegeengineers', 'treadmillcrane']);
+  assert.deepStrictEqual([...g.researchable(uni)].sort(), ['arrowslits', 'cartography', 'fortifications', 'masonry', 'siegecraft', 'siegeengineers', 'treadmillcrane']);
   const tower = place(g, 0, 'tower');
   const house = place(g, 0, 'house');
   house.hp = house.maxHp / 2;
@@ -123,6 +123,18 @@ test('the AI builds a University and researches there', () => {
   }
   assert.ok(uni, 'built a University');
   assert.ok(Object.keys(p.techs).some((t) => S.TECHS[t].at === 'university') || uni.research, 'researches there');
+});
+
+test('the AI gets Fortifications at the University, building one for it', () => {
+  const g = new S.Game({ seed: 3, ai: [false, true] });
+  const p = g.players[1];
+  rich(p);
+  for (const t of ['mill', 'barracks', 'blacksmith']) place(g, 1, t);
+  p.techs.siegecraft = true;
+  for (let i = 0; i < 12; i++) g.addUnitNear(1, 'peasant', g.entities.find((e) => e.owner === 1 && e.type === 'towncenter').x, g.entities.find((e) => e.owner === 1 && e.type === 'towncenter').y + 4 * S.TILE);
+  g.time = 730;
+  for (let s = 0; s < 400 && !p.techs.fortifications; s++) { rich(p); run(g, 1); }
+  assert.ok(p.techs.fortifications, 'researched Fortifications');
 });
 
 test('a saved game keeps University research and building health', () => {

@@ -173,7 +173,7 @@ class UI {
     if (this.mode === 'attackMove') {
       const units = this.myUnits();
       const t = this.pick(w.x, w.y);
-      if (t && t.entity !== 'node' && this.game.isEnemy(this.player, t.owner)) this.cmd.smart(units, w.x, w.y, t);
+      if (t && (t.entity === 'node' ? this.game.standing(t) : this.game.isEnemy(this.player, t.owner))) this.cmd.smart(units, w.x, w.y, t);
       else this.cmd.move(units, w.x, w.y, true);
       if (typeof Sound !== 'undefined') Sound.order(units, 'attack', t);
       this.r.markers.push({ x: w.x, y: w.y, t: performance.now(), color: '#ff5a5a' });
@@ -231,6 +231,14 @@ class UI {
 
   onScreen(e) { return this.r.onScreen(e.x, e.y); }
 
+  // Would right-clicking this with the current selection be an attack?
+  attacks(t) {
+    const units = this.myUnits();
+    if (!t || !units.length) return false;
+    if (t.entity === 'node') return this.game.standing(t) && units.every((u) => !u.def.worker && !u.def.horse);
+    return this.game.isEnemy(this.player, t.owner);
+  }
+
   // Entity under a world point: units first, then buildings, then resources. Things stand up
   // in the tilted view, so this looks at where they show on the screen.
   pick(x, y) {
@@ -241,6 +249,15 @@ class UI {
       if (e.entity !== 'unit' || e.inside || (e.owner !== this.player && !g.isVisible(e))) continue;
       const q = r.toScreen(e.x, e.y);
       const d = Math.hypot(q.x - m.x, q.y - 8 * z - m.y);
+      if (d < bestD) { bestD = d; best = e; }
+    }
+    if (best) return best;
+    // Animals: anywhere on the body as drawn, which stands above the tile under their feet.
+    bestD = 1;
+    for (const e of g.herd()) {
+      if (e.dead || !g.explored[Math.floor(e.y / TILE) * g.map.w + Math.floor(e.x / TILE)]) continue;
+      const q = r.toScreen(e.x, e.y), big = e.kind === 'elephant';
+      const d = Math.hypot((q.x - m.x) / Math.max(big ? 24 * z : 13 * z, 7), (q.y - (big ? 5 : 0) * z - m.y) / Math.max(big ? 18 * z : 11 * z, 7));
       if (d < bestD) { bestD = d; best = e; }
     }
     if (best) return best;
@@ -298,7 +315,7 @@ class UI {
       }
       const kind = this.cmd.smart(units, x, y, target);
       if (typeof Sound !== 'undefined') Sound.order(units, kind || 'move', target);
-      const color = target && target.entity !== 'node' && g.isEnemy(this.player, target.owner) ? '#ff5a5a' : target ? '#ffe680' : '#7CFC6A';
+      const color = kind === 'attack' || (target && target.entity !== 'node' && g.isEnemy(this.player, target.owner)) ? '#ff5a5a' : target ? '#ffe680' : '#7CFC6A';
       this.r.markers.push({ x: target ? target.x : x, y: target ? target.y : y, t: performance.now(), color });
       return kind;
     }
@@ -507,7 +524,7 @@ class UI {
       this.hover = this.placing ? null : this.pick(this.mouseWorld.x, this.mouseWorld.y);
     }
     this.r.canvas.style.cursor = this.mode === 'attackMove' || this.mode === 'haul' ? 'crosshair' :
-      this.hover && this.hover.entity !== 'node' && this.game.isEnemy(this.player, this.hover.owner) && this.myUnits().length ? 'crosshair' : 'default';
+      this.attacks(this.hover) ? 'crosshair' : 'default';
 
     this.panelT -= dt;
     if (this.panelT <= 0) {
@@ -916,7 +933,7 @@ class UI {
     if (e.entity === 'node') {
       const a = ANIMALS[e.kind];
       let html = `<div class="title">${NODE_NAME[e.kind]}</div>`;
-      // A boar or elephant still standing shows its health; its meat comes once it is down.
+      // An animal still to be brought down shows its health; its meat comes once it is down.
       if (e.hp > 0) html += `<div class="hpbar"><i style="width:${Math.round((e.hp / e.maxHp) * 100)}%"></i><span>${Math.ceil(e.hp)} / ${e.maxHp}</span></div>
         <div class="stats">⚔️ ${a.atk} &nbsp; 🛡️ ${a.armor || 0}</div>`;
       html += `<div>${RES_ICON[e.res]} ${Math.ceil(e.amount)} ${e.res}${e.hp > 0 ? ' once brought down' : ' remaining'}</div>`;

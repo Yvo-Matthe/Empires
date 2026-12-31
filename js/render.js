@@ -778,7 +778,7 @@ class Renderer {
     // Health bars
     for (const e of list) {
       if (e.entity === 'node') {
-        // A boar or elephant being hunted shows how close it is to falling.
+        // An animal being attacked shows how close it is to falling.
         if (e.hp > 0 && (e.hp < e.maxHp || sel.includes(e) || ui.hover === e)) { this.uprightAt(c, e.x, e.y); this.drawAnimalHp(c, e); }
         continue;
       }

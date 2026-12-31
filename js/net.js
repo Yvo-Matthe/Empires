@@ -140,7 +140,11 @@ function applySnapshot(game, s) {
     const n = game.nodeById.get(id);
     if (!n) continue;
     n.amount = amt;
-    if (hp !== undefined) { if (hp < n.hp) n.lastHit = game.time; n.hp = hp; } // a boar or elephant being brought down
+    if (hp !== undefined) { // an animal being brought down
+      if (hp < n.hp) n.lastHit = game.time;
+      n.hp = hp;
+      if (!n.maxHp) n.maxHp = ANIMALS[n.kind].health;
+    }
   }
   for (const [id, tx, ty] of s.dm || []) {
     const n = game.nodeById.get(id);

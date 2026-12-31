@@ -754,7 +754,7 @@ class UI {
       const lock = g.unitLockReason(this.player, type);
       if (lock && def.sergeant) continue;
       out.push({
-        icon: def.icon, name: def.name, cost: def.cost, desc: def.desc + ` (HP ${def.hp}, attack ${def.atk}, armor ${def.armor}${def.range > 1 ? `, range ${def.range}` : ''})` + (lock ? ` ${lock}.` : ''),
+        icon: unitIcon(def), name: def.name, cost: def.cost, desc: def.desc + ` (HP ${def.hp}, attack ${def.atk}, armor ${def.armor}${def.range > 1 ? `, range ${def.range}` : ''})` + (lock ? ` ${lock}.` : ''),
         disabled: !!lock, poor: !canAfford(this.me.res, def.cost), action: (shift) => trainMany(type, undefined, shift),
       });
     }
@@ -908,7 +908,7 @@ class UI {
       const groups = {};
       for (const e of sel) (groups[e.type] = groups[e.type] || []).push(e);
       info.innerHTML = `<div class="title">${sel.length} selected</div><div class="multi">${Object.entries(groups).map(([t, list]) =>
-        `<button class="unit-chip" data-type="${t}">${(UNITS[t] || BUILDINGS[t]).icon}<b>${list.length}</b></button>`).join('')}</div>`;
+        `<button class="unit-chip" data-type="${t}">${unitIcon(UNITS[t] || BUILDINGS[t])}<b>${list.length}</b></button>`).join('')}</div>`;
       info.querySelectorAll('.unit-chip').forEach((b) => { b.onclick = () => this.select(groups[b.dataset.type]); });
       return;
     }
@@ -927,7 +927,7 @@ class UI {
     const owner = g.players[e.owner];
     const hpPct = Math.round((e.hp / e.maxHp) * 100);
     const title = e.def.worker ? `${e.def.name} (${e.female ? 'woman' : 'man'})` : e.site !== undefined ? `${e.def.name} of ${g.map.sites[e.site].name}` : e.def.name;
-    let html = `<div class="title">${e.def.worker ? VILLAGER_ICON[e.female ? 'woman' : 'man'] : e.def.icon} ${title}${e.owner !== this.player ? ` <span class="enemy" style="color:${owner.color}">(${escapeHtml(this.game.playerName(e.owner))})</span>` : ''}</div>
+    let html = `<div class="title">${e.def.worker ? VILLAGER_ICON[e.female ? 'woman' : 'man'] : unitIcon(e.def)} ${title}${e.owner !== this.player ? ` <span class="enemy" style="color:${owner.color}">(${escapeHtml(this.game.playerName(e.owner))})</span>` : ''}</div>
       <div class="hpbar"><i style="width:${hpPct}%"></i><span>${Math.ceil(e.hp)} / ${e.maxHp}</span></div>`;
     if (e.entity === 'building' && e.complete && !e.def.farm) {
       const atk = e.def.attack && g.buildingAttack(e);
@@ -981,7 +981,7 @@ class UI {
           html += `<div class="status">🔨 Repair to full: ${RESOURCES.filter((r) => rc[r]).map((r) => `<span class="${this.me.res[r] < rc[r] ? 'short' : ''}">${RES_ICON[r]} ${Math.ceil(rc[r])}</span>`).join(' ')} · right-click it with villagers</div>`;
         }
         if (e.queue.length) {
-          html += `<div class="queue">${e.queue.map((q, i) => `<button class="q" data-i="${i}" title="Click to cancel">${q.female !== undefined ? VILLAGER_ICON[q.female ? 'woman' : 'man'] : UNITS[q.type].icon}${i === 0 ? `<i style="width:${Math.floor(q.progress * 100)}%"></i>` : ''}</button>`).join('')}</div>`;
+          html += `<div class="queue">${e.queue.map((q, i) => `<button class="q" data-i="${i}" title="Click to cancel">${q.female !== undefined ? VILLAGER_ICON[q.female ? 'woman' : 'man'] : unitIcon(UNITS[q.type])}${i === 0 ? `<i style="width:${Math.floor(q.progress * 100)}%"></i>` : ''}</button>`).join('')}</div>`;
           if (e.blocked === 'staff') html += `<div class="warn">Needs ${e.def.staff} workers inside: right-click it with villagers, or press Call workers.</div>`;
           else if (e.blocked === 'men') html += `<div class="warn">Waiting for a man: right-click this building with a male villager, or press Call men.</div>`;
           else if (e.blocked) html += `<div class="warn">Need more houses!</div>`;

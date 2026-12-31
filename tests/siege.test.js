@@ -271,3 +271,83 @@ test('the AI staffs its Siege Workshop and Stable, crews and hitches catapults a
   assert.ok(pulled > 0, 'and put a heavy horse in front of it');
   assert.ok(stones > 0, 'and threw stones');
 });
+
+test('Call crew fetches two swordsmen and a heavy horse; crew or horse stand for the whole catapult', () => {
+  const { g, cat, x, y } = field();
+  const r0 = g.cmdCallCrew(cat);
+  assert.ok(/2 more swordsmen/.test(r0.error) && /heavy horse/.test(r0.error), r0.error);
+  const men = [0, 1, 2].map((i) => g.addUnit(0, 'swordsman', x - 8 * T, y + i * T));
+  const h = g.addUnit(0, 'heavyhorse', x + 6 * T, y);
+  assert.ok(g.cmdCallCrew(cat).ok);
+  assert.strictEqual(cat.crew.length, 2);
+  assert.strictEqual(cat.horse, h.id);
+  assert.strictEqual(g.engineOf(h), cat);
+  assert.strictEqual(g.engineOf(men.find((u) => cat.crew.includes(u.id))), cat);
+  assert.strictEqual(g.teamOf(cat).length, 4);
+  run(g, 10);
+  assert.ok(cat.manned && cat.pulled);
+  // Ordering the horse with its engine (how the game selects them) keeps the team together.
+  g.cmdSmart(0, g.teamOf(cat), x + 4 * T, y + 4 * T, null);
+  assert.strictEqual(cat.crew.length, 2);
+  assert.strictEqual(cat.horse, h.id);
+});
+
+test('with the catapult selected, right-clicking a free swordsman or heavy horse attaches it', () => {
+  const { g, cat, x, y } = field();
+  const man = g.addUnit(0, 'swordsman', x - 2 * T, y), h = g.addUnit(0, 'heavyhorse', x + 2 * T, y);
+  assert.strictEqual(g.cmdSmart(0, [cat], man.x, man.y, man), 'crew');
+  assert.strictEqual(g.cmdSmart(0, [cat], h.x, h.y, h), 'hitch');
+  assert.strictEqual(cat.crew.length, 1);
+  assert.strictEqual(cat.horse, h.id);
+  assert.ok(!cat.order, 'it did not drive off');
+});
+
+test('horse and crew keep their places in front of and behind it, whichever way it rolls', () => {
+  for (const [dx, dy] of [[1, 1], [-1, 1], [-1, -1], [1, 0]]) {
+    const { g, cat, x, y } = field();
+    g.clearArea(Math.floor(x / T), Math.floor(y / T), 9);
+    const crew = crewUp(g, cat);
+    const h = hitch(g, cat);
+    run(g, 3);
+    g.cmdMove([cat], x + dx * 5 * T, y + dy * 5 * T);
+    run(g, 6);
+    const way = Math.atan2(dy, dx);
+    const ahead = (u) => (u.x - cat.x) * Math.cos(cat.heading) + (u.y - cat.y) * Math.sin(cat.heading);
+    assert.ok(Math.abs(Math.atan2(Math.sin(cat.heading - way), Math.cos(cat.heading - way))) < 0.5, `points the way it goes (${dx},${dy}): ${cat.heading}`);
+    assert.ok(ahead(h) > 35, `horse in front (${dx},${dy}): ${ahead(h)}`);
+    assert.ok(crew.every((u) => ahead(u) < 0), 'crew behind');
+  }
+});
+
+test('attack ground: rolls into range, sets up and keeps throwing stones at the spot', () => {
+  const { g, cat, x, y } = field();
+  g.clearArea(Math.floor(x / T) + 8, Math.floor(y / T), 12);
+  crewUp(g, cat);
+  hitch(g, cat);
+  run(g, 2);
+  let stones = [];
+  const fire = g.fireStone.bind(g);
+  g.fireStone = (src, t) => { stones.push([t.x, t.y]); fire(src, t); };
+  assert.ok(g.cmdBombard([cat], x + T, y).error, 'too close');
+  const tx = x + 14 * T, ty = y;
+  assert.ok(g.cmdBombard(g.teamOf(cat), tx, ty).ok, 'ordered through the whole team');
+  assert.strictEqual(cat.crew.length, 2, 'the team stays together');
+  run(g, 40);
+  assert.strictEqual(cat.mode, 'attack');
+  assert.ok(Math.hypot(cat.x - tx, cat.y - ty) <= cat.def.range * T + 1, 'rolled into range');
+  assert.ok(stones.length >= 3, 'keeps throwing: ' + stones.length);
+  assert.ok(stones.every(([a, b]) => a === tx && b === ty));
+  // Enemies standing on the spot get hurt.
+  const foe = g.addUnit(1, 'spearman', tx, ty);
+  foe.def = { ...foe.def, sight: 0, speed: 0 };
+  run(g, 8);
+  assert.ok(foe.dead || foe.hp < foe.maxHp);
+  g.cmdStop([cat]);
+  const n = stones.length;
+  run(g, 10);
+  assert.ok(!cat.order || cat.order.type !== 'bombard');
+  g.cmdBombard([cat], tx, ty);
+  g.cmdSiegeMode([cat], 'move');
+  assert.ok(!cat.order, 'Move mode ends the bombardment');
+  assert.ok(n > 0);
+});

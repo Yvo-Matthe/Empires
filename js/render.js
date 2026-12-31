@@ -1,6 +1,4 @@
 'use strict';
-// How much bigger than its base drawing a catapult is shown.
-const CATAPULT_SCALE = 1.8;
 // How deep (in px) the side walls and roofs of buildings show: the slight 3D look.
 const BUILDING_DEPTH = 7;
 // The tilted (isometric) view: a world tile of TILE px becomes a diamond 2 * TILE * ISO_X wide
@@ -1683,7 +1681,7 @@ class Renderer {
   drawUnit(c, u) {
     const p = this.game.players[u.owner];
     const col = p.color, trim = p.trim;
-    if (u.def.siege) { this.drawCatapult(c, u, col, trim); return; }
+    if (u.def.siege) { this.drawCatapult(c, u); return; }
     // People and horses are solid little 3D figures (js/units3d.js).
     if (typeof UnitFigures !== 'undefined') {
       if (!this.figures) this.figures = new UnitFigures(this);
@@ -1903,64 +1901,23 @@ class Renderer {
     c.restore();
   }
 
-  // A wooden catapult on four wheels. The arm swings up when it throws; a red flag shows
-  // when it has no full crew and cannot move or shoot.
-  drawCatapult(c, u, col, trim) {
-    c.save();
-    c.translate(Math.round(u.x), Math.round(u.y));
-    // Drawn at CATAPULT_SCALE: a siege engine stands well above a man or a horse.
-    c.scale(CATAPULT_SCALE, CATAPULT_SCALE);
-    c.fillStyle = 'rgba(0,0,0,0.3)';
-    c.beginPath(); c.ellipse(0, 7, 16, 5, 0, 0, Math.PI * 2); c.fill();
-    c.scale(u.facing, 1);
-    const wood = '#8a6238', woodD = '#5e4024';
-    // Frame
-    c.fillStyle = wood; c.fillRect(-14, -3, 28, 5);
-    c.fillStyle = woodD; c.fillRect(-14, 1, 28, 2);
-    c.fillStyle = col; c.fillRect(-12, -2, 6, 3);
-    c.fillStyle = trim; c.fillRect(-11, -1.5, 4, 1);
-    // Wheels
-    const spin = u.moving ? u.anim * 6 : 0;
-    for (const wx of [-10, 9]) {
-      c.fillStyle = '#3f2a17'; c.beginPath(); c.arc(wx, 4, 4.5, 0, Math.PI * 2); c.fill();
-      c.strokeStyle = '#a07a4a'; c.lineWidth = 1;
-      c.beginPath(); c.moveTo(wx + Math.cos(spin) * 4, 4 + Math.sin(spin) * 4); c.lineTo(wx - Math.cos(spin) * 4, 4 - Math.sin(spin) * 4); c.stroke();
-    }
-    // How far it is packed up: 1 in Move mode, 0 set up in Attack mode, in between while switching.
-    const sw = u.switching, pk = sw ? (sw.to === 'attack' ? sw.t / SIEGE_PACK_TIME : 1 - sw.t / SIEGE_PACK_TIME) : u.mode === 'attack' ? 0 : 1;
-    if (pk < 0.5) {
-      // Set up: braces staked into the ground.
-      c.strokeStyle = woodD; c.lineWidth = 2;
-      c.beginPath(); c.moveTo(-14, 0); c.lineTo(-19, 8); c.moveTo(14, 0); c.lineTo(19, 8); c.stroke();
-    }
-    // Uprights and crossbar
-    c.fillStyle = woodD;
-    c.fillRect(-1, -14 + pk * 6, 3, 12 - pk * 6); c.fillRect(-4, -15 + pk * 6, 9, 3);
-    // Throwing arm: cocked back when set up, flung forward right after a throw, lying flat when packed.
-    const ang = u.attackAnim > 0 ? -0.6 : -2.5 + (-Math.PI + 2.5) * pk;
-    c.save();
-    c.translate(0, -2);
-    c.rotate(ang);
-    c.strokeStyle = wood; c.lineWidth = 3;
-    c.beginPath(); c.moveTo(-4, 0); c.lineTo(18, 0); c.stroke();
-    // Bucket, loaded with a stone when ready.
-    c.fillStyle = woodD; c.beginPath(); c.arc(18, 0, 3.5, 0, Math.PI * 2); c.fill();
-    if (u.attackAnim <= 0 && pk < 0.5) { c.fillStyle = '#7a756c'; c.beginPath(); c.arc(18, -1, 2.4, 0, Math.PI * 2); c.fill(); }
-    c.restore();
-    // Counterweight rope
-    c.strokeStyle = '#c9b48a'; c.lineWidth = 1;
-    c.beginPath(); c.moveTo(-9, -1); c.lineTo(-3, -6); c.stroke();
+  // The catapult is a solid figure like the people (js/units3d.js). For your own, tags over it
+  // say what it still lacks.
+  drawCatapult(c, u) {
+    if (!this.figures) this.figures = new UnitFigures(this);
+    c.save(); c.setTransform(1, 0, 0, 1, 0, 0);
+    const top = this.figures.drawEngine(c, u);
     if (u.owner === this.viewer) {
-      // What it still lacks: crew, a horse to move, or time to finish switching modes.
-      const tags = [];
+      const sw = u.switching, tags = [];
       if (!u.manned) tags.push(`👷 ${u.crew ? u.crew.length : 0}/${u.def.crew}`);
       if (!u.pulled && u.mode === 'move' && !sw) tags.push('🐎 0/1');
       if (sw) tags.push(`⏳ ${Math.ceil(sw.t)}s`);
       if (tags.length) {
-        c.scale(u.facing / CATAPULT_SCALE, 1 / CATAPULT_SCALE);
-        c.fillStyle = sw && u.manned ? '#ffe680' : '#e74c3c';
-        c.font = 'bold 10px sans-serif'; c.textAlign = 'center';
-        c.fillText(tags.join('  '), 0, -62);
+        const z = this.cam.zoom;
+        c.font = `bold ${Math.round(Math.max(10, 11 * z))}px sans-serif`; c.textAlign = 'center';
+        c.lineWidth = 3; c.strokeStyle = 'rgba(0,0,0,0.7)'; c.strokeText(tags.join('  '), top.x, top.y);
+        c.fillStyle = sw && u.manned ? '#ffe680' : '#ff6b5c';
+        c.fillText(tags.join('  '), top.x, top.y);
       }
     }
     c.restore();

@@ -250,7 +250,7 @@ const UNITS = {
   // Siege engines are built at the Siege Workshop. A catapult shoots only while two swordsmen
   // crew it (see SIEGE_CREW: right-click it with them), and it moves only while a heavy horse
   // pulls it as well (right-click it with a riderless heavy horse). It has two modes: Move mode
-  // (packed up, can travel, cannot shoot) and Attack mode (set up, can shoot, cannot move).
+  // (packed up, can travel, cannot shoot) and Battle mode (set up, can shoot, cannot move).
   // Switching takes SIEGE_PACK_TIME seconds and needs the crew. Its stones land where the target
   // stood when they were thrown and hurt everything close by. It cannot hit units standing right
   // next to it (minRange, in tiles), and takes no population (its crew and horse do).
@@ -258,7 +258,7 @@ const UNITS = {
     name: 'Catapult', icon: '☄️', hp: 160, atk: 22, armor: 2, range: 10, minRange: 3, cooldown: 5, speed: 30,
     sight: 6, cost: { wood: 180, gold: 90 }, time: 30, tags: ['siege'], bonus: { building: 80, siege: 20 },
     siege: true, crew: 2, splash: 1, projectile: true, requiresTech: 'catapults',
-    desc: 'Hurls stones over walls. Two swordsmen must crew it to shoot, and a heavy horse must pull it to move. Switch between Move mode and Attack mode: setting up or packing takes a while. Wrecks buildings and packed troops, but cannot hit enemies right next to it.',
+    desc: 'Hurls stones over walls. Two swordsmen must crew it to shoot, and a heavy horse must pull it to move. Switch between Move mode and Battle mode: setting up or packing takes a while. Wrecks buildings and packed troops, but cannot hit enemies right next to it.',
   },
   // Unique units, trained at the Castle by their empire only.
   paladin: {
@@ -322,10 +322,11 @@ const MAN_COST = { food: 60 };
 const VILLAGER_ICON = { man: '👨‍🌾', woman: '👩‍🌾' };
 
 // Who can crew a siege engine, which horse pulls it, and how many seconds it takes to switch
-// between Move mode and Attack mode.
+// between Move mode and Battle mode.
 const SIEGE_CREW = ['swordsman'];
 const SIEGE_HORSE = 'heavyhorse';
 const SIEGE_PACK_TIME = 10;
+const SIEGE_TURN = 2.5; // radians a second an engine swings round to aim
 
 // Fighting skill (Yvo's rule, like Fate of the Dragon): a soldier leaves training at 100%. When he
 // has not fought or trained for SKILL.grace seconds he slowly forgets: he loses SKILL.perMinute every

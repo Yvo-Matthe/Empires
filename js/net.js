@@ -25,7 +25,8 @@ function makeSnapshot(game) {
         r: o ? [o.type, t && t.entity === 'node' ? t.res : t && t.def && t.def.farm ? 'food' : 0] : 0,
         st: en.stance || DEFAULT_STANCE, sq: en.sgt || 0, fm: en.formation || 0, bs: en.boost || 0, sk: en.skill === undefined ? 0 : Math.round(en.skill * 100),
         cw: en.def.siege ? [en.crew.length, en.manned ? 1 : 0, en.pulled ? 1 : 0, en.mode === 'attack' ? 1 : 0,
-          en.switching ? [en.switching.to === 'attack' ? 1 : 0, r2(en.switching.t)] : 0] : 0,
+          en.switching ? [en.switching.to === 'attack' ? 1 : 0, r2(en.switching.t)] : 0,
+          r2(en.heading), en.crew, en.horse] : 0,
       };
     }
     return {
@@ -102,7 +103,7 @@ function applySnapshot(game, s) {
       en.stance = d.st; en.sgt = d.sq || 0; en.formation = d.fm || undefined; en.boost = d.bs || 0;
       if (d.sk) en.skill = d.sk / 100;
       if (d.cw) {
-        en.crew = Array(d.cw[0]).fill(0); en.manned = !!d.cw[1]; en.pulled = !!d.cw[2]; en.mode = d.cw[3] ? 'attack' : 'move';
+        en.crew = d.cw[6]; en.horse = d.cw[7]; en.heading = d.cw[5]; en.manned = !!d.cw[1]; en.pulled = !!d.cw[2]; en.mode = d.cw[3] ? 'attack' : 'move';
         en.switching = d.cw[4] ? { to: d.cw[4][0] ? 'attack' : 'move', t: d.cw[4][1] } : null;
       }
     } else {
@@ -249,6 +250,8 @@ function netCommands(net, game, pid) {
     release(b) { send('release', { b: b.id }); },
     callStaff(b) { send('callStaff', { b: b.id }); return { ok: true }; },
     releaseStaff(b) { send('releaseStaff', { b: b.id }); },
+    bombard(units, x, y) { send('bombard', { u: ids(units), x, y }); return { ok: true }; },
+    callCrew(cat) { send('callCrew', { id: cat.id }); return { ok: true }; },
     siegeMode(units, mode) { send('siegeMode', { u: ids(units), mode }); },
     formation(units, f) { send('formation', { u: ids(units), f }); },
     fillSquad(units) { send('fillSquad', { u: ids(units) }); },

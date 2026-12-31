@@ -503,6 +503,7 @@ class Game {
   researchable(b) {
     const p = this.players[b.owner];
     return Object.keys(TECHS).filter((t) => TECHS[t].at === b.type && !p.techs[t] && this.techAllowed(b.owner, t) && (!TECHS[t].requires || p.techs[TECHS[t].requires]) &&
+      (!TECHS[t].afterResearches || this.researchDone(b.owner, b.type) >= TECHS[t].afterResearches) &&
       !this.entities.some((e) => e.entity === 'building' && e.owner === b.owner && !e.dead && e.research && e.research.tech === t));
   }
   trainable(b) {
@@ -532,14 +533,15 @@ class Game {
   buildingUnlocked(pid, type) { return !this.lockReason(pid, type); }
   // Why a player can't build this yet ('' when they can): a building first, then a research.
   lockReason(pid, type) {
-    const def = BUILDINGS[type], rr = def.requiresResearch;
-    const done = rr ? this.researchDone(pid, rr.at) : 0;
-    const some = rr ? `${rr.count} researches done at the ${BUILDINGS[rr.at].name}` : '';
+    const def = BUILDINGS[type];
     const tech = def.requiresTech && !this.players[pid].techs[def.requiresTech] && TECHS[def.requiresTech];
+    // A research that itself waits for other researches says how many are done.
+    const n = tech && tech.afterResearches;
+    const done = n ? this.researchDone(pid, tech.at) : 0;
+    const wait = n && done < n ? ` (opens after ${n} researches there, ${done} of ${n} done)` : '';
     if (def.requires && !this.hasBuilding(pid, def.requires)) return `Requires ${BUILDINGS[def.requires].name}` +
-      (tech ? ` and ${tech.name} research ${tech.at === def.requires ? 'there' : `at the ${BUILDINGS[tech.at].name}`}` : '') + (rr ? ` with ${some}` : '');
-    if (def.requiresTech && !this.players[pid].techs[def.requiresTech]) return `Requires ${TECHS[def.requiresTech].name} research at the ${BUILDINGS[TECHS[def.requiresTech].at].name}`;
-    if (rr && done < rr.count) return `Requires ${some} (${done} of ${rr.count} done)`;
+      (tech ? ` and ${tech.name} research ${tech.at === def.requires ? 'there' : `at the ${BUILDINGS[tech.at].name}`}${wait}` : '');
+    if (tech) return `Requires ${tech.name} research at the ${BUILDINGS[tech.at].name}${wait}`;
     return '';
   }
   // How many researches a player has finished at one kind of building.

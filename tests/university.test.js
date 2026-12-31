@@ -1,5 +1,5 @@
 'use strict';
-// The University: locked until a Blacksmith stands and has finished some research, then it
+// The University: locked until a Blacksmith stands and has done the Scholarship research, then it
 // researches stronger buildings, faster building, better tower arrows, siege and maps.
 const test = require('node:test');
 const assert = require('node:assert');
@@ -19,16 +19,21 @@ function place(g, pid, type, complete = true) {
 }
 const rich = (p) => { for (const r of S.RESOURCES) p.res[r] = 5000; };
 
-test('the University needs a Blacksmith and two researches done there', () => {
+test('the University needs the Scholarship research, which opens after two researches at the Blacksmith', () => {
   const g = new S.Game({ seed: 3, ai: [false, false] });
   assert.strictEqual(S.UNIVERSITY_NEEDS, 2);
   assert.ok(g.lockReason(0, 'university').startsWith('Requires Blacksmith'));
   place(g, 0, 'barracks');
   place(g, 0, 'blacksmith');
-  assert.strictEqual(g.lockReason(0, 'university'), 'Requires 2 researches done at the Blacksmith (0 of 2 done)');
+  const smith = g.entities.find((e) => e.owner === 0 && e.type === 'blacksmith');
+  assert.strictEqual(g.lockReason(0, 'university'), 'Requires Scholarship research at the Blacksmith (opens after 2 researches there, 0 of 2 done)');
+  assert.ok(!g.researchable(smith).includes('scholarship'));
   g.finishTech(0, 'forging');
   assert.ok(g.lockReason(0, 'university').includes('1 of 2'));
   g.finishTech(0, 'scalemail');
+  assert.strictEqual(g.lockReason(0, 'university'), 'Requires Scholarship research at the Blacksmith');
+  assert.ok(g.researchable(smith).includes('scholarship'));
+  g.finishTech(0, 'scholarship');
   assert.strictEqual(g.lockReason(0, 'university'), '');
   // Losing the Blacksmith locks it again (the research stays done).
   const bs = g.entities.find((e) => e.owner === 0 && e.type === 'blacksmith');
@@ -145,4 +150,12 @@ test('a saved game keeps University research and building health', () => {
   const h2 = g2.byId.get(h.id);
   assert.strictEqual(h2.maxHp, h.maxHp);
   assert.strictEqual(g2.buildingArmor(h2), S.BUILDINGS.house.armor + 1);
+});
+
+test('a save from before Scholarship keeps the right to build a University', () => {
+  const g = new S.Game({ seed: 3, ai: [false, false] });
+  place(g, 0, 'university');
+  const g2 = S.decodeGame(S.encodeGame(g));
+  assert.ok(g2.players[0].techs.scholarship);
+  assert.ok(!g2.players[1].techs.scholarship);
 });

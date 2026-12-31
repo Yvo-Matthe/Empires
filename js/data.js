@@ -113,8 +113,8 @@ const BLACKSMITH_TECHS = {
 };
 for (const k in BLACKSMITH_TECHS) TECHS[k] = { ...BLACKSMITH_TECHS[k], at: 'blacksmith' };
 
-// Learned research at the University (it needs a Blacksmith and UNIVERSITY_NEEDS research done
-// there first). effect.building raises your buildings: hp multiplies, armor adds. effect.defense
+// Learned research at the University (it needs a Blacksmith and the Scholarship research there,
+// which opens after UNIVERSITY_NEEDS researches at the Blacksmith). effect.building raises your buildings: hp multiplies, armor adds. effect.defense
 // strengthens buildings that shoot (towers, Castles, Town Centers): atk and range add.
 // effect.buildSpeed makes villagers build faster. effect.unit works as at the Blacksmith; its
 // key 'all' means every unit, villagers too.
@@ -142,6 +142,9 @@ for (const k in UNIVERSITY_TECHS) TECHS[k] = { ...UNIVERSITY_TECHS[k], at: 'univ
 // is done; a building with requiresTech can be placed only then. effect.unlocks lists what a tech
 // opens up (for its description and the AI).
 const UNLOCK_TECHS = {
+  // afterResearches: offered only once that many researches are done at the same building.
+  scholarship: { name: 'Scholarship', icon: '📜', at: 'blacksmith', afterResearches: UNIVERSITY_NEEDS, cost: { food: 100, gold: 75 }, time: 30,
+    effect: { unlocks: ['university'] }, desc: 'Your smiths take up letters and numbers: unlocks building a University.' },
   swordsmen: { name: 'Sword Drill', icon: '🤺', at: 'barracks', cost: { food: 50, gold: 75, iron: 50 }, time: 35,
     effect: { unlocks: ['swordsman'] }, desc: 'Drill with sword and mail: the Barracks can train Swordsmen (and their Sword Sergeant).' },
   siegecraft: { name: 'Siegecraft', icon: '🪵', at: 'university', cost: { wood: 150, gold: 75, iron: 50 }, time: 40,
@@ -371,7 +374,7 @@ const BUILDINGS = {
   blacksmith: { name: 'Blacksmith', icon: '⚒️', size: 3, hp: 1200, armor: 2, cost: { wood: 150 }, time: 35, sight: 5, requires: 'barracks',
     desc: 'Forge of your realm. Researches better weapons and armour for melee soldiers, better arrows and armour for archers, and horseshoes and barding for horses. Every empire has its own research here and pays more or less for some.' },
   university: { name: 'University', icon: '🎓', size: 3, hp: 1500, armor: 2, cost: { wood: 200, stone: 50 }, time: 45, sight: 5,
-    requires: 'blacksmith', requiresResearch: { at: 'blacksmith', count: UNIVERSITY_NEEDS },
+    requires: 'blacksmith', requiresTech: 'scholarship',
     desc: 'House of learning. Researches stronger buildings, faster building, better tower and castle arrows, Siegecraft (for the Siege Workshop), Fortifications (for the Castle), siege engineering and maps.' },
   tower: { name: 'Watch Tower', icon: '🗼', size: 2, hp: 900, armor: 3, cost: { wood: 25, stone: 125 }, time: 40,
     sight: 9, attack: { atk: 6, range: 7, cooldown: 2, arrows: 1 }, desc: 'Defensive tower that shoots arrows.' },

@@ -49,7 +49,7 @@ test('a catapult is built at a staffed Siege Workshop and takes no population', 
   assert.strictEqual(ws.staff.length, 2, 'two workers inside');
   g.updatePop();
   const pop = p.pop;
-  assert.match(g.cmdTrain(ws, 'catapult').error, /Catapults research/, 'catapults need research first');
+  assert.match(g.cmdTrain(ws, 'catapult').error, /Stone Throwing research/, 'catapults need research first');
   p.techs.catapults = true;
   assert.ok(g.cmdTrain(ws, 'catapult').ok);
   run(g, S.UNITS.catapult.time + 1);

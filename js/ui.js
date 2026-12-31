@@ -542,7 +542,7 @@ class UI {
       this.hover = this.placing ? null : this.pick(this.mouseWorld.x, this.mouseWorld.y);
     }
     this.r.canvas.style.cursor = this.mode === 'attackMove' || this.mode === 'haul' || this.mode === 'bombard' ? 'crosshair' :
-      this.hover && this.hover.entity !== 'node' && this.game.isEnemy(this.player, this.hover.owner) && this.myUnits().length ? 'crosshair' : 'default';
+      this.attacks(this.hover) ? 'crosshair' : 'default';
 
     this.panelT -= dt;
     if (this.panelT <= 0) {

@@ -406,7 +406,7 @@ class CampaignUI {
     const w = this.w, a = w.army(b.attacker), d = w.army(b.defender);
     const side = (army) => {
       const e = w.empireOf(army.owner);
-      const units = Object.entries(army.units).filter(([, n]) => n > 0).map(([t, n]) => `${UNITS[t].icon} ${n} ${UNITS[t].name}`);
+      const units = Object.entries(army.units).filter(([, n]) => n > 0).map(([t, n]) => `${unitIcon(UNITS[t])} ${n} ${UNITS[t].name}`);
       if (army.general) units.unshift(`⭐ General ${army.general}`);
       if (army.leader) units.unshift(`👑 ${escapeHtml(w.leaderOf(army.owner))}`);
       return `<div class="side" style="--pc:${w.colorOf(army.owner)}"><h3>${e.name}</h3><ul>${units.map((u) => `<li>${u}</li>`).join('')}</ul></div>`;
@@ -560,14 +560,14 @@ class CampaignUI {
           ${!isCap && !p.governor ? `<button class="governor" ${s.gold[this.me] < GOVERNOR_COST ? 'disabled' : ''}>🏛️ Appoint a governor (🪙 ${GOVERNOR_COST})</button>` : ''}`;
         const left = w.recruitLimit(p.id) - p.recruited;
         html += `<h3>Recruit <small>(${left} left this month)</small></h3><div class="recruit">${w.recruitable(this.me).map((r) =>
-          `<button data-type="${r.type}" ${left <= 0 || s.gold[this.me] < r.cost ? 'disabled' : ''} title="${UNITS[r.type].desc}">${UNITS[r.type].icon} ${UNITS[r.type].name}<small>🪙 ${r.cost}</small></button>`).join('')}</div>`;
+          `<button data-type="${r.type}" ${left <= 0 || s.gold[this.me] < r.cost ? 'disabled' : ''} title="${UNITS[r.type].desc}">${unitIcon(UNITS[r.type])} ${UNITS[r.type].name}<small>🪙 ${r.cost}</small></button>`).join('')}</div>`;
       }
     }
     const shown = this.selProv !== null ? w.armiesAt(this.selProv) : [];
     const sel = this.selArmy && w.army(this.selArmy);
     if (sel && !shown.includes(sel)) shown.unshift(sel);
     for (const a of shown) {
-      const list = Object.entries(a.units).filter(([, n]) => n > 0).map(([t, n]) => `<li>${UNITS[t].icon} ${n} × ${UNITS[t].name}</li>`).join('');
+      const list = Object.entries(a.units).filter(([, n]) => n > 0).map(([t, n]) => `<li>${unitIcon(UNITS[t])} ${n} × ${UNITS[t].name}</li>`).join('');
       const mine = a.owner === this.me, busy = !!w.battleOf(a.id);
       html += `<div class="army ${a.id === this.selArmy ? 'sel' : ''}" data-id="${a.id}" style="--pc:${this.ownerColor(a.owner)}">
         <div><b>${a.leader ? '👑 ' : a.general ? '⭐ ' : ''}${w.armyName(a)}</b> <span class="muted">strength ${Math.round(w.power(a))}</span></div>

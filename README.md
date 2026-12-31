@@ -156,7 +156,7 @@ if it has a unique unit).
 - **Economy:** five resources. Villagers gather **food** (berry bushes, hunting deer, fishing
   shoals from the shore, and farms, which never run out), **wood** (trees), **stone**, **gold** and
   **iron** (iron veins pay for armoured troops: Swordsmen, Knights and Paladins), and carry it to
-  a Town Center or a Mill / Lumber Camp / Mining Camp. Houses raise your population cap. The top bar
+  a Town Center or a Mill / Lumber Camp / Mining Camp. Houses raise your population cap; send 5 villagers into a House to make it a Big House, then 10 more to make it a new Town Center. The top bar
   shows how many villagers work each resource, and the 💤 button jumps to idle villagers.
 - **Economic upgrades:** Handcarts (Town Center: carry more, walk faster), Horse Collar and Heavy
   Plough (Mill: farms), Hunting and Nets (Mill: berries, deer, fish), Felling Axes and Bow Saws
@@ -184,7 +184,8 @@ if it has a unique unit).
   building cost. Short on them, the villagers wait until you have them. Selecting a damaged building
   shows what a full repair costs.
 - **Build menu:** villagers have an economy page and a military page; `X` flips between them.
-- **Army:** Barracks (Militia, Spearman, and Swordsman and Knight after research there), Archery Range (Archer) and the
+- **Army:** Barracks (Militia and Spearman; Swordsman after the Sword Drill research there, then Knight after
+  the Chivalry research, which needs Sword Drill first), Archery Range (Archer) and the
   Castle (your empire's unique unit). Spearmen counter cavalry, cavalry counters archers,
   archers counter infantry. Watch Towers, Town Centers and Castles shoot arrows.
 - **Catapults:** a Siege Workshop (needs a Barracks) builds catapults. A catapult only shoots while

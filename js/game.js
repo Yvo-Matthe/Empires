@@ -514,7 +514,10 @@ class Game {
   unitLockReason(pid, type) {
     const tech = UNITS[type] && UNITS[type].requiresTech;
     if (!tech || this.players[pid].techs[tech]) return '';
-    return `Requires ${TECHS[tech].name} research at the ${BUILDINGS[TECHS[tech].at].name}`;
+    // Name the research that comes first too, while it is still missing.
+    const before = TECHS[tech].requires;
+    const first = before && !this.players[pid].techs[before] ? `${TECHS[before].name} and then ` : '';
+    return `Requires ${first}${TECHS[tech].name} research at the ${BUILDINGS[TECHS[tech].at].name}`;
   }
   unitUnlocked(pid, type) { return !this.unitLockReason(pid, type); }
   // A man costs more than a woman: he can enlist at the Barracks.

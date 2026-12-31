@@ -43,6 +43,19 @@ test('swordsmen need the Sword Drill research at the Barracks; militia do not', 
   assert.ok(g.cmdTrain(b, 'swordsman').ok, 'now swordsmen');
 });
 
+test('knights come after swordsmen: Chivalry needs Sword Drill first', () => {
+  const g = new S.Game({ seed: 4, ai: [false, false] });
+  const p = g.players[0];
+  for (const r in p.res) p.res[r] = 2000;
+  const b = place(g, 0, 'barracks');
+  assert.ok(!g.researchable(b).includes('chivalry'), 'Chivalry is not offered yet');
+  assert.ok(g.cmdResearch(b, 'chivalry').error);
+  assert.strictEqual(g.unitLockReason(0, 'knight'), 'Requires Sword Drill and then Chivalry research at the Barracks');
+  p.techs.swordsmen = true;
+  assert.strictEqual(g.unitLockReason(0, 'knight'), 'Requires Chivalry research at the Barracks');
+  assert.ok(g.researchable(b).includes('chivalry'));
+});
+
 test('knights, medium and heavy horses and catapults are locked until researched', () => {
   const g = new S.Game({ seed: 4, ai: [false, false] });
   const p = g.players[0];

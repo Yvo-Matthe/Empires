@@ -184,7 +184,8 @@ if it has a unique unit).
   building cost. Short on them, the villagers wait until you have them. Selecting a damaged building
   shows what a full repair costs.
 - **Build menu:** villagers have an economy page and a military page; `X` flips between them.
-- **Army:** Barracks (Militia, Spearman, and Swordsman and Knight after research there), Archery Range (Archer) and the
+- **Army:** Barracks (Militia and Spearman; Swordsman after the Sword Drill research there, then Knight after
+  the Chivalry research, which needs Sword Drill first), Archery Range (Archer) and the
   Castle (your empire's unique unit). Spearmen counter cavalry, cavalry counters archers,
   archers counter infantry. Watch Towers, Town Centers and Castles shoot arrows.
 - **Catapults:** a Siege Workshop (needs a Barracks) builds catapults. A catapult only shoots while

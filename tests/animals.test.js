@@ -96,3 +96,55 @@ test('a hurt boar or elephant stands its ground instead of wandering off', () =>
   const moved = hurt.filter((n) => n.tx !== start.get(n)[0] || n.ty !== start.get(n)[1]);
   assert.strictEqual(moved.length, 0, `${moved.length} hurt animals walked away`);
 });
+
+// A game with a squad of player 0 soldiers a few tiles from an animal of a kind.
+function armed(kind, type, n) {
+  const g = new S.Game({ seed: 5, ai: [false, false] });
+  const beast = g.map.nodes.find((m) => m.kind === kind);
+  const men = [];
+  for (let k = 0; k < n; k++) men.push(g.addUnit(0, type, beast.x + (k % 4 - 1.5) * 18, beast.y + 60 + Math.floor(k / 4) * 16));
+  return { g, beast, men };
+}
+
+test('every kind of soldier brings down every kind of animal when ordered', () => {
+  const soldiers = Object.keys(S.UNITS).filter((t) => !S.UNITS[t].worker && !S.UNITS[t].horse && !S.UNITS[t].siege);
+  for (const kind of ['deer', 'goat', 'boar', 'elephant']) {
+    for (const type of soldiers) {
+      const { g, beast, men } = armed(kind, type, 6);
+      assert.strictEqual(g.cmdSmart(0, men, beast.x, beast.y, beast), 'attack', `${type} on ${kind}`);
+      run(g, 80); // spearmen are slow against an elephant
+      assert.strictEqual(beast.hp, 0, `${type} brought down the ${kind}`);
+    }
+  }
+});
+
+test('soldiers attack a deer only when ordered, and its meat can then be gathered', () => {
+  const { g, beast, men } = armed('deer', 'swordsman', 2);
+  run(g, 5);
+  assert.strictEqual(beast.maxHp, undefined, 'left alone');
+  g.cmdSmart(0, men, beast.x, beast.y, beast);
+  run(g, 20);
+  assert.strictEqual(beast.hp, 0);
+  // A body on the ground is not attacked again.
+  assert.strictEqual(g.cmdSmart(0, men, beast.x, beast.y, beast), 'gather');
+  const u = g.addUnit(0, 'peasant', beast.x, beast.y + 24);
+  g.cmdGather([u], beast);
+  run(g, 15);
+  assert.ok(beast.amount < S.NODE_AMOUNT.deer, 'meat gathered');
+});
+
+test("a catapult's stones hurt the animal it is told to shoot", () => {
+  for (const kind of ['deer', 'elephant']) {
+    const g = new S.Game({ seed: 5, ai: [false, false] });
+    const beast = g.map.nodes.find((n) => n.kind === kind);
+    const x = beast.x, y = beast.y + 6 * S.TILE;
+    g.clearArea(Math.floor(x / S.TILE), Math.floor(y / S.TILE), 1);
+    const cat = g.addUnit(0, 'catapult', x, y);
+    g.cmdCrew([0, 1].map((k) => g.addUnit(0, 'swordsman', x - S.TILE, y + k * S.TILE)), cat);
+    run(g, 3);
+    assert.ok(cat.manned, 'crewed');
+    g.cmdSmart(0, [cat], beast.x, beast.y, beast);
+    run(g, 100); // setting up takes a while, and an elephant takes several stones
+    assert.strictEqual(beast.hp, 0, `the ${kind} is down`);
+  }
+});

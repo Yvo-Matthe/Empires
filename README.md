@@ -201,6 +201,9 @@ if it has a unique unit).
   stood, hurting every enemy close by; they wreck buildings but cannot hit enemies within 3 tiles.
   The engine takes no population of its own. The computer staffs its workshops, builds, crews and
   hitches catapults and uses them too.
+- **Attacking animals:** right-click any animal (or attack-move click it) with soldiers, archers,
+  knights or a catapult and they bring it down. They only do so when ordered. The meat stays where it
+  fell for villagers to gather.
 - **Attack modes:** every unit is in one of three modes, set with the buttons beside the unit panel
   or with `G`; new units are **Cautious**. **Evasive** units never pick a fight: they back away from
   enemies and attacks and carry on with their orders. **Cautious** soldiers fight enemies that come

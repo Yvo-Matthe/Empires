@@ -665,6 +665,8 @@ class Game {
   huntable(t) { return !!t && t.entity === 'node' && !!ANIMALS[t.kind]; }
   // An animal still alive that must be brought down before its meat can be taken.
   alive(t) { return !!t && t.entity === 'node' && t.hp > 0; }
+  // An animal soldiers can still attack: any that has not been brought down.
+  standing(t) { return this.huntable(t) && !t.dead && (t.hp > 0 || !t.maxHp); }
   // A live animal that strikes back: hunters only go for it when told to.
   dangerous(n) { return n.hp > 0 && !!ANIMALS[n.kind] && !!ANIMALS[n.kind].atk; }
 
@@ -1376,6 +1378,11 @@ class Game {
   }
 
   cmdAttack(units, target) {
+    // A deer or goat gets its health the first time someone is sent to attack it.
+    if (this.standing(target) && !target.maxHp) {
+      target.hp = target.maxHp = ANIMALS[target.kind].health;
+      this.dirtyNodes.add(target);
+    }
     for (const u of this.withoutCrew(this.withSquads(units))) if (!u.def.horse) this.setOrder(u, { type: 'attack', target });
   }
 
@@ -1716,10 +1723,11 @@ class Game {
     let kind = 'move';
     if (target && target.entity === 'node') {
       this.cmdGather(workers, target);
-      // Soldiers help bring down a boar or an elephant.
-      if (others.length && this.alive(target)) this.cmdAttack(others, target);
+      // Soldiers attack an animal that is still standing.
+      const attacked = others.length > 0 && this.standing(target);
+      if (attacked) this.cmdAttack(others, target);
       else if (others.length) this.cmdMove(others, x, y);
-      return workers.length || !this.alive(target) ? 'gather' : 'attack';
+      return workers.length || !attacked ? 'gather' : 'attack';
     }
     if (target && target.entity === 'building' && target.owner === pid && workers.length) {
       if (!target.complete || target.hp < target.maxHp) {
@@ -2260,6 +2268,8 @@ class Game {
     }
     const range = u.def.range * TILE + 4;
     const d = this.edgeDist(u, t);
+    // A grazing animal stops once its attacker comes near.
+    if (t.entity === 'node' && d < Math.max(range, DEER.wary)) t.heldUntil = this.time + 2;
     if (this.tooClose(u, t, d)) {
       // A catapult cannot hit what stands at its feet: pick something further off, or wait.
       const next = this.findEnemy(u, u.def.range * TILE);
@@ -2336,6 +2346,13 @@ class Game {
       const d = dist(e.x, e.y, p.tx, p.ty) - e.radius;
       if (d <= 4) hit.push([e, 1]); else if (d <= r) hit.push([e, 0.5]);
     });
+    for (const n of this.herd()) {
+      if (n.dead || !this.standing(n)) continue;
+      const d = dist(n.x, n.y, p.tx, p.ty) - (n.kind === 'elephant' ? 15 : 8);
+      // A stone aimed at nothing in particular still kills what it falls on.
+      if (d <= r && !n.maxHp) n.hp = n.maxHp = ANIMALS[n.kind].health;
+      if (d <= r) hit.push([n, d <= 4 ? 1 : 0.5]);
+    }
     for (const [e, k] of hit) this.applyDamage(attacker, e, Math.max(1, Math.round(this.damage(p.def, e) * k)));
     this.events.push({ type: 'impact', x: p.tx, y: p.ty });
   }

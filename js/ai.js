@@ -223,7 +223,7 @@ class AIController {
     if (t > 660 && !this.count('siegeworkshop')) want.push('siegeworkshop');
     if (t > 780 && !this.count('castle')) want.push('castle');
     // The University opens once the Blacksmith has done its first researches.
-    if (t > 840 && this.count('blacksmith') && !this.count('university') && g.buildingUnlocked(this.pid, 'university')) want.push('university');
+    if (t > 720 && this.count('blacksmith') && !this.count('university') && g.buildingUnlocked(this.pid, 'university')) want.push('university');
     if (t > 720 && this.count('barracks') < 2 && p.res.wood > 350) want.push('barracks');
     if (t > 900 && this.count('lumbercamp') < 2) want.push('lumbercamp');
     // Hard opponents build a second and third set of production buildings to field bigger armies.
@@ -398,14 +398,17 @@ class AIController {
       husbandry: t > 540 || has('siegeworkshop') || army.some((u) => u.type === 'knight' || u.type === 'paladin'),
       horsebreeding: army.some((u) => u.type === 'knight' || u.type === 'paladin' || u.type === 'knightsgt'),
       warhorses: has('siegeworkshop') || army.some((u) => u.type === 'paladin'),
+      scholarship: t > 600,
       siegecraft: t > 600,
       catapults: true,
       fortifications: t > 720,
     };
-    // Siegecraft is learned at the University, which opens after UNIVERSITY_NEEDS researches at the
-    // Blacksmith: once siege is wanted, those count as unlock research too.
-    const uni = BUILDINGS.university.requiresResearch;
-    const toUniversity = want.siegecraft && !p.techs.siegecraft && g.researchDone(this.pid, uni.at) < uni.count;
+    // Siegecraft and Fortifications are learned at the University, which needs the Scholarship
+    // research, which opens after some researches at the Blacksmith: once either is wanted, those
+    // count as unlock research too.
+    const uni = TECHS[BUILDINGS.university.requiresTech];
+    const toUniversity = ['siegecraft', 'fortifications'].some((k) => want[k] && !p.techs[k]) && !p.techs.scholarship &&
+      g.researchDone(this.pid, uni.at) < uni.afterResearches;
     for (const b of blds) {
       if (!b.complete || b.research) continue;
       for (const tech of g.researchable(b)) {

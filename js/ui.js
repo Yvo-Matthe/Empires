@@ -1046,8 +1046,9 @@ class UI {
         }
         const done = Object.keys(TECHS).filter((t) => TECHS[t].at === e.type && this.me.techs[t]);
         if (done.length) html += `<div class="status">Researched: ${done.map((t) => TECHS[t].name).join(', ')}</div>`;
-        if (e.type === BUILDINGS.university.requiresResearch.at && !g.buildingUnlocked(this.player, 'university')) {
-          html += `<div class="status">🎓 University: ${done.length} of ${UNIVERSITY_NEEDS} researches done here to unlock it.</div>`;
+        const uni = TECHS[BUILDINGS.university.requiresTech];
+        if (e.type === uni.at && !this.me.techs[BUILDINGS.university.requiresTech] && done.length < uni.afterResearches) {
+          html += `<div class="status">📜 ${uni.name}: ${done.length} of ${uni.afterResearches} researches done here to open it.</div>`;
         }
         if (e.def.market) html += `<div class="status">Market prices (gold per ${MARKET.lot}): ${Object.keys(MARKET.base).map((r) => `${RES_ICON[r]} ${Math.round(g.market[r])}`).join(' ')}</div>`;
         if (e.def.shelter) html += e.guest ? `<div class="status">👑 ${escapeHtml(this.game.leaderName(this.player))} shelters here: out of reach, healing fast, +${SHELTER_ARROWS} arrows. Press C to come out.</div>`

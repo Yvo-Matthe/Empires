@@ -165,6 +165,12 @@ function decodeGame(data) {
   game.events = [];
   game.visionT = 0;
   game.fixOldQueues();
+  // Saves from before the Scholarship research: whoever has a University (or learned something
+  // there) keeps the right to build one.
+  game.players.forEach((p, pid) => {
+    if (game.entities.some((e) => e.entity === 'building' && e.owner === pid && e.type === 'university') ||
+      Object.keys(p.techs).some((t) => TECHS[t] && TECHS[t].at === 'university')) p.techs.scholarship = true;
+  });
   game.computeVision();
   return game;
 }

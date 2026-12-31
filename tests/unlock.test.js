@@ -80,11 +80,12 @@ test('the Stable, Siege Workshop and Castle need research before they can be bui
   p.techs.husbandry = true;
   assert.ok(g.buildingUnlocked(0, 'stable'));
   assert.strictEqual(g.lockReason(0, 'siegeworkshop'), 'Requires Barracks and Siegecraft research at the University');
-  assert.strictEqual(g.lockReason(0, 'castle'), 'Requires Stable and Fortifications research at the Town Center');
+  assert.strictEqual(g.lockReason(0, 'castle'), 'Requires Stable and Fortifications research at the University');
   place(g, 0, 'barracks');
   place(g, 0, 'stable');
-  assert.strictEqual(g.lockReason(0, 'castle'), 'Requires Fortifications research at the Town Center');
-  assert.ok(g.researchable(tcOf(g, 0)).includes('fortifications'));
+  assert.strictEqual(g.lockReason(0, 'castle'), 'Requires Fortifications research at the University');
+  assert.ok(!g.researchable(tcOf(g, 0)).includes('fortifications'));
+  assert.ok(g.researchable(place(g, 0, 'university')).includes('fortifications'));
   p.techs.siegecraft = p.techs.fortifications = true;
   assert.ok(g.buildingUnlocked(0, 'siegeworkshop') && g.buildingUnlocked(0, 'castle'));
 });

@@ -393,7 +393,7 @@ const BUILDINGS = {
   tower: { name: 'Watch Tower', icon: '🗼', size: 2, hp: 900, armor: 3, cost: { wood: 25, stone: 125 }, time: 40,
     sight: 9, attack: { atk: 6, range: 7, cooldown: 2, arrows: 1 }, desc: 'Defensive tower that shoots arrows.' },
   castle: {
-    name: 'Castle', icon: '🏰', size: 4, hp: 4200, armor: 5, cost: { stone: 600, gold: 100 }, time: 120, pop: 10,
+    name: 'Castle', icon: '🏰', size: 4, hp: 4200, armor: 5, cost: { stone: 400, gold: 100 }, time: 120, pop: 10,
     sight: 10, trains: ['@unique', '@uniquesgt'], requires: 'stable', requiresTech: 'fortifications', attack: { atk: 7, range: 8, cooldown: 1.6, arrows: 3 }, shelter: true, enlist: true,
     desc: 'Mighty fortress. Needs a Stable and the Fortifications research at the University. Turns men into your empire\'s unique unit: queue one, then send in a male villager. Your leader can take shelter inside.',
   },

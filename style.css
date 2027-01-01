@@ -47,9 +47,10 @@ h2 { color: var(--gold); font-weight: normal; letter-spacing: 2px; }
 #info .bonuses li.weak { color: #d99a8f; }
 .shield { position: absolute; left: 16px; top: 16px; width: 40px; height: 46px; background: var(--pc); clip-path: polygon(0 0, 100% 0, 100% 55%, 50% 100%, 0 55%); }
 .shield::after { content: ''; position: absolute; left: 16px; top: 6px; width: 8px; height: 28px; background: var(--tc); box-shadow: -10px 8px 0 -0px transparent; }
-.tabs { display: flex; justify-content: center; gap: 4px; }
-.tab { border-radius: 6px 6px 0 0; background: #241c14; }
-.tab.active { background: var(--panel-2); border-bottom-color: var(--panel-2); color: var(--gold); }
+.tabs { display: flex; justify-content: center; gap: 4px; margin-bottom: 20px; }
+.tab { border-radius: 6px; background: #241c14; }
+.tab.active { background: var(--panel-2); border-color: var(--gold); color: var(--gold); }
+.swatch:disabled { opacity: 0.25; cursor: default; box-shadow: none; }
 .panel { background: var(--panel-2); border: 1px solid var(--edge); border-radius: 8px; padding: 18px; display: flex; flex-wrap: wrap; gap: 12px; align-items: center; justify-content: center; }
 #mp-panel { flex-direction: column; }
 #mp-form, #mp-lobby { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; justify-content: center; }

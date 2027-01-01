@@ -254,6 +254,15 @@ function showColor() {
   if (App.local) renderRoster();
 }
 
+function lockSwatches(taken) {
+  document.querySelectorAll('#color-picks .swatch').forEach((b) => {
+    b.disabled = taken.includes(b.dataset.c);
+    b.title = COLOR_NAMES[b.dataset.c] + (b.disabled ? ' (taken)' : '');
+  });
+}
+// A player's color in the player table where it can't be picked.
+function colorMark(c) { return `<span class="dot" style="background:${c}" title="${COLOR_NAMES[c]}"></span>`; }
+
 function showScreen(id) {
   for (const s of ['menu', 'pause', 'end', 'campaign']) $(s).classList.toggle('hidden', s !== id);
   $('app').classList.toggle('hidden', id === 'menu' || id === 'campaign');
@@ -525,6 +534,7 @@ function renderLobby() {
   $('mp-lobby').classList.toggle('hidden', !l);
   showStartForces();
   if (!l) {
+    lockSwatches([]);
     showCheats(App.cheats, false);
     setStartForces($('start-preset').value, readStartForces().start, false);
     setFog($('fog-mode').value, false);
@@ -535,6 +545,7 @@ function renderLobby() {
   $('mp-room-code').textContent = l.code;
   $('mp-room-lock').classList.toggle('hidden', !l.locked);
   const colors = resolveColors(l.players.map((p) => p.empire), l.players.map((p) => p.color));
+  lockSwatches(colors.filter((c, i) => l.players[i] && i !== App.slot));
   const rows = [];
   for (let i = 0; i < l.max; i++) {
     const p = l.players[i];
@@ -555,8 +566,9 @@ function renderLobby() {
     const text = (f, v, ph, title) => `<input data-i="${i}" data-f="${f}" maxlength="${LEADER_NAME_MAX}" value="${escapeHtml(v || '')}" placeholder="${escapeHtml(ph)}" title="${title}" ${editable ? '' : 'disabled'}>`;
     const titleIn = text('title', p.title, emp.name, 'Name of the clan or country (empty: the empire\'s own name)');
     const leaderIn = `👑 ${text('leader', p.leader, emp.leader, 'Name of the leader (empty: the empire\'s own leader)')}`;
+    const mine = i === App.slot;
     const remove = App.host && p.ai ? `<button class="remove" data-i="${i}" title="Remove AI player">✕</button>` : '';
-    rows.push(`<tr><td>${who}</td><td>${colorSel}</td><td>${titleIn}</td><td>${empireSel}</td><td>${leaderIn}</td><td>${teamSel}</td><td>${remove}</td></tr>`);
+    rows.push(`<tr><td>${who}</td><td>${mine ? colorMark(color) : colorSel}</td><td>${titleIn}</td><td>${mine ? emp.name : empireSel}</td><td>${mine ? `👑 ${escapeHtml(p.leader || emp.leader)}` : leaderIn}</td><td>${teamSel}</td><td>${remove}</td></tr>`);
   }
   // Keep typing in a name field while the lobby redraws for someone else's change.
   const focus = document.activeElement && document.activeElement.closest && document.activeElement.closest('#mp-players input');
@@ -565,9 +577,8 @@ function renderLobby() {
   $('mp-players').querySelectorAll('input').forEach((inp) => {
     inp.onchange = () => {
       const i = +inp.dataset.i, f = inp.dataset.f, v = inp.value;
-      if (i === App.slot) {
-        if (f === 'leader') { $('leader-name').value = v; selectLeaderName(v); } else setMyTitle(v);
-      } else App.net.send({ t: 'setAi', i, [f]: v });
+      if (i === App.slot) setMyTitle(v);
+      else App.net.send({ t: 'setAi', i, [f]: v });
     };
   });
   if (keep) {
@@ -577,11 +588,8 @@ function renderLobby() {
   $('mp-players').querySelectorAll('select').forEach((sel) => {
     sel.onchange = () => {
       const i = +sel.dataset.i, f = sel.dataset.f, v = f === 'team' ? +sel.value : sel.value;
-      if (i === App.slot) {
-        if (f === 'empire') selectEmpire(v);
-        else if (f === 'color') selectColor(v);
-        else App.net.send({ t: 'team', team: v });
-      } else App.net.send({ t: 'setAi', i, [f]: v });
+      if (i === App.slot) App.net.send({ t: 'team', team: v });
+      else App.net.send({ t: 'setAi', i, [f]: v });
     };
   });
   $('mp-players').querySelectorAll('.remove').forEach((b) => { b.onclick = () => App.net.send({ t: 'removeAi', i: +b.dataset.i }); });
@@ -740,16 +748,15 @@ function renderRoster() {
     const teamSel = `<select data-i="${i}" data-f="team" title="Players on the same team are allies">${Array.from({ length: n }, (_, t) =>
       `<option value="${t + 1}" ${t + 1 === x.team ? 'selected' : ''}>Team ${t + 1}</option>`).join('')}</select>`;
     const who = i === 0 ? 'You' : `Computer${n > 2 ? ` ${i}` : ''} 🤖`;
-    return `<tr><td><b>${who}</b></td><td>${colorSel}</td><td>${text('title', x.title, EMPIRES[x.empire].name, 'Name of the clan or country (empty: the empire\'s own name)')}</td>
-      <td>${empireSel}</td><td>👑 ${text('leader', x.leader, EMPIRES[x.empire].leader, 'Name of the leader (empty: the empire\'s own leader)')}</td><td>${teamSel}</td></tr>`;
+    // Your own color, empire and leader are picked above, so your row only shows them.
+    const mine = i === 0;
+    return `<tr><td><b>${who}</b></td><td>${mine ? colorMark(color) : colorSel}</td><td>${text('title', x.title, EMPIRES[x.empire].name, 'Name of the clan or country (empty: the empire\'s own name)')}</td>
+      <td>${mine ? EMPIRES[x.empire].name : empireSel}</td><td>👑 ${mine ? escapeHtml(x.leader || EMPIRES[x.empire].leader) : text('leader', x.leader, EMPIRES[x.empire].leader, 'Name of the leader (empty: the empire\'s own leader)')}</td><td>${teamSel}</td></tr>`;
   });
   table.innerHTML = `<tr class="head"><th></th><th>Color</th><th>Clan or country</th><th>Empire</th><th>Leader</th><th>Team</th></tr>` + rows.join('');
   table.querySelectorAll('select, input').forEach((el) => {
     const set = () => {
       const i = +el.dataset.i, f = el.dataset.f, v = el.value;
-      if (i === 0 && f === 'empire') return selectEmpire(v);
-      if (i === 0 && f === 'color') return selectColor(v);
-      if (i === 0 && f === 'leader') { $('leader-name').value = v; selectLeaderName(v); return; }
       if (i === 0 && f === 'title') return setMyTitle(v);
       App.local.roster[i] = { ...(App.local.roster[i] || {}), [f]: f === 'team' ? +v : v };
       saveLocalSetup();

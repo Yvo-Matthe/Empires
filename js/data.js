@@ -575,14 +575,17 @@ const DIFFICULTY = {
   easy: {
     name: 'Easy', gather: 0.8, workers: 16, armyCap: 10, firstAttack: 1200, attackEvery: 540,
     waveStart: 3, waveGrow: 1, waveMax: 5, scout: false, omniscient: false, towns: false, reserve: 2,
+    techStart: 900, guard: 4,
   },
   normal: {
     name: 'Medium', gather: 1.0, workers: 24, armyCap: 40, firstAttack: 480, attackEvery: 180,
     waveStart: 7, waveGrow: 3, waveMax: 20, scout: true, omniscient: false, towns: true, reserve: 1,
+    techStart: 420, guard: 8,
   },
   hard: {
     name: 'Hard', gather: 1.25, workers: 34, armyCap: 90, firstAttack: 270, attackEvery: 80,
     waveStart: 10, waveGrow: 4, waveMax: 40, scout: true, omniscient: true, towns: true, reserve: 0.5,
+    techStart: 300, guard: 12,
   },
 };
 // The computer rulers of the World Campaign: how big an edge an army wants before it attacks

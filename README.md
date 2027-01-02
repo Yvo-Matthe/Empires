@@ -42,6 +42,10 @@ download the save file in one and use **Load from file...** in the other. The si
 serving the `main` branch (Settings > Pages > Deploy from a branch > `main`, `/ (root)`), so it updates
 by itself after every merge.
 
+**Inside the Claude app:** the game is also a Claude artifact, <https://claude.ai/artifact/MnV9RGK7VxdXxy9GLS8TXG>
+(private to its owner unless shared). It is a copy, so it has to be updated after changes: ask Claude to.
+Like the website it has no multiplayer. A downloaded save comes out as `.empires.json`.
+
 **Single player** needs nothing installed: open `index.html` in Chrome, Edge or Firefox.
 
 **Computer opponents** come in three levels, picked when you start a game or world:

@@ -137,8 +137,9 @@ function buildMenu() {
   $('mp-room-year').onchange = sendMap;
   $('mp-leave').onclick = () => mpDisconnect();
   try { $('mp-name').value = localStorage.getItem('empires.name') || ''; } catch { /* storage unavailable */ }
-  // No game server behind the page (opened as a file, or on the website): no multiplayer.
+  // No game server behind the page (opened as a file, on the website or in the Claude app): no multiplayer.
   if (location.protocol === 'file:') showNoServer();
+  else if (inClaude()) showNoServer(true);
   else {
     fetch('info').then((r) => {
       if (r.status === 404) return showNoServer(true);
@@ -147,10 +148,33 @@ function buildMenu() {
   }
 }
 
+// True on the published page inside the Claude app, where pages may only save files through Claude.
+function inClaude() { return !!(window.claude && window.claude.use); }
+
+async function downloadSave(name, blob) {
+  if (inClaude()) {
+    const downloads = await window.claude.use('downloads');
+    if (!downloads) throw new Error('Downloading is not available here');
+    // Claude only saves a few file types, so the save goes out unpacked as .json (Load from file reads it).
+    const data = blob.type === 'application/gzip'
+      ? await new Response(blob.stream().pipeThrough(new DecompressionStream('gzip'))).text()
+      : await blob.text();
+    await downloads.save({ filename: `${name}.empires.json`, data });
+    return;
+  }
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = `${name}.empires`;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 10000);
+}
+
 function showNoServer(website) {
   App.noServer = true;
   if (website) {
-    $('mp-offline').textContent = 'Multiplayer is not available on the website, because it needs a game server. '
+    $('mp-offline').textContent = 'Multiplayer is not available in this version, because it needs a game server. '
       + 'To play with friends, use the Windows app. Realm, World Campaign and Skirmish all work here.';
   }
   $('mp-offline').classList.remove('hidden');
@@ -382,14 +406,9 @@ async function refreshSaves() {
       else if (btn.dataset.act === 'download') {
         try {
           const blob = await SaveStore.loadBlob(id);
-          const a = document.createElement('a');
-          a.href = URL.createObjectURL(blob);
-          a.download = `Empires ${meta.title} ${meta.date}.empires`.replace(/[\\/:*?"<>|]/g, '');
-          document.body.appendChild(a);
-          a.click();
-          a.remove();
-          setTimeout(() => URL.revokeObjectURL(a.href), 10000);
-        } catch (err) { setSaveListStatus(err.message, true); }
+          const name = `Empires ${meta.title} ${meta.date}`.replace(/[\\/:*?"<>|]/g, '');
+          await downloadSave(name, blob);
+        } catch (err) { if (err.code !== 'declined') setSaveListStatus(err.message, true); }
       } else if (btn.dataset.act === 'delete') {
         if (btn.dataset.sure !== '1') { btn.dataset.sure = '1'; btn.textContent = 'Delete?'; return; }
         try { await SaveStore.remove(id); } catch (err) { setSaveListStatus(err.message, true); }

@@ -154,7 +154,8 @@ if it has a unique unit).
 
 - **Start:** a Town Center, two men and two women villagers, and your leader.
 - **Economy:** five resources. Villagers gather **food** (berry bushes, hunting deer, fishing
-  shoals from the shore, and farms, which never run out), **wood** (trees), **stone**, **gold** and
+  shoals from the shore, and farms, which never run out; an animal must be killed before it gives
+  any food), **wood** (trees), **stone**, **gold** and
   **iron** (iron veins pay for armoured troops: Swordsmen, Knights and Paladins), and carry it to
   a Town Center or a Mill / Lumber Camp / Mining Camp. Houses raise your population cap; send 5 villagers into a House to make it a Big House, then 10 more to make it a new Town Center. The top bar
   shows how many villagers work each resource, and the 💤 button jumps to idle villagers.

@@ -165,6 +165,11 @@ function decodeGame(data) {
   game.events = [];
   game.visionT = 0;
   game.fixOldQueues();
+  // Saves from when deer and goats could be gathered alive: give the untouched ones their health.
+  // One that was already partly eaten stays a carcass.
+  for (const n of game.map.nodes) {
+    if (ANIMALS[n.kind] && n.maxHp === undefined && n.amount >= (n.full || NODE_AMOUNT[n.kind])) n.hp = n.maxHp = ANIMALS[n.kind].hp;
+  }
   // Saves from before the Scholarship research: whoever has a University (or learned something
   // there) keeps the right to build one.
   game.players.forEach((p, pid) => {

@@ -29,14 +29,13 @@ const MINERALS = ['gold', 'stone', 'iron'];
 // and for good once they are shot.
 const DEER = { speed: 0.9 * TILE, roam: 4, rest: [2.5, 8], wary: 5 * TILE };
 // Every animal that walks about and is hunted for food. speed scales DEER.speed.
-// Animals with hp must be brought down before their meat can be gathered: hunting villagers
-// strike them with spears (their attack + HUNT_ATK), soldiers can attack them too. Deer and
-// goats have no hp until soldiers go for them: then they get health and must be brought down. Animals with
+// An animal must be killed before it gives any food: hunting villagers strike it with spears
+// (their attack + HUNT_ATK) until its hp is gone, soldiers can attack it too. Animals with
 // atk strike back at the hunters next to them: a boar hurts a lone hunter, an elephant kills one,
 // so it takes about 5 hunters together. Hunters never pick a live dangerous animal on their own.
 const ANIMALS = {
-  deer: { speed: 1, health: 14, desc: 'Shy and harmless. One hunter is enough.' },
-  goat: { speed: 0.85, health: 10, desc: 'Harmless, a little less meat than a deer.' },
+  deer: { speed: 1, hp: 14, desc: 'Shy and harmless. One hunter is enough.' },
+  goat: { speed: 0.85, hp: 10, desc: 'Harmless, a little less meat than a deer.' },
   boar: { speed: 0.8, hp: 60, atk: 4, armor: 0, cooldown: 2, reach: 0.6,
     desc: 'Fights back when hunted. Send 2 hunters, or one gets badly hurt.' },
   elephant: { speed: 0.6, hp: 300, atk: 13, armor: 1, cooldown: 2.5, reach: 0.8,

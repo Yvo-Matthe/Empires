@@ -184,7 +184,7 @@ class UI {
     if (this.mode === 'attackMove') {
       const units = this.myUnits();
       const t = this.pick(w.x, w.y);
-      if (t && (t.entity === 'node' ? this.game.standing(t) : this.game.isEnemy(this.player, t.owner))) this.cmd.smart(units, w.x, w.y, t);
+      if (t && (t.entity === 'node' ? this.game.alive(t) : this.game.isEnemy(this.player, t.owner))) this.cmd.smart(units, w.x, w.y, t);
       else this.cmd.move(units, w.x, w.y, true);
       if (typeof Sound !== 'undefined') Sound.order(units, 'attack', t);
       this.r.markers.push({ x: w.x, y: w.y, t: performance.now(), color: '#ff5a5a' });
@@ -246,7 +246,7 @@ class UI {
   attacks(t) {
     const units = this.myUnits();
     if (!t || !units.length) return false;
-    if (t.entity === 'node') return this.game.standing(t) && units.every((u) => !u.def.worker && !u.def.horse);
+    if (t.entity === 'node') return this.game.alive(t) && units.every((u) => !u.def.worker && !u.def.horse);
     return this.game.isEnemy(this.player, t.owner);
   }
 

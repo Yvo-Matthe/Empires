@@ -258,8 +258,8 @@ function tryGenerateRealm(seed, size, players) {
       id: -nid++, entity: 'node', kind, res: NODE_RES[kind], amount: NODE_AMOUNT[kind],
       tx: x, ty: y, x: (x + 0.5) * TILE, y: (y + 0.5) * TILE, variant: rng(),
     };
-    // Strong animals must be brought down before their meat can be gathered.
-    if (ANIMALS[kind] && ANIMALS[kind].hp) node.hp = node.maxHp = ANIMALS[kind].hp;
+    // An animal must be killed before its meat can be gathered.
+    if (ANIMALS[kind]) node.hp = node.maxHp = ANIMALS[kind].hp;
     nodes.push(node);
     nodeAt[i] = node;
     if (t !== T_WATER) block[i] = B_NODE;

@@ -188,10 +188,10 @@ function u3Horse(P, sp, step, moving) {
   }
   // Barrel body, neck, head.
   P.block(0, 0, legH - 0.5, legH + 5.5 * bulk, bodyL, bodyW, coat, { l1: bodyL * 0.95, w1: bodyW * 0.9 });
-  P.block(bodyL / 2 - 1.5, 0, legH + 3, legH + 14 * bulk, 3.6 * bulk, 3.8 * bulk, coat, { tf: 3.2, l1: 2.6 * bulk, w1: 3 * bulk });
-  P.block(bodyL / 2 + 2.6, 0, legH + 12 * bulk, legH + 15 * bulk, 5.4 * bulk, 3.6 * bulk, coat, { tf: 1.2, l1: 4.4 * bulk, w1: 3.2 * bulk, bias: 0.05 });
-  for (const e of [-1, 1]) P.block(bodyL / 2 + 1.4, e * 1.3 * bulk, legH + 15 * bulk, legH + 17.5 * bulk, 1.2, 1.1, dark, { l1: 0.4, w1: 0.4, bias: 0.07 }); // ears
-  P.block(bodyL / 2 - 0.4, 0, legH + 11 * bulk, legH + 16 * bulk, 1.6, 1.2, dark, { tf: 2.6, bias: 0.06 }); // mane
+  P.block(bodyL / 2 - 1.5, 0, legH + 2.5, legH + 10.5 * bulk, 4.4 * bulk, 4.2 * bulk, coat, { tf: 2.2, l1: 3.2 * bulk, w1: 3.2 * bulk });
+  P.block(bodyL / 2 + 1.8, 0, legH + 8.5 * bulk, legH + 11.5 * bulk, 5.4 * bulk, 3.6 * bulk, coat, { tf: 1.2, l1: 4.4 * bulk, w1: 3.2 * bulk, bias: 0.05 });
+  for (const e of [-1, 1]) P.block(bodyL / 2 + 0.6, e * 1.3 * bulk, legH + 11.5 * bulk, legH + 14 * bulk, 1.2, 1.1, dark, { l1: 0.4, w1: 0.4, bias: 0.07 }); // ears
+  P.block(bodyL / 2 - 1.2, 0, legH + 8 * bulk, legH + 12.5 * bulk, 1.6, 1.2, dark, { tf: 1.8, bias: 0.06 }); // mane
   P.block(-bodyL / 2 - 0.8, 0, legH + 1, legH + 5 * bulk, 1.4, 1.2, dark, { tf: -1.6, bias: -0.05 }); // tail
   if (sp.leader || sp.breed === 'medium' || (sp.breed === 'heavy' && !sp.horseOnly)) {
     // Caparison in the owner's colours, hanging over the sides.
@@ -203,7 +203,7 @@ function u3Horse(P, sp, step, moving) {
   if (sp.breed === 'heavy') {
     // Steel barding on the chest and head.
     P.block(bodyL / 2 - 0.6, 0, legH, legH + 6 * bulk, 2.4, bodyW + 0.6, '#b8bec4', { bias: 0.02 });
-    P.block(bodyL / 2 + 2.8, 0, legH + 13.1 * bulk, legH + 15.3 * bulk, 3.6, 3.8 * bulk, '#c8cdd2', { tf: 1, bias: 0.07 });
+    P.block(bodyL / 2 + 2, 0, legH + 9.6 * bulk, legH + 11.8 * bulk, 3.6, 3.8 * bulk, '#c8cdd2', { tf: 1, bias: 0.07 });
   }
   return { back: legH + 5.5 * bulk };
 }

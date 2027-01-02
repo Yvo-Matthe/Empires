@@ -13,6 +13,7 @@ function localCommands(game, pid) {
   return {
     smart: (units, x, y, target) => game.cmdSmart(pid, units, x, y, target),
     move: (units, x, y, am, face) => game.cmdMove(units, x, y, am, face),
+    turn: (units, face) => game.cmdTurn(units, face),
     stop: (units) => game.cmdStop(units),
     stance: (units, s) => game.cmdStance(units, s),
     dismount: (units) => game.cmdDismount(units),

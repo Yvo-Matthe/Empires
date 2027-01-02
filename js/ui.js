@@ -151,7 +151,9 @@ class UI {
       if (this.placing || this.mode) { this.placing = null; this.mode = null; return; }
       // With units selected, wait for the release: a right-drag sets where the group faces.
       if (this.myUnits().length) {
-        this.rdrag = { x: w.x, y: w.y, sx: e.offsetX, sy: e.offsetY, ex: w.x, ey: w.y, active: false, target: this.pick(w.x, w.y), shift: e.shiftKey };
+        const target = this.pick(w.x, w.y);
+        // A drag that starts on one of the selected units turns them where they stand.
+        this.rdrag = { x: w.x, y: w.y, sx: e.offsetX, sy: e.offsetY, ex: w.x, ey: w.y, active: false, target, turn: this.myUnits().includes(target), shift: e.shiftKey };
         return;
       }
       this.commandAt(w.x, w.y, this.pick(w.x, w.y), e.shiftKey);
@@ -201,8 +203,14 @@ class UI {
       const units = this.myUnits();
       if (!units.length) return;
       if (!d.active) { this.commandAt(d.x, d.y, d.target, d.shift); return; }
-      // Dragged: go to where the drag began, in formation, facing the way it was drawn.
-      this.cmd.move(units, d.x, d.y, false, { x: d.ex - d.x, y: d.ey - d.y });
+      const face = { x: d.ex - d.x, y: d.ey - d.y };
+      if (d.turn) {
+        this.cmd.turn(units, face);
+        if (typeof Sound !== 'undefined') Sound.order(units, 'move');
+        return;
+      }
+      // Dragged from the ground: go to where the drag began, in formation, facing the way it was drawn.
+      this.cmd.move(units, d.x, d.y, false, face);
       if (typeof Sound !== 'undefined') Sound.order(units, 'move');
       this.r.markers.push({ x: d.x, y: d.y, t: performance.now(), color: '#7CFC6A' });
       return;
@@ -318,7 +326,8 @@ class UI {
     const units = this.game.withoutCrew(this.game.withSquads(this.myUnits()));
     if (!units.length) return null;
     const fx = d.ex - d.x, fy = d.ey - d.y, l = Math.hypot(fx, fy) || 1;
-    return { from: d, to: { x: d.ex, y: d.ey }, spots: this.game.formationSpots(units, d.x, d.y, undefined, { x: fx / l, y: fy / l }, true) };
+    const spots = d.turn ? units : this.game.formationSpots(units, d.x, d.y, undefined, { x: fx / l, y: fy / l }, true);
+    return { from: d, to: { x: d.ex, y: d.ey }, spots };
   }
 
   myUnits() { return this.selection.filter((e) => e.entity === 'unit' && e.owner === this.player && !e.dead); }

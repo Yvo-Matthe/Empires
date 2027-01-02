@@ -773,6 +773,20 @@ class Renderer {
       }
     }
 
+    // Whoever a priest is healing shows little green crosses rising.
+    for (const e of list) {
+      if (e.entity !== 'unit' || !(e.healing ?? g.time - (e.healedAt ?? -99) < 0.3)) continue;
+      this.uprightAt(c, e.x, e.y);
+      for (let i = 0; i < 3; i++) {
+        const k = (g.time * 0.9 + i / 3 + e.id * 0.17) % 1;
+        const x = e.x + [-7, 6, 0][i], y = e.y - 10 - k * 18;
+        c.fillStyle = `rgba(20,60,20,${0.8 * (1 - k)})`;
+        c.fillRect(x - 3.5, y - 1.5, 7, 3); c.fillRect(x - 1.5, y - 3.5, 3, 7);
+        c.fillStyle = `rgba(110,240,120,${1 - k})`;
+        c.fillRect(x - 2.5, y - 0.5, 5, 1); c.fillRect(x - 0.5, y - 2.5, 1, 5);
+      }
+    }
+
     // Health bars
     for (const e of list) {
       if (e.entity === 'node') {

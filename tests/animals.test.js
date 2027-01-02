@@ -135,7 +135,7 @@ function armed(kind, type, n) {
 }
 
 test('every kind of soldier brings down every kind of animal when ordered', () => {
-  const soldiers = Object.keys(S.UNITS).filter((t) => !S.UNITS[t].worker && !S.UNITS[t].horse && !S.UNITS[t].siege);
+  const soldiers = Object.keys(S.UNITS).filter((t) => !S.UNITS[t].worker && !S.UNITS[t].horse && !S.UNITS[t].siege && !S.UNITS[t].heal);
   for (const kind of ['deer', 'goat', 'boar', 'elephant']) {
     for (const type of soldiers) {
       const { g, beast, men } = armed(kind, type, 6);

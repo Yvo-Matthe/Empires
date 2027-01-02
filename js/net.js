@@ -20,7 +20,7 @@ function makeSnapshot(game) {
       const o = en.order, t = o && o.target;
       return {
         i: en.id, k: 0, t: en.type, o: en.owner, x: Math.round(en.x), y: Math.round(en.y), h: Math.ceil(en.hp),
-        f: en.facing, lk: en.look === undefined ? null : r2(en.look), g: en.female ? 1 : 0, mt: en.mount || 0, m: en.moving ? 1 : 0, a: en.attackAnim > 0 ? 1 : 0, w: en.working ? 1 : 0, lh, in: en.inside || 0,
+        f: en.facing, lk: en.look === undefined ? null : r2(en.look), g: en.female ? 1 : 0, mt: en.mount || 0, m: en.moving ? 1 : 0, a: en.attackAnim > 0 ? 1 : 0, w: en.working ? 1 : 0, hl: game.time - (en.healedAt ?? -99) < 0.3 ? 1 : 0, lh, in: en.inside || 0,
         c: en.carry.amount > 0 ? [en.carry.res, Math.floor(en.carry.amount)] : 0,
         r: o ? [o.type, t && t.entity === 'node' ? t.res : t && t.def && t.def.farm ? 'food' : 0] : 0,
         st: en.stance || DEFAULT_STANCE, sq: en.sgt || 0, fm: en.formation || 0, bs: en.boost || 0, sk: en.skill === undefined ? 0 : Math.round(en.skill * 100),
@@ -98,6 +98,7 @@ function applySnapshot(game, s) {
       en.moving = !!d.m;
       if (d.a && !(en.attackAnim > 0)) en.attackAnim = en.def.siege ? 0.6 : 0.25;
       en.working = !!d.w;
+      en.healing = !!d.hl;
       en.inside = d.in || 0;
       en.carry = d.c ? { res: d.c[0], amount: d.c[1] } : { res: null, amount: 0 };
       en.order = d.r ? { type: d.r[0], target: d.r[1] ? { res: d.r[1] } : null } : null;

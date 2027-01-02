@@ -155,6 +155,8 @@ const UNLOCK_TECHS = {
     effect: { unlocks: ['knight'] }, desc: 'Knightly orders: the Barracks can train Knights (and Knight Sergeants).' },
   fortifications: { name: 'Fortifications', icon: '🏰', at: 'university', cost: { food: 100, stone: 200, gold: 150 }, time: 60,
     effect: { unlocks: ['castle'] }, desc: 'Your masons learn to raise great keeps: unlocks building a Castle (it also needs a Stable).' },
+  theology: { name: 'Theology', icon: '📖', at: 'university', cost: { food: 100, gold: 100 }, time: 40,
+    effect: { unlocks: ['church'] }, desc: 'Your scholars learn the healing arts of the clergy: unlocks building a Church (it also needs a Blacksmith), which trains Priests.' },
   husbandry: { name: 'Animal Husbandry', icon: '🐴', at: 'mill', cost: { food: 75, wood: 100 }, time: 30,
     effect: { unlocks: ['stable'] }, desc: 'Your villagers learn to keep horses: unlocks building a Stable (light horses).' },
   horsebreeding: { name: 'Horse Breeding', icon: '🐎', at: 'stable', cost: { food: 100, gold: 75 }, time: 35,
@@ -227,6 +229,13 @@ const UNITS = {
     name: 'Knight', icon: '🗡️', hp: 95, atk: 11, armor: 3, range: 0.4, cooldown: 1.8, speed: 50,
     sight: 7, cost: { gold: 50, iron: 35 }, time: 18, tags: ['infantry'], bonus: { ranged: 4, infantry: 2 }, requiresTech: 'chivalry',
     desc: 'A knight in full plate who leaves the Barracks on foot, tougher than a Swordsman. Give him a horse from the Stable and he becomes cavalry that runs down archers.',
+  },
+  // Priests never fight. They heal wounded people and horses of their side (not catapults or
+  // buildings): heal.rate hp a second, from heal.range tiles away.
+  priest: {
+    name: 'Priest', icon: '✝️', hp: 35, atk: 0, armor: 0, range: 0.4, cooldown: 2, speed: 52,
+    sight: 7, cost: { gold: 60 }, time: 20, tags: ['infantry'], heal: { rate: 3, range: 4 },
+    desc: 'A healer who never fights. Heals your wounded people and horses, and your allies\', 3 hp a second from 4 tiles away: by himself when he stands idle, or right-click the wounded one with him. Trained from a man who enlists at the Church.',
   },
   // Horses are units of their own, bred at the Stable. Each horse takes 1 population, with or
   // without a rider (a rider on a horse takes 2). Any villager or soldier can mount one
@@ -392,6 +401,9 @@ const BUILDINGS = {
   university: { name: 'University', icon: '🎓', size: 3, hp: 1500, armor: 2, cost: { wood: 200, stone: 50 }, time: 45, sight: 5,
     requires: 'blacksmith', requiresTech: 'scholarship',
     desc: 'House of learning. Researches stronger buildings, faster building, better tower and castle arrows, Siegecraft (for the Siege Workshop), Fortifications (for the Castle), siege engineering and maps.' },
+  church: { name: 'Church', icon: '⛪', size: 3, hp: 1200, armor: 2, cost: { wood: 150, stone: 100 }, time: 40, sight: 6,
+    trains: ['priest'], requires: 'blacksmith', requiresTech: 'theology', enlist: true,
+    desc: 'Needs a Blacksmith and the Theology research at the University. Turns men into Priests, who heal your wounded: queue one, then send in a male villager.' },
   tower: { name: 'Watch Tower', icon: '🗼', size: 2, hp: 900, armor: 3, cost: { wood: 25, stone: 125 }, time: 40,
     sight: 9, attack: { atk: 6, range: 7, cooldown: 2, arrows: 1 }, desc: 'Defensive tower that shoots arrows.' },
   castle: {
@@ -423,7 +435,7 @@ const EVADE_STEP = 5;
 // The villager build menu has two pages (grid slots Q W E R / A S D F / Z X C V; X flips
 // the page and V is Stop).
 const BUILD_MENU = {
-  economy: ['house', 'farm', 'mill', 'lumbercamp', 'miningcamp', 'market', 'blacksmith', 'university'],
+  economy: ['house', 'farm', 'mill', 'lumbercamp', 'miningcamp', 'market', 'blacksmith', 'university', 'church'],
   military: ['barracks', 'archeryrange', 'stable', 'siegeworkshop', 'tower', 'castle'],
 };
 

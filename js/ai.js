@@ -4,6 +4,16 @@
 // How long (seconds) the computer saves up for one unlock research before other research may go first.
 const UNLOCK_SAVE = 180;
 
+// The computer's road to the University, catapults and the Castle, in order. Each think it works on
+// the first step it can take now and puts the resources for it aside (see techPlan).
+const TECH_PATH = [
+  { build: 'blacksmith' }, { smith: true }, { tech: 'scholarship' }, { build: 'university' }, { tech: 'siegecraft' },
+  { tech: 'husbandry' }, { build: 'stable' }, { build: 'siegeworkshop' }, { tech: 'catapults' },
+  { tech: 'horsebreeding' }, { tech: 'warhorses' }, { unit: 'catapult' }, { tech: 'fortifications' }, { build: 'castle' },
+];
+// A step it still can't pay for after this long is set aside for a while, so the others move on.
+const STEP_WAIT = 300, STEP_PAUSE = 180;
+
 class AIController {
   constructor(game, pid) {
     this.g = game;
@@ -67,6 +77,7 @@ class AIController {
     this.scout(scout);
 
     this.guardLeader(leader, home);
+    this.techPlan();
     this.trainPeasants();
     this.ensureBuilders();
     this.staffBuildings();
@@ -159,7 +170,8 @@ class AIController {
     if (peasants.length + queued >= this.diff.workers + extra) return;
     // Saving food for an unlock research: with most of the workforce there, new men (who would only
     // enlist) wait until it is paid for.
-    if (this.unlockFood && peasants.length >= this.diff.workers * 0.8 && this.ctx.p.res.food < this.unlockFood + 60) return;
+    const food = Math.max(this.unlockFood || 0, this.hold.food || 0);
+    if (food && peasants.length >= this.diff.workers * 0.8 && this.ctx.p.res.food < food + 60) return;
     // As many men as women at first; once there is a Barracks, two men for every woman,
     // because men enlist there.
     const ratio = blds.some((b) => b.def.enlist && b.complete) ? 2 : 1;
@@ -170,6 +182,71 @@ class AIController {
       const female = women * ratio < men;
       if (this.g.cmdTrain(tc, 'peasant', female).ok) { if (female) women++; else men++; }
     }
+  }
+
+  // Work on the next step of TECH_PATH: research it or (planBuildings) build it when it can be paid,
+  // and until then hold its price back from everything that can wait (this.hold).
+  techPlan() {
+    const g = this.g, { p, blds, peasants, army } = this.ctx, t = g.time;
+    this.step = null;
+    this.hold = {};
+    this.lack = [];
+    if (t < this.diff.techStart || peasants.length < this.diff.workers * 0.5) return;
+    this.waiting = this.waiting || {};
+    for (const s of TECH_PATH) {
+      const key = s.build || s.tech || s.unit || 'smith';
+      const w = this.waiting[key] || (this.waiting[key] = { since: 0, pause: 0 });
+      if (t < w.pause) continue;
+      let cost, building, tech, yard;
+      if (s.build) {
+        if (this.count(s.build) || !g.buildingUnlocked(this.pid, s.build)) continue;
+        cost = g.buildingCost(this.pid, s.build);
+      } else if (s.unit) {
+        yard = blds.find((b) => b.complete && g.trainable(b).includes(s.unit));
+        // Only the first one is part of the road; trainArmy replaces losses.
+        if (!yard || !g.unitUnlocked(this.pid, s.unit) || this.made || yard.queue.length) continue;
+        cost = g.unitDef(this.pid, s.unit).cost;
+      } else {
+        if (s.smith && g.researchDone(this.pid, 'blacksmith') >= UNIVERSITY_NEEDS) continue;
+        for (const b of blds) {
+          if (!b.complete || b.research) continue;
+          const open = g.researchable(b).filter((k) => (s.smith ? b.type === 'blacksmith' && k !== 'scholarship' : k === s.tech));
+          // At the Blacksmith the cheapest research will do.
+          const price = (k) => Object.values(g.techCost(this.pid, k)).reduce((a, v) => a + v, 0);
+          if (open.length) { tech = open.sort((a, b2) => price(a) - price(b2))[0]; building = b; break; }
+        }
+        if (!tech) continue;
+        cost = g.techCost(this.pid, tech);
+      }
+      if (!w.since) w.since = t;
+      if (canAfford(p.res, cost)) {
+        w.since = 0;
+        if (tech) { g.cmdResearch(building, tech); return; }
+        // Ordered here, not in trainArmy, so that a full army does not block the road. If the yard
+        // can't take the order yet, carry on with the next step.
+        if (yard) {
+          if (g.cmdTrain(yard, s.unit).ok) { this.made = true; return; }
+          continue;
+        }
+      } else if (t - w.since > STEP_WAIT) {
+        w.since = 0;
+        w.pause = t + STEP_PAUSE;
+        continue;
+      }
+      this.step = { ...s, cost };
+      this.lack = RESOURCES.filter((r) => p.res[r] < (cost[r] || 0));
+      // Hold the price back, but never while under attack, and for a dear step (the Castle) only
+      // once there is a guard at home.
+      const attacked = this.alarm && t - this.alarm.time < 30;
+      const cheap = RESOURCES.reduce((sum, r) => sum + (cost[r] || 0), 0) <= 450;
+      if (!attacked && (cheap || army.length >= this.diff.guard)) this.hold = cost;
+      return;
+    }
+  }
+
+  // Can this be paid without touching what is put aside for the next step?
+  canSpare(cost, extra = {}) {
+    return RESOURCES.every((r) => !cost[r] || this.ctx.p.res[r] - cost[r] >= (this.hold[r] || 0) + (extra[r] || 0));
   }
 
   // Every foundation should have someone working on it.
@@ -215,15 +292,10 @@ class AIController {
     if (n >= 16 && t > 480 && !this.count('blacksmith')) want.push('blacksmith');
     if (n >= 12 && this.count('miningcamp') < 2) want.push('miningcamp');
     if (t > 540 && this.count('miningcamp') < 3) want.push('miningcamp');
-    if (t > 660 && !this.count('market')) want.push('market');
+    if ((t > 660 || this.lack.includes('gold')) && !this.count('market')) want.push('market');
     // The Stable breeds horses: for hauling, for knights and to pull catapults.
     if ((n >= 16 || t > 600 || this.count('siegeworkshop')) && !this.count('stable')) want.push('stable');
     if (t > 600 && this.count('tower') < 2) want.push('tower');
-    // The workshop goes before the castle: saving up for a castle would hold it back for ages.
-    if (t > 660 && !this.count('siegeworkshop')) want.push('siegeworkshop');
-    if (t > 780 && !this.count('castle')) want.push('castle');
-    // The University opens once the Blacksmith has done its first researches.
-    if (t > 720 && this.count('blacksmith') && !this.count('university') && g.buildingUnlocked(this.pid, 'university')) want.push('university');
     if (t > 720 && this.count('barracks') < 2 && p.res.wood > 350) want.push('barracks');
     if (t > 900 && this.count('lumbercamp') < 2) want.push('lumbercamp');
     // Hard opponents build a second and third set of production buildings to field bigger armies.
@@ -233,8 +305,17 @@ class AIController {
       if (t > 900 && this.count('barracks') < 3 && p.res.wood > 250) want.push('barracks');
     }
 
+    // The building TECH_PATH is waiting for goes right after the essentials.
+    if (this.step && this.step.build) {
+      const at = want.findIndex((k) => k !== 'house' && k !== 'farm');
+      want.splice(at < 0 ? want.length : at, 0, this.step.build);
+    }
+
     for (const type of want) {
       if (!g.buildingUnlocked(this.pid, type)) continue;
+      const planned = this.step && this.step.build === type;
+      const essential = planned || type === 'house' || type === 'farm' || BUILDINGS[type].dropoff;
+      if (!essential && !this.canSpare(g.buildingCost(this.pid, type))) continue;
       if (!canAfford(p.res, g.buildingCost(this.pid, type))) {
         if (type === 'house' || type === 'farm') return; // save up for essentials
         // Hold back army training until the first building we can't afford is paid for,
@@ -320,6 +401,7 @@ class AIController {
     const ratio = t < 300 ? { food: 0.5, wood: 0.4, gold: 0.1, stone: 0, iron: 0 }
       : t < 700 ? { food: 0.38, wood: 0.3, gold: 0.16, stone: 0.06, iron: 0.1 }
         : { food: 0.36, wood: 0.25, gold: 0.17, stone: 0.1, iron: 0.12 };
+    for (const r of this.lack) ratio[r] += 0.12;
     const have = { food: 0, wood: 0, gold: 0, stone: 0, iron: 0 };
     const idle = [];
     for (const u of peasants) {
@@ -347,10 +429,19 @@ class AIController {
         if (target) { g.cmdGather([u], target); have[rich]--; have[poor]++; }
       }
     }
+    // Send one villager a turn from a resource we have plenty of to one the next step lacks.
+    const short = this.lack.find((r) => have[r] < peasants.length * ratio[r]);
+    if (short && !idle.length) {
+      const plenty = (r) => this.ctx.p.res[r] - (this.step.cost[r] || 0);
+      const from = RESOURCES.filter((r) => !this.lack.includes(r) && have[r] > 2 && plenty(r) > 150).sort((a, b) => plenty(b) - plenty(a))[0];
+      const u = from && peasants.find((v) => v.order && v.order.type === 'gather' && v.order.target && (v.order.target.res || 'food') === from);
+      const target = u && this.findResource(u, short, home);
+      if (target) g.cmdGather([u], target);
+    }
     for (const u of idle) {
       const order = RESOURCES.slice().sort((a, b) => (have[a] - ratio[a] * peasants.length) - (have[b] - ratio[b] * peasants.length));
       for (const res of order) {
-        const target = g.findGatherTarget(u, res, home.x, home.y, 26 * TILE);
+        const target = this.findResource(u, res, home);
         if (target) {
           g.cmdGather([u], target);
           have[res]++;
@@ -358,6 +449,13 @@ class AIController {
         }
       }
     }
+  }
+
+  // Mines near home run out in long games: look much farther for stone, gold and iron.
+  findResource(u, res, home) {
+    const near = this.g.findGatherTarget(u, res, home.x, home.y, 26 * TILE);
+    if (near || res === 'food' || res === 'wood') return near;
+    return this.g.findGatherTarget(u, res, home.x, home.y, 55 * TILE);
   }
 
   // Research economic techs once the basics are covered.
@@ -377,10 +475,11 @@ class AIController {
         if ((b.type === 'blacksmith' || b.type === 'university') && this.ctx.army.length < 6) break;
         // At the University, Siegecraft (for catapults) comes first.
         if (b.type === TECHS.siegecraft.at && !p.techs.siegecraft) break;
+        if (tech === 'scholarship') continue;
         const cost = g.techCost(this.pid, tech);
         // Bigger farms mean fewer replants, so those come first and need no spare food or wood.
         const spare = TECHS[tech].effect.farmFood ? 0 : 120;
-        if (RESOURCES.every((r) => p.res[r] - (cost[r] || 0) >= (r === 'food' || r === 'wood' ? spare : 0))) { g.cmdResearch(b, tech); return; }
+        if (this.canSpare(cost, { food: spare, wood: spare })) { g.cmdResearch(b, tech); return; }
       }
     }
   }
@@ -397,24 +496,14 @@ class AIController {
       chivalry: true,
       husbandry: t > 540 || has('siegeworkshop') || army.some((u) => u.type === 'knight' || u.type === 'paladin'),
       horsebreeding: army.some((u) => u.type === 'knight' || u.type === 'paladin' || u.type === 'knightsgt'),
-      warhorses: has('siegeworkshop') || army.some((u) => u.type === 'paladin'),
-      scholarship: t > 600,
-      siegecraft: t > 600,
-      catapults: true,
-      fortifications: t > 720,
+      warhorses: army.some((u) => u.type === 'paladin'),
     };
-    // Siegecraft and Fortifications are learned at the University, which needs the Scholarship
-    // research, which opens after some researches at the Blacksmith: once either is wanted, those
-    // count as unlock research too.
-    const uni = TECHS[BUILDINGS.university.requiresTech];
-    const toUniversity = ['siegecraft', 'fortifications'].some((k) => want[k] && !p.techs[k]) && !p.techs.scholarship &&
-      g.researchDone(this.pid, uni.at) < uni.afterResearches;
     for (const b of blds) {
       if (!b.complete || b.research) continue;
       for (const tech of g.researchable(b)) {
-        if (!(UNLOCK_TECHS[tech] && want[tech]) && !(toUniversity && b.type === uni.at)) continue;
+        if (!(UNLOCK_TECHS[tech] && want[tech])) continue;
         const cost = g.techCost(this.pid, tech);
-        if (RESOURCES.every((r) => p.res[r] - (cost[r] || 0) >= (r === 'food' || r === 'wood' ? 30 : 0)) && g.cmdResearch(b, tech).ok) return true;
+        if (this.canSpare(cost, { food: 30, wood: 30 }) && g.cmdResearch(b, tech).ok) return true;
         // Save up for it for a while: hold back army training (unless a building is already being
         // saved for) and other research. After UNLOCK_SAVE seconds other research may go first, so a
         // research it can't pay for (short of food, say) does not hold up everything else.
@@ -436,7 +525,7 @@ class AIController {
     const horses = g.entities.filter((e) => e.owner === this.pid && !e.dead && e.type === 'lighthorse');
     const riding = peasants.filter((u) => u.mount);
     const queued = stable.queue.length;
-    if (horses.length + riding.length + queued < 2 && p.res.food > 150) g.cmdTrain(stable, 'lighthorse');
+    if (horses.length + riding.length + queued < 2 && p.res.food > 150 + (this.hold.food || 0)) g.cmdTrain(stable, 'lighthorse');
     for (const h of horses) {
       if (peasants.some((u) => u.order && u.order.type === 'mount' && u.order.target === h)) continue;
       const rider = peasants.filter((u) => !u.mount && u.order && u.order.type === 'gather' && u.order.target && u.order.target.res === 'wood' && u.carry.amount < 3)
@@ -463,7 +552,7 @@ class AIController {
       let type = knights.some((u) => u.type === 'paladin') && g.unitUnlocked(this.pid, 'heavyhorse') ? 'heavyhorse' : 'mediumhorse';
       const cost = g.unitDef(this.pid, type).cost;
       // Until Horse Breeding is done the knights stay on foot.
-      if (g.unitUnlocked(this.pid, type) && RESOURCES.every((r) => p.res[r] >= (cost[r] || 0))) g.cmdTrain(stable, type);
+      if (g.unitUnlocked(this.pid, type) && this.canSpare(cost)) g.cmdTrain(stable, type);
     }
     for (const h of free) {
       const riders = knights.filter((u) => !(u.order && u.order.type === 'mount'));
@@ -478,6 +567,15 @@ class AIController {
     const g = this.g, { p, blds } = this.ctx;
     const market = blds.find((b) => b.def.market && b.complete);
     if (!market) return;
+    // Trade what the next step does not need for what it lacks.
+    if (this.lack.includes('gold')) {
+      const r = Object.keys(MARKET.base).filter((k) => p.res[k] - (this.step.cost[k] || 0) > 250)
+        .sort((a, b) => p.res[b] - p.res[a])[0];
+      if (r) { g.cmdTrade(this.pid, market, r, 'sell'); return; }
+    } else if (this.lack.length) {
+      const r = this.lack.find((k) => MARKET.base[k] && p.res.gold - g.market[k] >= (this.step.cost.gold || 0) + 150);
+      if (r) { g.cmdTrade(this.pid, market, r, 'buy'); return; }
+    }
     for (const r of Object.keys(MARKET.base)) {
       // Sell piles, and sooner when gold runs dry (mines near home run out in long games).
       if (p.res[r] > (p.res.gold < 150 ? 500 : 1000)) { g.cmdTrade(this.pid, market, r, 'sell'); return; }
@@ -493,6 +591,7 @@ class AIController {
     const k = this.diff.reserve;
     const reserve = { food: 60 * k, wood: 40 * k, stone: 0, gold: 0, iron: 0 };
     if (this.saveFor && army.length >= 5) for (const r in this.saveFor) reserve[r] += this.saveFor[r];
+    for (const r in this.hold) if (!this.saveFor || !this.saveFor[r]) reserve[r] += this.hold[r];
     const foes = g.entities.filter((e) => e.entity === 'unit' && g.isEnemy(this.pid, e.owner));
     const enemyCav = foes.filter((e) => e.def.tags.includes('cavalry')).length;
     const enemyArch = foes.filter((e) => e.def.tags.includes('ranged')).length;
@@ -503,7 +602,7 @@ class AIController {
       if (b.type === 'siegeworkshop') {
         // A catapult for every eight soldiers or so, at most three.
         const cats = army.filter((u) => u.def.siege).length + blds.reduce((s, x) => s + x.queue.filter((q) => UNITS[q.type].siege).length, 0);
-        if (cats >= Math.min(3, Math.floor(army.length / 8))) continue;
+        if (cats >= Math.max(1, Math.min(3, Math.floor(army.length / 8)))) continue;
       }
       const options = g.trainable(b);
       let type = options[0];

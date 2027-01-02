@@ -190,8 +190,8 @@ if it has a unique unit).
   Castle (your empire's unique unit). Spearmen counter cavalry, cavalry counters archers,
   archers counter infantry. Watch Towers, Town Centers and Castles shoot arrows.
 - **Catapults:** a Siege Workshop (needs a Barracks) builds catapults. A catapult only shoots while
-  **two swordsmen** (on foot) crew it, and only moves while a **heavy horse** pulls it as well:
-  press **Call crew** (`R`) on the catapult, or right-click it with the swordsmen and a riderless
+  **two units** on foot (any kind) crew it, and only moves while a **heavy horse** pulls it as well:
+  press **Call crew** (`R`) on the catapult, or right-click it with them and a riderless
   heavy horse. Clicking the catapult, its horse or its crew selects all of them. It has two modes:
   **Move mode** (`W`, packed up: can travel, cannot shoot) and **Battle mode** (`E`, set up: shoots
   at anything in range, cannot move). **Ground** (`Z`, then click a spot) makes it bombard that spot:

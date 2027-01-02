@@ -247,8 +247,8 @@ const UNITS = {
     cost: { food: 90, gold: 30, iron: 15 }, time: 30, tags: ['horse'], horse: true, haul: 70, requiresTech: 'warhorses',
     desc: 'Slowest, in heavy barding. A mounted villager hauls 70. The only horse strong enough to pull a catapult.',
   },
-  // Siege engines are built at the Siege Workshop. A catapult shoots only while two swordsmen
-  // crew it (see SIEGE_CREW: right-click it with them), and it moves only while a heavy horse
+  // Siege engines are built at the Siege Workshop. A catapult shoots only while two people on
+  // foot crew it (any unit: right-click it with them), and it moves only while a heavy horse
   // pulls it as well (right-click it with a riderless heavy horse). It has two modes: Move mode
   // (packed up, can travel, cannot shoot) and Battle mode (set up, can shoot, cannot move).
   // Switching takes SIEGE_PACK_TIME seconds and needs the crew. Its stones land where the target
@@ -258,7 +258,7 @@ const UNITS = {
     name: 'Catapult', icon: '☄️', hp: 160, atk: 22, armor: 2, range: 10, minRange: 3, cooldown: 5, speed: 30,
     sight: 6, cost: { wood: 180, gold: 90 }, time: 30, tags: ['siege'], bonus: { building: 80, siege: 20 },
     siege: true, crew: 2, splash: 1, projectile: true, requiresTech: 'catapults',
-    desc: 'Hurls stones over walls. Two swordsmen must crew it to shoot, and a heavy horse must pull it to move. Switch between Move mode and Battle mode: setting up or packing takes a while. Wrecks buildings and packed troops, but cannot hit enemies right next to it.',
+    desc: 'Hurls stones over walls. Two units on foot (any kind) must crew it to shoot, and a heavy horse must pull it to move. Switch between Move mode and Battle mode: setting up or packing takes a while. Wrecks buildings and packed troops, but cannot hit enemies right next to it.',
   },
   // Unique units, trained at the Castle by their empire only.
   paladin: {
@@ -321,9 +321,8 @@ const FORMATIONS = {
 const MAN_COST = { food: 60 };
 const VILLAGER_ICON = { man: '👨‍🌾', woman: '👩‍🌾' };
 
-// Who can crew a siege engine, which horse pulls it, and how many seconds it takes to switch
+// Which horse pulls a siege engine, and how many seconds it takes to switch
 // between Move mode and Battle mode.
-const SIEGE_CREW = ['swordsman'];
 const SIEGE_HORSE = 'heavyhorse';
 const SIEGE_PACK_TIME = 10;
 const SIEGE_TURN = 2.5; // radians a second an engine swings round to aim
@@ -383,7 +382,7 @@ const BUILDINGS = {
     desc: 'Needs a Mill and the Animal Husbandry research there. Breeds light horses, and medium and heavy horses after research here. Needs two villagers (men or women) working inside: right-click it with them or press Call workers. Each horse takes 1 population. Right-click a horse with a villager or soldier to mount it.' },
   siegeworkshop: { name: 'Siege Workshop', icon: '🛠️', size: 3, hp: 1200, armor: 2, cost: { wood: 200, iron: 50 }, time: 40,
     sight: 5, trains: ['catapult'], requires: 'barracks', requiresTech: 'siegecraft', staff: 2,
-    desc: 'Needs a Barracks, and the Siegecraft research at the University. Builds catapults after the Stone Throwing research here. Needs two villagers (men or women) working inside: right-click it with them or press Call workers. A catapult needs two swordsmen to shoot and a heavy horse to move.' },
+    desc: 'Needs a Barracks, and the Siegecraft research at the University. Builds catapults after the Stone Throwing research here. Needs two villagers (men or women) working inside: right-click it with them or press Call workers. A catapult needs two units on foot to shoot and a heavy horse to move.' },
   blacksmith: { name: 'Blacksmith', icon: '⚒️', size: 3, hp: 1200, armor: 2, cost: { wood: 150 }, time: 35, sight: 5, requires: 'barracks',
     desc: 'Forge of your realm. Researches better weapons and armour for melee soldiers, better arrows and armour for archers, and horseshoes and barding for horses. Every empire has its own research here and pays more or less for some.' },
   university: { name: 'University', icon: '🎓', size: 3, hp: 1500, armor: 2, cost: { wood: 200, stone: 50 }, time: 45, sight: 5,

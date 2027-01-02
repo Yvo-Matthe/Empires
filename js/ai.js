@@ -694,7 +694,7 @@ class AIController {
     for (const u of hands) peasants.splice(peasants.indexOf(u), 1);
   }
 
-  // Every catapult needs two swordsmen to shoot (take the nearest ones not out fighting) and
+  // Every catapult needs two soldiers to shoot (take the nearest ones not out fighting) and
   // a heavy horse to move (breed one at the Stable if none is free).
   crewSiege() {
     const g = this.g, { p, army, blds } = this.ctx;
@@ -706,7 +706,7 @@ class AIController {
     for (const cat of cats) {
       g.pruneCrew(cat);
       if (cat.crew.length < cat.def.crew) {
-        const cands = army.filter((u) => g.canCrew(u) && !this.wave.has(u.id) && (!u.order || u.order.type === 'move') &&
+        const cands = army.filter((u) => g.canCrew(u) && !u.def.sergeant && !this.wave.has(u.id) && (!u.order || u.order.type === 'move') &&
           dist(u.x, u.y, cat.x, cat.y) < 30 * TILE);
         g.cmdCrew(cands, cat);
       }

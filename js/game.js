@@ -679,20 +679,23 @@ class Game {
   canMount(u) { return u.entity === 'unit' && !u.dead && !u.mount && !u.def.horse && !u.def.siege && u.type !== 'leader'; }
 
   // ---------- siege engines, their crews and horses ----------
-  // Two swordsmen on foot crew a catapult: without them it cannot shoot or switch modes.
+  // Any two people on foot (soldiers, villagers, even the leader) crew a catapult: without them it
+  // cannot shoot or switch modes.
   // A riderless heavy horse pulls it: without one it cannot move. Riders must dismount first.
-  canCrew(u) { return u.entity === 'unit' && !u.dead && !u.mount && SIEGE_CREW.includes(u.type); }
+  canCrew(u) { return u.entity === 'unit' && !u.dead && !u.mount && !u.def.horse && !u.def.siege; }
   isCrewOf(u, cat) { return !!u && !u.dead && u.order && u.order.type === 'crew' && u.order.target === cat; }
   canHitch(h) { return !!h && h.entity === 'unit' && !h.dead && h.type === SIEGE_HORSE; }
   isHitchedTo(h, cat) { return !!h && !h.dead && h.order && h.order.type === 'hitch' && h.order.target === cat; }
 
-  // Send the nearest free soldiers to the empty seats of a siege engine.
+  // Send the nearest free people to the empty seats of a siege engine.
   cmdCrew(units, cat) {
     if (!cat || cat.dead || !cat.def.siege) return [];
     this.pruneCrew(cat);
     const free = cat.def.crew - cat.crew.length;
     const picked = units.filter((u) => this.canCrew(u) && u.owner === cat.owner && !cat.crew.includes(u.id))
-      .sort((a, b) => dist(a.x, a.y, cat.x, cat.y) - dist(b.x, b.y, cat.x, cat.y)).slice(0, Math.max(0, free));
+      // The leader only takes a seat that nobody else in the group can.
+      .sort((a, b) => (a.type === 'leader') - (b.type === 'leader') || dist(a.x, a.y, cat.x, cat.y) - dist(b.x, b.y, cat.x, cat.y))
+      .slice(0, Math.max(0, free));
     for (const u of picked) {
       this.setOrder(u, { type: 'crew', target: cat });
       cat.crew.push(u.id);
@@ -761,19 +764,23 @@ class Game {
     cat.heading += Math.abs(d) <= step ? d : Math.sign(d) * step;
   }
 
-  // Fill the empty places of an engine with the nearest free swordsmen and heavy horse.
+  // Fill the empty places of an engine with the nearest free people and heavy horse: idle soldiers
+  // first, then other soldiers, then villagers. The leader is never called.
   cmdCallCrew(cat) {
     if (!cat || cat.dead || !cat.def.siege) return { error: 'Select a catapult' };
     this.pruneCrew(cat);
     const need = cat.def.crew - cat.crew.length;
     if (need <= 0 && cat.horse) return { error: 'Its crew and horse are already there' };
     const free = (u) => u.entity === 'unit' && !u.dead && !u.inside && u.owner === cat.owner &&
-      !(u.order && ['crew', 'hitch', 'mount', 'drill', 'discharge'].includes(u.order.type));
+      !(u.order && ['crew', 'hitch', 'mount', 'drill', 'discharge', 'enlist', 'staff', 'shelter'].includes(u.order.type));
     const horses = this.entities.filter((u) => free(u) && this.canHitch(u));
-    const crew = need > 0 ? this.cmdCrew(this.entities.filter((u) => free(u) && this.canCrew(u)), cat) : [];
+    const people = this.entities.filter((u) => free(u) && this.canCrew(u) && u.type !== 'leader');
+    const rank = (u) => (u.def.worker ? 2 : 0) + (u.order || u.def.sergeant ? 1 : 0);
+    const crew = [];
+    for (let r = 0; r < 4 && crew.length < need; r++) crew.push(...this.cmdCrew(people.filter((u) => rank(u) === r), cat));
     const horse = cat.horse ? null : this.cmdHitch(horses, cat);
     const lack = [];
-    if (crew.length < need) lack.push(`${need - crew.length} more swordsm${need - crew.length > 1 ? 'en' : 'an'} on foot`);
+    if (crew.length < need) lack.push(`${need - crew.length} more ${need - crew.length > 1 ? 'people' : 'person'} on foot`);
     if (!cat.horse) lack.push('a free heavy horse from the Stable');
     if (lack.length) return { error: `The catapult still needs ${lack.join(' and ')}` };
     return { ok: true, sent: crew.length + (horse ? 1 : 0) };
@@ -971,7 +978,7 @@ class Game {
     if (!b || !this.seats(b)) return { error: 'This building needs no workers' };
     if (b.def.upgrade && !this.upgradeSpot(b)) return { error: `There is no room for a ${BUILDINGS[b.def.upgrade.to].name} here` };
     if (this.staffWanted(b) <= 0) return { error: b.def.upgrade ? 'Enough villagers are already there or on their way' : 'Enough workers are already there or on their way' };
-    const pool = this.entities.filter((u) => this.canStaff(u, b) && !(u.order && (u.order.type === 'staff' || u.order.type === 'enlist')))
+    const pool = this.entities.filter((u) => this.canStaff(u, b) && !(u.order && ['staff', 'enlist', 'crew'].includes(u.order.type)))
       .sort((x, y) => (x.order ? 1 : 0) - (y.order ? 1 : 0) || (x.female ? 0 : 1) - (y.female ? 0 : 1) || dist(x.x, x.y, b.x, b.y) - dist(y.x, y.y, b.x, b.y));
     if (!pool.length) return { error: 'You have no villagers on foot to send' };
     const sent = this.cmdStaff(pool, b);
@@ -1207,7 +1214,7 @@ class Game {
   cmdCallMen(b) {
     const n = this.menWanted(b);
     if (n <= 0) return { error: b.queue.length ? 'Enough men are already there or on their way' : 'Queue a soldier first' };
-    const men = this.entities.filter((u) => this.canEnlist(u, b) && !(u.order && u.order.type === 'enlist'))
+    const men = this.entities.filter((u) => this.canEnlist(u, b) && !(u.order && (u.order.type === 'enlist' || u.order.type === 'crew')))
       .sort((x, y) => (x.order ? 1 : 0) - (y.order ? 1 : 0) || dist(x.x, x.y, b.x, b.y) - dist(y.x, y.y, b.x, b.y));
     if (!men.length) return { error: 'You have no men on foot to send' };
     this.cmdEnlist(men.slice(0, n), b);
@@ -1666,7 +1673,7 @@ class Game {
     }
     // Right-clicking a catapult's horse or crew is the same as right-clicking the catapult.
     if (target && target.entity === 'unit' && target.owner === pid && !target.def.siege) target = this.engineOf(target) || target;
-    // With a catapult selected, right-click a free swordsman or heavy horse to attach it.
+    // With a catapult selected, right-click a free person or heavy horse to attach it.
     if (target && target.entity === 'unit' && target.owner === pid && !units.includes(target)) {
       const cat = units.find((u) => u.def.siege);
       if (cat && (this.canCrew(target) || this.canHitch(target))) {
@@ -1694,7 +1701,7 @@ class Game {
       if (rest.length) this.cmdMove(rest, x, y);
       return 'mount';
     }
-    // Right-click your own siege engine with swordsmen to crew it, or with a heavy horse to pull it.
+    // Right-click your own siege engine with people on foot to crew it, or with a heavy horse to pull it.
     if (target && target.entity === 'unit' && target.owner === pid && target.def.siege && units.some((u) => this.canCrew(u) || this.canHitch(u))) {
       const crew = this.cmdCrew(units, target);
       const h = this.cmdHitch(units, target);

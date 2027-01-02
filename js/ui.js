@@ -250,6 +250,11 @@ class UI {
 
   onScreen(e) { return this.r.onScreen(e.x, e.y); }
 
+  // The units of a group that are not crewing (or pulling) a catapult picked with them.
+  handsFree(units) {
+    return units.filter((u) => { const c = !u.def.siege && this.game.engineOf(u); return !c || !units.includes(c); });
+  }
+
   // Would right-clicking this with the current selection be an attack?
   attacks(t) {
     const units = this.myUnits();
@@ -375,7 +380,7 @@ class UI {
     const pt = this.placeTile;
     if (!pt) return;
     if (!pt.ok) { this.message('Cannot build there.', 'warn'); return; }
-    const builders = this.myUnits().filter((u) => u.def.worker);
+    const builders = this.handsFree(this.myUnits()).filter((u) => u.def.worker);
     const r = this.cmd.place(this.placing, pt.tx, pt.ty, builders);
     if (r && r.error) { this.message(r.error + '.', 'warn'); this.placing = null; return; }
     if (!keep || !canAfford(this.me.res, this.game.buildingCost(this.player, this.placing))) this.placing = null;
@@ -642,7 +647,9 @@ class UI {
     if (!mine.length) return out;
     const units = mine.filter((e) => e.entity === 'unit');
     if (units.length) {
-      if (units.some((u) => u.def.worker)) {
+      // People crewing a selected catapult keep their post: their own orders are not offered.
+      const hands = this.handsFree(units);
+      if (hands.some((u) => u.def.worker)) {
         const page = this.buildPage || 'economy';
         for (const type of BUILD_MENU[page]) {
           const def = BUILDINGS[type];
@@ -661,9 +668,8 @@ class UI {
       } else if (units.some((u) => !u.def.horse)) {
         out.push({ icon: '⚔️', name: 'Attack-move', desc: 'Move and fight anything on the way.', action: () => { this.mode = 'attackMove'; this.placing = null; } });
       }
-      // Swordsmen crewing a catapult keep their post: no soldiers' orders for them.
-      const soldiers = g.withoutCrew(units).filter((u) => g.isSoldier(u));
-      if (soldiers.length && !units.some((u) => u.def.worker)) {
+      const soldiers = hands.filter((u) => g.isSoldier(u));
+      if (soldiers.length && !hands.some((u) => u.def.worker)) {
         // Formations on A S D: the one this group marches in now is marked.
         const now = g.groupFormation(soldiers);
         Object.entries(FORMATIONS).forEach(([key, f], i) => {
@@ -709,7 +715,7 @@ class UI {
         }
       }
       const leader = units.find((u) => u.type === 'leader');
-      if (leader && !units.some((u) => u.def.worker)) {
+      if (leader && !hands.some((u) => u.def.worker)) {
         out[9] = {
           icon: '🏰', name: 'Take shelter', desc: 'Your leader rides into the nearest Town Center or Castle (or right-click one). Inside, nobody can reach them, they heal fast and the building shoots more arrows. If the building falls, they are thrown out.',
           action: () => {
@@ -750,7 +756,7 @@ class UI {
         if (cats.some((c) => c.crew.length < c.def.crew || !c.horse)) {
           out[3] = {
             icon: '📯', label: 'Crew', name: 'Call crew and horse',
-            desc: 'The nearest free swordsmen and heavy horse come to the catapult. You can also right-click the catapult with them, or right-click them with the catapult selected.',
+            desc: 'Two of your nearest free people (soldiers before villagers) and a heavy horse come to the catapult. You can also right-click the catapult with them, or right-click them with the catapult selected.',
             action: () => {
               for (const c of cats) { const r = this.cmd.callCrew(c); if (r && r.error) this.message(r.error + '.', 'warn'); }
             },
@@ -760,7 +766,7 @@ class UI {
       const crews = cats.filter((c) => c.crew.length || c.horse);
       if (crews.length && !riders.length) {
         out[10] = {
-          icon: '🔓', name: 'Release crew', desc: 'The crew and the horse leave the catapult. Without two swordsmen it cannot shoot, and without a heavy horse it cannot move.',
+          icon: '🔓', name: 'Release crew', desc: 'The crew and the horse leave the catapult. Without two people it cannot shoot, and without a heavy horse it cannot move.',
           action: () => this.cmd.dismount(crews),
         };
       }
@@ -1019,15 +1025,15 @@ class UI {
       }
       if (e.def.siege && e.owner === this.player) {
         const n = e.crew ? e.crew.length : 0;
-        html += e.manned ? `<div class="status">👷 Crew ${n} / ${e.def.crew} swordsmen: ready</div>`
-          : `<div class="warn">👷 Crew ${n} / ${e.def.crew} swordsmen: ${n < e.def.crew ? 'press Call crew, or right-click it with swordsmen' : 'the crew is on its way'}. It cannot shoot or change mode until then.</div>`;
+        html += e.manned ? `<div class="status">👷 Crew ${n} / ${e.def.crew}: ready</div>`
+          : `<div class="warn">👷 Crew ${n} / ${e.def.crew}: ${n < e.def.crew ? 'press Call crew, or right-click it with any units on foot' : 'the crew is on its way'}. It cannot shoot or change mode until then.</div>`;
         html += e.pulled ? `<div class="status">🐎 A heavy horse pulls it</div>`
           : `<div class="warn">🐎 No heavy horse: it cannot move. Press Call crew, or right-click the catapult with a heavy horse from the Stable.</div>`;
         if (e.order && e.order.type === 'bombard') html += `<div class="status">☄️ Attacking the ground</div>`;
         if (e.switching) html += `<div class="warn">⏳ ${e.switching.to === 'attack' ? 'Setting up for Battle mode' : 'Packing up for Move mode'}: ${Math.ceil(e.switching.t)} s</div>`;
         else html += e.mode === 'attack' ? `<div class="status">🎯 Battle mode: shoots, cannot move</div>` : `<div class="status">🐎 Move mode: can travel, cannot shoot</div>`;
       }
-      if (!e.def.worker && e.order && e.order.type === 'crew' && e.owner === this.player) html += `<div class="status">👷 Crewing a catapult</div>`;
+      if (e.order && e.order.type === 'crew' && e.owner === this.player) html += `<div class="status">👷 Crewing a catapult</div>`;
       if (e.def.worker && e.owner === this.player) {
         const o = e.order;
         const what = !o ? 'Idle' : o.type === 'build' ? (o.target && o.target.entity === 'building' && o.target.complete ? 'Repairing' : 'Building') : o.type === 'gather' ? `Gathering ${o.target && o.target.res ? o.target.res : 'food'}` :

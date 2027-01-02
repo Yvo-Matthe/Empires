@@ -1,5 +1,5 @@
 'use strict';
-// Catapults: built at the Siege Workshop, crewed by two swordsmen, pulled by a heavy horse,
+// Catapults: built at the Siege Workshop, crewed by two people on foot, pulled by a heavy horse,
 // switched between Move mode and Attack mode, and used by the AI.
 const test = require('node:test');
 const assert = require('node:assert');
@@ -86,11 +86,11 @@ test('a catapult needs two swordsmen and a heavy horse to move', () => {
   assert.ok(!cat.pulled && Math.abs(cat.x - at) < 1, 'no horse, no moving');
 });
 
-test('only swordsmen on foot crew it, two at most, and only a heavy horse pulls it', () => {
+test('anyone on foot crews it, two at most, and only a heavy horse pulls it', () => {
   const { g, cat, x, y } = field();
-  const others = ['spearman', 'peasant', 'knight', 'archer', 'longbowman'].map((t, i) => g.addUnit(0, t, x - T, y + i * 8));
-  assert.strictEqual(g.cmdCrew(others, cat).length, 0);
-  const crew = [0, 1, 2].map((i) => g.addUnit(0, 'swordsman', x - 2 * T, y + i * 10));
+  const rider = g.addUnit(0, 'knight', x - T, y, undefined, 'mediumhorse');
+  assert.strictEqual(g.cmdCrew([rider, g.addUnit(0, 'heavyhorse', x - 3 * T, y)], cat).length, 0, 'no riders or horses');
+  const crew = ['spearman', 'peasant', 'archer'].map((t, i) => g.addUnit(0, t, x - 2 * T, y + i * 10));
   assert.strictEqual(g.cmdCrew(crew, cat).length, 2);
   assert.strictEqual(cat.crew.length, 2);
   const light = g.addUnit(0, 'lighthorse', x + T, y), medium = g.addUnit(0, 'mediumhorse', x + T, y + 10);
@@ -272,10 +272,12 @@ test('the AI staffs its Siege Workshop and Stable, crews and hitches catapults a
   assert.ok(stones > 0, 'and threw stones');
 });
 
-test('Call crew fetches two swordsmen and a heavy horse; crew or horse stand for the whole catapult', () => {
+test('Call crew fetches two people and a heavy horse; crew or horse stand for the whole catapult', () => {
   const { g, cat, x, y } = field();
+  // Nobody to call: the starting villagers are gone, and the leader does not count.
+  for (const u of g.entities) if (u.owner === 0 && u.type === 'peasant') g.kill(u, null);
   const r0 = g.cmdCallCrew(cat);
-  assert.ok(/2 more swordsmen/.test(r0.error) && /heavy horse/.test(r0.error), r0.error);
+  assert.ok(/2 more people/.test(r0.error) && /heavy horse/.test(r0.error), r0.error);
   const men = [0, 1, 2].map((i) => g.addUnit(0, 'swordsman', x - 8 * T, y + i * T));
   const h = g.addUnit(0, 'heavyhorse', x + 6 * T, y);
   assert.ok(g.cmdCallCrew(cat).ok);
@@ -292,7 +294,7 @@ test('Call crew fetches two swordsmen and a heavy horse; crew or horse stand for
   assert.strictEqual(cat.horse, h.id);
 });
 
-test('with the catapult selected, right-clicking a free swordsman or heavy horse attaches it', () => {
+test('with the catapult selected, right-clicking a free unit or heavy horse attaches it', () => {
   const { g, cat, x, y } = field();
   const man = g.addUnit(0, 'swordsman', x - 2 * T, y), h = g.addUnit(0, 'heavyhorse', x + 2 * T, y);
   assert.strictEqual(g.cmdSmart(0, [cat], man.x, man.y, man), 'crew');
@@ -370,4 +372,19 @@ test('the horse steps aside for Attack mode and goes back in front for Move mode
   g.siegeMode(cat, 'move');
   run(g, S.SIEGE_PACK_TIME + 1);
   assert.ok(place().across < 3 && place().along > 40, 'in front again');
+});
+
+test('villagers crew it and shoot; Call crew takes soldiers first and never the leader', () => {
+  const { g, cat, x, y } = field();
+  const leader = g.entities.find((e) => e.owner === 0 && e.type === 'leader');
+  leader.x = cat.x - T; leader.y = cat.y;
+  const villagers = [0, 1].map((i) => g.addUnit(0, 'peasant', x - 2 * T, y + i * T));
+  const soldier = g.addUnit(0, 'spearman', x - 8 * T, y);
+  g.cmdCallCrew(cat);
+  assert.strictEqual(cat.crew.length, 2);
+  assert.ok(cat.crew.includes(soldier.id) && !cat.crew.includes(leader.id));
+  g.cmdDismount([cat]);
+  g.cmdCrew(villagers, cat);
+  run(g, 4);
+  assert.ok(cat.manned, 'two villagers man it');
 });

@@ -219,6 +219,7 @@ if it has a unique unit).
 | --- | --- |
 | Left click / drag | Select (double-click selects all of a type on screen) |
 | Right click | Move, gather, build/repair, attack, or set a rally point |
+| Right drag (draw an arrow) | From the ground: march there and face the arrow · from a selected unit: turn where you stand |
 | Arrow keys, screen edges, minimap | Scroll · mouse wheel zooms |
 | `Q W E R` / `A S D F` / `Z X C V` | Command buttons (build menu, train units) |
 | `Shift` while placing | Place several buildings |

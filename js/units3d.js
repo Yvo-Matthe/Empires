@@ -330,6 +330,8 @@ class UnitFigures {
     // A catapult's crew and horse point the way it does.
     if (u.order && (u.order.type === 'crew' || u.order.type === 'hitch') && u.heading !== undefined && !(u.attackAnim > 0)) { h.a = u.heading; h.x = u.x; h.y = u.y; return h.a; }
     if (dx * dx + dy * dy > 0.25) { h.a = Math.atan2(dy, dx); h.x = u.x; h.y = u.y; }
+    // Standing where it was told to face (right-drag).
+    if (u.look !== undefined && !u.moving) h.a = u.look;
     if (t && !u.moving && (u.working || u.attackAnim > 0)) {
       const tx = t.x !== undefined ? t.x : (t.tx + 0.5) * TILE, ty = t.y !== undefined ? t.y : (t.ty + 0.5) * TILE;
       if (Math.abs(tx - u.x) + Math.abs(ty - u.y) > 1) h.a = Math.atan2(ty - u.y, tx - u.x);

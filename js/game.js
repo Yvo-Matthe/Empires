@@ -1414,10 +1414,27 @@ class Game {
     units.forEach((u, i) => {
       const px = clamp(spots[i].x, 4, this.map.w * TILE - 4), py = clamp(spots[i].y, 4, this.map.h * TILE - 4);
       const o = { type: attackMove ? 'attackMove' : 'move', x: px, y: py };
-      // Turn to the chosen side on arrival (sprites look left or right).
-      if (face && Math.abs(face.x) > 0.2) o.face = face.x < 0 ? -1 : 1;
+      // Turn to the chosen direction on arrival (a world angle).
+      if (face) o.face = Math.atan2(face.y, face.x);
       this.setOrder(u, o, shared);
     });
+  }
+
+  // Turn where they stand to face a direction ({x, y}), e.g. a right-drag that starts on one of them.
+  cmdTurn(units, facing) {
+    if (!facing || !(Math.hypot(facing.x, facing.y) > 0)) return;
+    const a = Math.atan2(facing.y, facing.x);
+    for (const u of this.withoutCrew(this.withSquads(units))) {
+      if (u.inside) continue;
+      this.setOrder(u, null);
+      this.turnUnit(u, a);
+    }
+  }
+  // u.look is the world angle a unit was told to face; it holds until the next order. u.facing
+  // (left or right) follows it for anything that only needs the side.
+  turnUnit(u, a) {
+    u.look = a;
+    if (Math.abs(Math.cos(a)) > 0.2) u.facing = Math.cos(a) < 0 ? -1 : 1;
   }
 
   // ---------- formations and squads ----------
@@ -1853,6 +1870,7 @@ class Game {
     this.releaseFarm(u);
     if (u.order && (u.order.type === 'crew' || u.order.type === 'hitch') && u.order !== order) this.leaveCrew(u);
     u.order = order;
+    u.look = undefined;
     u.path = [];
     u.finalPoint = null;
     u.stuck = 0;
@@ -2090,6 +2108,8 @@ class Game {
         }
         return;
       }
+      // Told to face somewhere: it swings round, and its crew with it.
+      if (!u.order && u.look !== undefined) this.turnEngine(u, u.look, dt);
     }
     if (u.inside) {
       const b = this.byId.get(u.inside);
@@ -2115,9 +2135,9 @@ class Game {
     switch (o.type) {
       case 'move':
         if (this.follow(u, dt)) {
-          if (o.face) u.facing = o.face;
           // Back to work after getting out of harm's way.
           if (o.resume) this.setOrder(u, o.resume); else u.order = null;
+          if (o.face !== undefined && !o.resume) this.turnUnit(u, o.face);
         }
         break;
       case 'attackMove': {

@@ -20,7 +20,7 @@ function makeSnapshot(game) {
       const o = en.order, t = o && o.target;
       return {
         i: en.id, k: 0, t: en.type, o: en.owner, x: Math.round(en.x), y: Math.round(en.y), h: Math.ceil(en.hp),
-        f: en.facing, g: en.female ? 1 : 0, mt: en.mount || 0, m: en.moving ? 1 : 0, a: en.attackAnim > 0 ? 1 : 0, w: en.working ? 1 : 0, lh, in: en.inside || 0,
+        f: en.facing, lk: en.look === undefined ? null : r2(en.look), g: en.female ? 1 : 0, mt: en.mount || 0, m: en.moving ? 1 : 0, a: en.attackAnim > 0 ? 1 : 0, w: en.working ? 1 : 0, lh, in: en.inside || 0,
         c: en.carry.amount > 0 ? [en.carry.res, Math.floor(en.carry.amount)] : 0,
         r: o ? [o.type, t && t.entity === 'node' ? t.res : t && t.def && t.def.farm ? 'food' : 0] : 0,
         st: en.stance || DEFAULT_STANCE, sq: en.sgt || 0, fm: en.formation || 0, bs: en.boost || 0, sk: en.skill === undefined ? 0 : Math.round(en.skill * 100),
@@ -92,6 +92,7 @@ function applySnapshot(game, s) {
       en.fx = en.x; en.fy = en.y; en.nx = d.x; en.ny = d.y; en.t0 = now;
       if (Math.abs(en.nx - en.x) + Math.abs(en.ny - en.y) > 96) { en.x = en.fx = en.nx; en.y = en.fy = en.ny; }
       en.facing = d.f;
+      en.look = d.lk === null ? undefined : d.lk;
       en.female = !!d.g;
       if ((en.mount || null) !== (d.mt || null)) game.setMount(en, d.mt || null);
       en.moving = !!d.m;
@@ -220,6 +221,7 @@ function netCommands(net, game, pid) {
       return target ? (target.entity === 'node' ? 'gather' : game.isEnemy(pid, target.owner) ? 'attack' : target.def && target.def.sergeant && target.owner === pid ? 'squad' : target.def && target.def.horse ? 'mount' : target.def && target.def.siege ? 'crew' : target.def && (target.def.staff || (target.def.upgrade && target.hp >= target.maxHp && game.upgradeSpot(target))) && target.complete ? 'staff' : target.def && target.def.enlist ? 'enlist' : target.entity === 'unit' ? 'haul' : 'build') : 'move';
     },
     move(units, x, y, attackMove, face) { send('move', { u: ids(units), x, y, am: !!attackMove, ...(face ? { fx: face.x, fy: face.y } : {}) }); },
+    turn(units, face) { send('turn', { u: ids(units), fx: face.x, fy: face.y }); },
     stop(units) { send('stop', { u: ids(units) }); },
     stance(units, s) { for (const u of units) u.stance = s; send('stance', { u: ids(units), s }); },
     dismount(units) { send('dismount', { u: ids(units) }); },

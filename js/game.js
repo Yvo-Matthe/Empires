@@ -665,10 +665,8 @@ class Game {
     }
   }
   huntable(t) { return !!t && t.entity === 'node' && !!ANIMALS[t.kind]; }
-  // An animal still alive that must be brought down before its meat can be taken.
+  // An animal not yet killed: its meat can only be taken once it is.
   alive(t) { return !!t && t.entity === 'node' && t.hp > 0; }
-  // An animal soldiers can still attack: any that has not been brought down.
-  standing(t) { return this.huntable(t) && !t.dead && (t.hp > 0 || !t.maxHp); }
   // A live animal that strikes back: hunters only go for it when told to.
   dangerous(n) { return n.hp > 0 && !!ANIMALS[n.kind] && !!ANIMALS[n.kind].atk; }
 
@@ -1380,11 +1378,6 @@ class Game {
   }
 
   cmdAttack(units, target) {
-    // A deer or goat gets its health the first time someone is sent to attack it.
-    if (this.standing(target) && !target.maxHp) {
-      target.hp = target.maxHp = ANIMALS[target.kind].health;
-      this.dirtyNodes.add(target);
-    }
     for (const u of this.withoutCrew(this.withSquads(units))) if (!u.def.horse) this.setOrder(u, { type: 'attack', target });
   }
 
@@ -1743,7 +1736,7 @@ class Game {
     if (target && target.entity === 'node') {
       this.cmdGather(workers, target);
       // Soldiers attack an animal that is still standing.
-      const attacked = others.length > 0 && this.standing(target);
+      const attacked = others.length > 0 && this.alive(target);
       if (attacked) this.cmdAttack(others, target);
       else if (others.length) this.cmdMove(others, x, y);
       return workers.length || !attacked ? 'gather' : 'attack';
@@ -2369,10 +2362,8 @@ class Game {
       if (d <= 4) hit.push([e, 1]); else if (d <= r) hit.push([e, 0.5]);
     });
     for (const n of this.herd()) {
-      if (n.dead || !this.standing(n)) continue;
+      if (n.dead || !this.alive(n)) continue;
       const d = dist(n.x, n.y, p.tx, p.ty) - (n.kind === 'elephant' ? 15 : 8);
-      // A stone aimed at nothing in particular still kills what it falls on.
-      if (d <= r && !n.maxHp) n.hp = n.maxHp = ANIMALS[n.kind].health;
       if (d <= r) hit.push([n, d <= 4 ? 1 : 0.5]);
     }
     for (const [e, k] of hit) this.applyDamage(attacker, e, Math.max(1, Math.round(this.damage(p.def, e) * k)));
@@ -2617,7 +2608,7 @@ class Game {
       u.path = [];
       if (t.entity === 'building') t.worker = u.id;
       u.facing = t.x < u.x ? -1 : 1;
-      // A boar or elephant still standing: spear it first, the meat comes after.
+      // Still alive: spear it first, the meat comes after.
       if (this.alive(t)) {
         u.working = false;
         if (u.cooldown <= 0) {

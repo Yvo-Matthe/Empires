@@ -60,6 +60,34 @@ test('five hunters bring an elephant down and gather its meat', () => {
   assert.ok(g.players[0].res.food > food, 'food came in');
 });
 
+test('a hunter must kill a deer or goat before getting any food from it', () => {
+  for (const kind of ['deer', 'goat']) {
+    const { g, beast, men } = hunt(kind, 1);
+    assert.strictEqual(beast.hp, S.ANIMALS[kind].hp, `${kind} starts alive`);
+    while (beast.hp > 0 && g.time < 60) {
+      g.step(); g.events.length = 0;
+      if (beast.hp > 0) {
+        assert.strictEqual(beast.amount, S.NODE_AMOUNT[kind], 'no meat taken from a live animal');
+        assert.strictEqual(men[0].carry.amount, 0, 'nothing carried yet');
+      }
+    }
+    assert.strictEqual(beast.hp, 0, `the ${kind} is killed`);
+    run(g, 5);
+    assert.ok(beast.amount < S.NODE_AMOUNT[kind], 'its meat is gathered');
+  }
+});
+
+test('an old save gives untouched deer their health, and leaves a carcass alone', () => {
+  const g = new S.Game({ seed: 5, ai: [false, false] });
+  const [fresh, eaten] = g.map.nodes.filter((n) => n.kind === 'deer');
+  delete fresh.hp; delete fresh.maxHp; delete eaten.hp; delete eaten.maxHp;
+  eaten.amount -= 20;
+  const g2 = S.decodeGame(JSON.parse(JSON.stringify(S.encodeGame(g))));
+  const find = (n) => g2.map.nodes.find((m) => m.id === n.id);
+  assert.strictEqual(find(fresh).hp, S.ANIMALS.deer.hp);
+  assert.strictEqual(find(eaten).hp, undefined);
+});
+
 test('one hunter can kill a boar but gets hurt', () => {
   const { g, beast, men } = hunt('boar', 1);
   run(g, 30);
@@ -121,7 +149,7 @@ test('every kind of soldier brings down every kind of animal when ordered', () =
 test('soldiers attack a deer only when ordered, and its meat can then be gathered', () => {
   const { g, beast, men } = armed('deer', 'swordsman', 2);
   run(g, 5);
-  assert.strictEqual(beast.maxHp, undefined, 'left alone');
+  assert.strictEqual(beast.hp, beast.maxHp, 'left alone');
   g.cmdSmart(0, men, beast.x, beast.y, beast);
   run(g, 20);
   assert.strictEqual(beast.hp, 0);

@@ -145,7 +145,7 @@ function applySnapshot(game, s) {
     if (hp !== undefined) { // an animal being brought down
       if (hp < n.hp) n.lastHit = game.time;
       n.hp = hp;
-      if (!n.maxHp) n.maxHp = ANIMALS[n.kind].health;
+      if (!n.maxHp) n.maxHp = ANIMALS[n.kind].hp;
     }
   }
   for (const [id, tx, ty] of s.dm || []) {

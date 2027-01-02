@@ -158,7 +158,7 @@ const Sound = {
   },
 
   // ---------- sounds ----------
-  neigh(vol = 1, pan = 0, snort = true) {
+  neigh(vol = 1, pan = 0) {
     if (!this.audio()) return;
     const d = this.out(1.6 * vol, pan), bp = this.ctx.createBiquadFilter();
     bp.type = 'bandpass'; bp.frequency.value = 1400; bp.Q.value = 1.2;
@@ -168,7 +168,7 @@ const Sound = {
     this.tone(bp, { freq: 520 * base, to: 1250 * base, type: 'sawtooth', dur: 0.35, vol: 0.35, attack: 0.05, vib: 40, vibRate: 18 });
     this.tone(bp, { freq: 1250 * base, to: 420 * base, type: 'sawtooth', at: 0.32, dur: 0.85, vol: 0.32, attack: 0.02, vib: 110, vibRate: 22 });
     this.noise(d, { at: 0.05, dur: 0.9, vol: 0.06, filter: 'bandpass', freq: 2200, q: 0.8 });
-    if (snort) this.snort(0.6 * vol, pan, 1.2);
+    this.snort(0.6 * vol, pan, 1.2);
   },
 
   snort(vol = 1, pan = 0, at = 0) {
@@ -185,36 +185,28 @@ const Sound = {
     this.tone(d, { freq: 260, to: 140, at, dur: 0.07, vol: 0.2 });
   },
 
-  // A deer's short bleat, sometimes doubled.
+  // A deer's soft, short call.
   deer(vol = 1, pan = 0) {
     if (!this.audio()) return;
-    const d = this.out(1.8 * vol, pan), bp = this.ctx.createBiquadFilter();
-    bp.type = 'bandpass'; bp.frequency.value = 1100; bp.Q.value = 1.5;
-    bp.connect(d);
-    const f = 620 + Math.random() * 180, n = Math.random() < 0.4 ? 2 : 1;
-    for (let i = 0; i < n; i++) {
-      this.tone(bp, { freq: f, to: f * 0.62, type: 'sawtooth', at: i * 0.4, dur: 0.36, vol: 0.4, attack: 0.02, vib: 30, vibRate: 28 });
-    }
+    const d = this.out(vol, pan), f = 430 + Math.random() * 60;
+    this.tone(d, { freq: f, to: f * 0.85, type: 'triangle', dur: 0.3, vol: 0.14, attack: 0.06 });
   },
 
-  // A goat's quick, shaky bleat.
+  // A goat's soft "meh-eh".
   goat(vol = 1, pan = 0) {
     if (!this.audio()) return;
-    const d = this.out(1.5 * vol, pan), bp = this.ctx.createBiquadFilter();
-    bp.type = 'bandpass'; bp.frequency.value = 1300; bp.Q.value = 1.4;
-    bp.connect(d);
-    const f = 760 + Math.random() * 160;
-    this.tone(bp, { freq: f, to: f * 0.8, type: 'sawtooth', dur: 0.5, vol: 0.35, attack: 0.02, vib: 70, vibRate: 34 });
+    const d = this.out(vol, pan), f = 500 + Math.random() * 60;
+    this.tone(d, { freq: f, to: f * 0.95, type: 'triangle', dur: 0.18, vol: 0.12, attack: 0.04 });
+    this.tone(d, { freq: f * 0.93, to: f * 0.85, type: 'triangle', at: 0.2, dur: 0.24, vol: 0.1, attack: 0.04 });
   },
 
-  // A boar's low grunts.
+  // A boar's two low, muffled grunts.
   grunt(vol = 1, pan = 0) {
     if (!this.audio()) return;
-    const d = this.out(1.6 * vol, pan);
-    const n = 2 + Math.floor(Math.random() * 2);
-    for (let i = 0; i < n; i++) {
-      this.tone(d, { freq: 120 + Math.random() * 30, to: 80, type: 'sawtooth', at: i * 0.22, dur: 0.16, vol: 0.3, attack: 0.01, vib: 25, vibRate: 40 });
-      this.noise(d, { at: i * 0.22, dur: 0.14, vol: 0.1, filter: 'lowpass', freq: 500 });
+    const d = this.out(vol, pan);
+    for (let i = 0; i < 2; i++) {
+      this.tone(d, { freq: 110 + Math.random() * 15, to: 85, type: 'triangle', at: i * 0.25, dur: 0.18, vol: 0.22, attack: 0.03 });
+      this.noise(d, { at: i * 0.25, dur: 0.16, vol: 0.06, freq: 300, attack: 0.03 });
     }
   },
 
@@ -445,7 +437,7 @@ const Sound = {
         else this.deer(p.vol, p.pan);
       }
     }
-    // Horses on the move: hoofbeats, and a neigh once in a while.
+    // Horses on the move: hoofbeats, and a snort or a neigh once in a while.
     let hooves = 0;
     for (const e of game.entities) {
       if (e.entity !== 'unit' || e.dead || e.inside || !(e.def.horse || e.mount) || !near(e) || !tileSeen(e)) continue;
@@ -455,9 +447,9 @@ const Sound = {
         hooves++;
         for (let i = 0; i < 4; i++) this.hoof(0.35 * p.vol, p.pan, i * 0.12 + Math.random() * 0.02);
       }
-      if (now - this.lastAmbient > 4000 && Math.random() < 0.003) {
+      if (now - this.lastAmbient > 4000 && Math.random() < 0.01) {
         this.lastAmbient = now;
-        this.neigh(0.5 * p.vol, p.pan, false);
+        if (Math.random() < 0.3) this.neigh(0.5 * p.vol, p.pan); else this.snort(0.6 * p.vol, p.pan);
       }
     }
   },

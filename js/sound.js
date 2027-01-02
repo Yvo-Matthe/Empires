@@ -158,7 +158,7 @@ const Sound = {
   },
 
   // ---------- sounds ----------
-  neigh(vol = 1, pan = 0) {
+  neigh(vol = 1, pan = 0, snort = true) {
     if (!this.audio()) return;
     const d = this.out(1.6 * vol, pan), bp = this.ctx.createBiquadFilter();
     bp.type = 'bandpass'; bp.frequency.value = 1400; bp.Q.value = 1.2;
@@ -168,7 +168,7 @@ const Sound = {
     this.tone(bp, { freq: 520 * base, to: 1250 * base, type: 'sawtooth', dur: 0.35, vol: 0.35, attack: 0.05, vib: 40, vibRate: 18 });
     this.tone(bp, { freq: 1250 * base, to: 420 * base, type: 'sawtooth', at: 0.32, dur: 0.85, vol: 0.32, attack: 0.02, vib: 110, vibRate: 22 });
     this.noise(d, { at: 0.05, dur: 0.9, vol: 0.06, filter: 'bandpass', freq: 2200, q: 0.8 });
-    this.snort(0.6 * vol, pan, 1.2);
+    if (snort) this.snort(0.6 * vol, pan, 1.2);
   },
 
   snort(vol = 1, pan = 0, at = 0) {
@@ -445,7 +445,7 @@ const Sound = {
         else this.deer(p.vol, p.pan);
       }
     }
-    // Horses on the move: hoofbeats, and a snort or a neigh once in a while.
+    // Horses on the move: hoofbeats, and a neigh once in a while.
     let hooves = 0;
     for (const e of game.entities) {
       if (e.entity !== 'unit' || e.dead || e.inside || !(e.def.horse || e.mount) || !near(e) || !tileSeen(e)) continue;
@@ -455,9 +455,9 @@ const Sound = {
         hooves++;
         for (let i = 0; i < 4; i++) this.hoof(0.35 * p.vol, p.pan, i * 0.12 + Math.random() * 0.02);
       }
-      if (now - this.lastAmbient > 4000 && Math.random() < 0.01) {
+      if (now - this.lastAmbient > 4000 && Math.random() < 0.003) {
         this.lastAmbient = now;
-        if (Math.random() < 0.3) this.neigh(0.5 * p.vol, p.pan); else this.snort(0.6 * p.vol, p.pan);
+        this.neigh(0.5 * p.vol, p.pan, false);
       }
     }
   },

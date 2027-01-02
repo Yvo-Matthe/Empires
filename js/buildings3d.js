@@ -417,6 +417,35 @@ const BUILDING_MODELS = {
     P.flag(14, S - 16, 28, col, 14);
     void trim;
   } },
+  church: { maxH: 112, draw(P, S, col, trim) {
+    // A stone nave under a slate roof, with a bell tower and spire at its west end.
+    P.shadow(10, 20, S - 8, S - 18, 50);
+    const stone = '#d6d0c2';
+    const nave = () => {
+      P.box(32, 22, S - 8, S - 20, 0, 32, stone, (side, f) => P.onFace(f, (c, len, hgt) => {
+        B3.stones(c, len, hgt);
+        if (side === 'e') { B3.door(c, len / 2, 15, 22); c.fillStyle = '#6fa8dc'; c.beginPath(); c.arc(len / 2, 27, 3.5, 0, Math.PI * 2); c.fill(); }
+        else for (let u = 10; u < len - 6; u += 17) B3.window(c, u, 18, 6, 13);
+      }));
+      P.gable(32, 22, S - 8, S - 20, 32, 22, 'x', '#4f5a66');
+    };
+    const tower = () => {
+      P.box(8, 26, 34, S - 26, 0, 62, stone, (side, f) => P.onFace(f, (c, len, hgt) => {
+        B3.stones(c, len, hgt);
+        B3.window(c, len / 2, 46, 8, 10);
+        c.fillStyle = col; c.fillRect(len / 2 - 5, 14, 10, 20);
+        c.fillStyle = trim || '#f2c94c'; c.fillRect(len / 2 - 1, 18, 2, 13); c.fillRect(len / 2 - 4, 25, 8, 2);
+      }));
+      const mx = 21, my = (26 + S - 26) / 2;
+      P.cone(mx, my, 17, 62, 94, '#4f5a66');
+      // The golden cross on the spire.
+      const c = P.c, z = P.z, a = P.p(mx, my, 92), b = P.p(mx, my, 108);
+      const h = a[1] - b[1];
+      c.strokeStyle = '#f2c94c'; c.lineWidth = 2.5 * z;
+      c.beginPath(); c.moveTo(a[0], a[1]); c.lineTo(b[0], b[1]); c.moveTo(b[0] - 5 * z, b[1] + h * 0.3); c.lineTo(b[0] + 5 * z, b[1] + h * 0.3); c.stroke();
+    };
+    if (P.depth(20, S / 2) > P.depth(S - 30, S / 2)) { nave(); tower(); } else { tower(); nave(); }
+  } },
   university: { maxH: 98, draw(P, S, col, trim) {
     P.shadow(8, 10, S - 8, S - 10, 60);
     P.box(8, 10, S - 8, S - 10, 0, 36, '#e6ddca', (side, f) => P.onFace(f, (c, len, hgt) => {

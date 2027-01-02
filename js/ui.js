@@ -680,9 +680,10 @@ class UI {
           };
         });
         const trained = soldiers.filter((u) => g.hasSkill(u));
-        if (trained.length && !units.some((u) => u.def.siege)) {
+        const sworn = soldiers.filter((u) => g.canDischarge(u));
+        if (sworn.length && !units.some((u) => u.def.siege)) {
           const low = trained.filter((u) => g.skillOf(u) < 1);
-          out[1] = {
+          if (trained.length) out[1] = {
             icon: '🎓', name: 'Retrain', disabled: !low.length,
             desc: `The soldiers walk into the nearest building that trains their kind (or right-click one) and come out with 100% fighting skill. It takes longer the more they forgot, and costs nothing. Skill fades after ${Math.round(SKILL.grace / 60)} minutes without fighting.`,
             action: () => { if (!this.cmd.retrain(low).length) this.message('There is no finished building of yours that trains them.', 'warn'); },
@@ -690,7 +691,7 @@ class UI {
           out[2] = {
             icon: '🧑‍🌾', name: 'Discharge',
             desc: 'The soldiers walk into the nearest building that trains their kind, lay down their arms and come back out as men villagers. Their gear is not paid back.',
-            action: () => { if (!this.cmd.discharge(trained).length) this.message('There is no finished building of yours that trains them.', 'warn'); },
+            action: () => { if (!this.cmd.discharge(sworn).length) this.message('There is no finished building of yours that trains them.', 'warn'); },
           };
         }
         const sgts = soldiers.filter((u) => u.def.sergeant);
@@ -822,7 +823,7 @@ class UI {
       const lock = g.unitLockReason(this.player, type);
       if (lock && def.sergeant) continue;
       out.push({
-        icon: unitIcon(def), name: def.name, cost: def.cost, desc: def.desc + ` (HP ${def.hp}, attack ${def.atk}, armor ${def.armor}${def.range > 1 ? `, range ${def.range}` : ''})` + (lock ? ` ${lock}.` : ''),
+        icon: unitIcon(def), name: def.name, cost: def.cost, desc: def.desc + ` (HP ${def.hp}, ${def.heal ? `heals ${def.heal.rate} a second` : `attack ${def.atk}`}, armor ${def.armor}${def.range > 1 ? `, range ${def.range}` : ''})` + (lock ? ` ${lock}.` : ''),
         disabled: !!lock, poor: !canAfford(this.me.res, def.cost), action: (shift) => trainMany(type, undefined, shift),
       });
     }
@@ -1002,7 +1003,7 @@ class UI {
       html += `<div class="stats">${atk ? `⚔️ ${atk.atk} &nbsp; 🎯 ${atk.range} &nbsp; ` : ''}🛡️ ${g.buildingArmor(e)}</div>`;
     }
     if (e.entity === 'unit') {
-      html += `<div class="stats">⚔️ ${e.def.atk} &nbsp; 🛡️ ${e.def.armor}${e.def.range > 1 ? ` &nbsp; 🎯 ${e.def.range}` : ''} &nbsp; 👁️ ${e.def.sight}</div>`;
+      html += `<div class="stats">${e.def.heal ? `💚 ${e.def.heal.rate}/s &nbsp; 🎯 ${e.def.heal.range}` : `⚔️ ${e.def.atk}`} &nbsp; 🛡️ ${e.def.armor}${e.def.range > 1 ? ` &nbsp; 🎯 ${e.def.range}` : ''} &nbsp; 👁️ ${e.def.sight}</div>`;
       if (g.hasSkill(e) && e.owner === this.player) {
         const sk = Math.round(g.skillOf(e) * 100);
         html += sk >= 100 ? `<div class="status">🎓 Fighting skill: 100%</div>`
@@ -1010,11 +1011,12 @@ class UI {
         if (e.order && e.order.type === 'drill') html += `<div class="status">🎓 Going to retrain</div>`;
         if (e.order && e.order.type === 'discharge') html += `<div class="status">🧑‍🌾 Going to lay down his arms</div>`;
       }
+      if (e.def.heal && e.owner === this.player) html += `<div class="status">${e.order && e.order.type === 'heal' ? '💚 Healing' : 'Right-click one of your wounded to heal him.'}</div>`;
       if (e.def.sergeant) {
         const n = g.squadOf(e).length;
         html += `<div class="status">🚩 Squad: ${n} / ${SQUAD_SIZE} ${escapeHtml(UNITS[e.def.sergeant].name.toLowerCase())}${e.owner === this.player && n < SQUAD_SIZE ? ' · right-click him with more, or press Fill squad (R)' : ''}</div>`;
       } else if (e.sgt && g.byId.get(e.sgt)) html += `<div class="status">🚩 In the squad of a ${escapeHtml(g.byId.get(e.sgt).def.name)}</div>`;
-      if (e.boost) html += `<div class="status">💪 Near ${e.boost === 2 ? 'your leader' : 'a sergeant'}: +${Math.round(AURAS[e.boost].atk * 100)}% attack, +${AURAS[e.boost].armor} armour</div>`;
+      if (e.boost) html += `<div class="status">💪 Near ${e.boost === 2 ? 'your leader' : 'a sergeant'}: ${e.def.heal ? '' : `+${Math.round(AURAS[e.boost].atk * 100)}% attack, `}+${AURAS[e.boost].armor} armour</div>`;
       if (e.type === 'leader' && e.owner === this.player) html += `<div class="status">👑 Soldiers within ${LEADER_AURA.radius} tiles: +${Math.round(LEADER_AURA.atk * 100)}% attack, +${LEADER_AURA.armor} armour</div>`;
       if (g.isSoldier(e) && e.owner === this.player) html += `<div class="status">Formation: ${FORMATIONS[e.formation || 'square'].name}</div>`;
       if (e.mount) html += `<div class="status">🐎 Riding a ${UNITS[e.mount].name.toLowerCase()}${e.def.worker ? ` · hauls up to ${UNITS[e.mount].haul}` : ''}</div>`;

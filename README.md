@@ -189,6 +189,11 @@ if it has a unique unit).
   the Chivalry research, which needs Sword Drill first), Archery Range (Archer) and the
   Castle (your empire's unique unit). Spearmen counter cavalry, cavalry counters archers,
   archers counter infantry. Watch Towers, Town Centers and Castles shoot arrows.
+- **Priests:** the **Church** (needs a Blacksmith and the **Theology** research at the University)
+  turns men into Priests. A Priest never fights: he heals your wounded people and horses (and your
+  allies'), 3 hp a second from 4 tiles away. Standing idle he looks after anyone wounded in sight;
+  right-click a wounded unit with him to send him there. He does not heal catapults or buildings
+  (villagers repair those).
 - **Catapults:** a Siege Workshop (needs a Barracks) builds catapults. A catapult only shoots while
   **two units** on foot (any kind) crew it, and only moves while a **heavy horse** pulls it as well:
   press **Call crew** (`R`) on the catapult, or right-click it with them and a riderless

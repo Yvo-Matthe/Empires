@@ -130,6 +130,7 @@ function u3Look(sp) {
   if (L === 'militia') return { torso: leather, legs: '#4a3a2a', tabard: sp.col, hat: 'cap', arms: leather, weapon: 'axe' };
   if (L === 'spearman') return { torso: '#7a6a55', legs: '#4a3a2a', tabard: sp.col, hat: 'helm', arms: '#7a6a55', weapon: 'spear', shield: 'round' };
   if (L === 'archer' || L === 'longbowman') return { torso: L === 'longbowman' ? '#3f5a34' : '#6b6a45', legs: '#4a3a2a', tabard: sp.col, hat: 'hood', hood: L === 'longbowman' ? '#2e5d34' : '#5b6b3a', arms: '#6b5a40', weapon: L === 'longbowman' ? 'longbow' : 'bow', quiver: true };
+  if (L === 'priest') return { torso: '#e8e1cf', legs: '#e8e1cf', dress: true, tabard: sp.col, hat: 'mitre', arms: '#e8e1cf', weapon: 'staff' };
   if (L === 'leader') return { torso: '#c9ccd1', legs: '#6b1f3a', tabard: sp.col, hat: 'crown', arms: '#c9ccd1', weapon: 'sword', shield: 'kite', cape: sp.col };
   if (L === 'paladin') return { torso: '#d8dde2', legs: steel, tabard: sp.col, hat: 'greathelm', plume: '#ffffff', arms: '#d8dde2', weapon: sp.breed ? 'lance' : 'sword', shield: 'kite', gold: true };
   if (L === 'knight') return { torso: steel, legs: steel, tabard: sp.col, hat: 'greathelm', plume: sp.col, arms: steel, weapon: sp.breed ? 'lance' : 'sword', shield: 'kite' };
@@ -255,7 +256,10 @@ function u3Person(P, sp, step, moving, swing, base, mounted) {
   else if (lk.hat === 'kerchief') { P.block(-0.3, 0, hh + 0.4, hh + 3, 4.8, 5.4, '#efe4c8', { l1: 3, w1: 4, bias: 0.05 }); P.block(-2.4, 0, hh - 3.5, hh + 0.5, 1, 2.4, '#6b3e1f', { bias: -0.05 }); }
   else if (lk.hat === 'cap') P.block(0, 0, hh + 0.4, hh + 2.8, 5.2, 5.4, '#6b4a2b', { l1: 3.6, w1: 4, bias: 0.05 });
   else if (lk.hat === 'hood') P.block(-0.4, 0, hh - 1.5, hh + 3.2, 5.2, 5.8, lk.hood, { l1: 2.2, w1: 2.6, tf: -0.6, bias: 0.05 });
-  else if (lk.hat === 'crown') {
+  else if (lk.hat === 'mitre') {
+    P.block(0, 0, hh + 1.6, hh + 6.4, 3, 5, '#f4efe0', { l1: 1.2, w1: 1, bias: 0.05 });
+    P.block(0.1, 0, hh + 1.6, hh + 2.8, 3.3, 5.3, '#e6c25a', { bias: 0.055 });
+  } else if (lk.hat === 'crown') {
     P.block(0, 0, hh + 1.3, hh + 3.6, 4.6, 4.6, '#f2c94c', { bias: 0.05 });
     P.custom(P.depth(0, 0, hh + 4) + 0.06, (Q) => { for (const [f, s] of [[2, 0], [0, 2], [-2, 0], [0, -2]]) Q.draw_block({ f, s, h0: hh + 3.6, h1: hh + 5, l: 1, w: 1, l1: 0.3, w1: 0.3, tf: 0, ts: 0, color: '#f2c94c' }); });
   } else if (lk.hat === 'greathelm') {
@@ -279,6 +283,12 @@ function u3Person(P, sp, step, moving, swing, base, mounted) {
     if (tool === 'hammer') P.stick(at(ang - 0.25, 8.4), at(ang + 0.25, 8.4), 2, '#7c7c7c', { bias: 0.11 });
     if (tool === 'axe') P.stick(tip, at(ang + 0.35, 7.2), 2.2, '#a9adb2', { bias: 0.11 });
     if (tool === 'pick') P.stick(at(ang - 0.4, 7.6), at(ang + 0.4, 7.6), 1.2, '#a9adb2', { bias: 0.11 });
+  } else if (tool === 'staff') {
+    // A tall staff topped with a golden cross, raised a little while healing.
+    const lift = swing * 2.5, x = hand[0] + 0.6, y = hand[1];
+    P.stick([x, y, base + 0.5 + lift], [x, y, top + 9 + lift], 1, '#7a5530', { bias: 0.1 });
+    P.stick([x, y, top + 8 + lift], [x, y, top + 14 + lift], 1.4, '#f2c94c', { bias: 0.11 });
+    P.stick([x, y - 2.2, top + 11.6 + lift], [x, y + 2.2, top + 11.6 + lift], 1.4, '#f2c94c', { bias: 0.12 });
   } else if (tool === 'spear') {
     const ang = 0.25 + swing * 0.9;
     P.stick(at(ang + Math.PI, 6), at(ang, 16), 1, '#7a5530', { bias: 0.1 });

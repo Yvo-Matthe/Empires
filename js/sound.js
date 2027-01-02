@@ -14,6 +14,7 @@ const VOICE_LINES = {
     archer: ['Bow ready.', 'Arrows nocked.', 'Point the way.', 'Eyes on the field.'],
     knight: ['For honour!', 'My sword is yours.', 'Command me.', 'Ready to ride.'],
     sergeant: ['The men are ready!', 'Squad, attention!', 'Form up!', 'Orders, my liege?'],
+    priest: ['Peace be with you.', 'Who is hurt?', 'How may I serve?', 'Bless you.'],
     leader: ['Speak.', 'What news?', 'The realm awaits.', 'I am listening.'],
   },
   move: ['On my way.', 'Moving out.', 'As you wish.', 'Aye.', 'Right away.', 'Going.'],
@@ -34,6 +35,7 @@ const VOICE_LINES = {
     any: ['Off to work.', 'I will fetch it.'],
   },
   build: ['I will build it.', 'Hammer and nails!', 'Right away.', 'Building.'],
+  heal: ['Hold still, my child.', 'I will tend to you.', 'Be healed.'],
   enlist: ['I will take up arms.', 'Off to the barracks.'],
   retrain: ['Back to drill.', 'Time to practise.'],
   mount: ['Mounting up.', 'Into the saddle.'],
@@ -290,6 +292,10 @@ const Sound = {
       case 'university':
         [523, 659, 784, 1047].forEach((f, i) => this.tone(d, { freq: f, at: i * 0.12, dur: 0.9, vol: 0.12, type: 'triangle' }));
         break;
+      case 'church':
+        this.ring(d, { freq: 440, dur: 2.4, vol: 0.22 });
+        this.ring(d, { freq: 392, at: 0.8, dur: 2.4, vol: 0.18 });
+        break;
       case 'tower':
         this.ring(d, { freq: 660, dur: 1.2, vol: 0.15 });
         break;
@@ -329,6 +335,7 @@ const Sound = {
     if (u.type === 'leader') return 'leader';
     if (d.sergeant) return 'sergeant';
     if (d.worker) return 'peasant';
+    if (d.heal) return 'priest';
     if (u.type === 'militia') return 'militia';
     if (u.type === 'knight' || u.type === 'paladin') return 'knight';
     if (d.range > 1.5) return 'archer';

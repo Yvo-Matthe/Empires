@@ -48,7 +48,7 @@ test('University research strengthens buildings, building speed, towers, catapul
   const p = g.players[0];
   rich(p);
   const uni = place(g, 0, 'university');
-  assert.deepStrictEqual([...g.researchable(uni)].sort(), ['arrowslits', 'cartography', 'fortifications', 'masonry', 'siegecraft', 'siegeengineers', 'treadmillcrane']);
+  assert.deepStrictEqual([...g.researchable(uni)].sort(), ['arrowslits', 'cartography', 'fortifications', 'masonry', 'siegecraft', 'siegeengineers', 'theology', 'treadmillcrane']);
   const tower = place(g, 0, 'tower');
   const house = place(g, 0, 'house');
   house.hp = house.maxHp / 2;

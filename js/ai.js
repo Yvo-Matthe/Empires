@@ -9,7 +9,8 @@ const UNLOCK_SAVE = 180;
 const TECH_PATH = [
   { build: 'blacksmith' }, { smith: true }, { tech: 'scholarship' }, { build: 'university' }, { tech: 'siegecraft' },
   { tech: 'husbandry' }, { build: 'stable' }, { build: 'siegeworkshop' }, { tech: 'catapults' },
-  { tech: 'horsebreeding' }, { tech: 'warhorses' }, { unit: 'catapult' }, { tech: 'fortifications' }, { build: 'castle' },
+  { tech: 'horsebreeding' }, { tech: 'warhorses' }, { unit: 'catapult' }, { tech: 'theology' }, { build: 'church' },
+  { tech: 'fortifications' }, { build: 'castle' },
 ];
 // A step it still can't pay for after this long is set aside for a while, so the others move on.
 const STEP_WAIT = 300, STEP_PAUSE = 180;
@@ -606,6 +607,11 @@ class AIController {
       }
       const options = g.trainable(b);
       let type = options[0];
+      if (b.type === 'church') {
+        // A priest for every ten soldiers or so, at most four.
+        const priests = army.filter((u) => u.def.heal).length + blds.reduce((s, x) => s + x.queue.filter((q) => UNITS[q.type].heal).length, 0);
+        if (priests >= Math.max(1, Math.min(4, Math.floor(army.length / 10)))) continue;
+      }
       if (b.type === 'barracks') {
         // Militia until Swordsmen are researched (and now and then after, they are cheap and quick).
         const sword = g.unitUnlocked(this.pid, 'swordsman') && this.rng() < 0.8 ? 'swordsman' : 'militia';
@@ -706,7 +712,7 @@ class AIController {
     for (const cat of cats) {
       g.pruneCrew(cat);
       if (cat.crew.length < cat.def.crew) {
-        const cands = army.filter((u) => g.canCrew(u) && !u.def.sergeant && !this.wave.has(u.id) && (!u.order || u.order.type === 'move') &&
+        const cands = army.filter((u) => g.canCrew(u) && !u.def.sergeant && !u.def.heal && !this.wave.has(u.id) && (!u.order || u.order.type === 'move') &&
           dist(u.x, u.y, cat.x, cat.y) < 30 * TILE);
         g.cmdCrew(cands, cat);
       }
@@ -737,7 +743,7 @@ class AIController {
     if (this.alarm && g.time - this.alarm.time < 8 && !this.alarm.attacker.dead) {
       const a = this.alarm.attacker;
       for (const u of army) {
-        if (this.wave.has(u.id)) continue;
+        if (this.wave.has(u.id) || u.def.heal) continue;
         if (!u.order || u.order.type === 'move') g.cmdAttack([u], a);
       }
     }

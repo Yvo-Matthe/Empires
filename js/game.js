@@ -439,7 +439,7 @@ class Game {
   // Which Blacksmith class a unit type belongs to: 'melee', 'ranged', 'horse' or null (villagers, siege).
   unitClass(type) {
     const d = UNITS[type];
-    if (!d || d.worker || d.siege) return null;
+    if (!d || d.worker || d.siege || d.heal) return null;
     if (d.horse) return 'horse';
     return d.projectile ? 'ranged' : 'melee';
   }
@@ -775,7 +775,7 @@ class Game {
       !(u.order && ['crew', 'hitch', 'mount', 'drill', 'discharge', 'enlist', 'staff', 'shelter'].includes(u.order.type));
     const horses = this.entities.filter((u) => free(u) && this.canHitch(u));
     const people = this.entities.filter((u) => free(u) && this.canCrew(u) && u.type !== 'leader');
-    const rank = (u) => (u.def.worker ? 2 : 0) + (u.order || u.def.sergeant ? 1 : 0);
+    const rank = (u) => (u.def.worker || u.def.heal ? 2 : 0) + (u.order || u.def.sergeant ? 1 : 0);
     const crew = [];
     for (let r = 0; r < 4 && crew.length < need; r++) crew.push(...this.cmdCrew(people.filter((u) => rank(u) === r), cat));
     const horse = cat.horse ? null : this.cmdHitch(horses, cat);
@@ -1079,7 +1079,7 @@ class Game {
   // ---------- fighting skill, retraining and discharge ----------
   // Every trained soldier (not the leader) has a fighting skill, 100% when he leaves training,
   // fading when he does not fight for a long time (SKILL in data.js).
-  hasSkill(u) { return u.entity === 'unit' && !u.def.worker && !u.def.horse && !u.def.siege && u.type !== 'leader'; }
+  hasSkill(u) { return u.entity === 'unit' && !u.def.heal && !u.def.worker && !u.def.horse && !u.def.siege && u.type !== 'leader'; }
   skillOf(u) { return u.skill === undefined ? 1 : u.skill; }
   skillStep(dt) {
     for (const u of this.entities) {
@@ -1089,14 +1089,17 @@ class Game {
     }
   }
   // A soldier retrains or lays down his arms in his own finished building that trains his kind.
-  canRetrainAt(u, b) {
-    return !!u && !!b && u.entity === 'unit' && !u.dead && this.hasSkill(u) && !u.inside &&
+  canRetrainAt(u, b) { return this.hasSkill(u) && this.isOwnYard(u, b); }
+  // Who can lay down his arms: soldiers, and priests their calling.
+  canDischarge(u) { return this.hasSkill(u) || (u.entity === 'unit' && !!u.def.heal); }
+  isOwnYard(u, b) {
+    return !!u && !!b && u.entity === 'unit' && !u.dead && !u.inside &&
       b.entity === 'building' && !b.dead && b.owner === u.owner && b.complete && !!b.def.enlist && this.trainable(b).includes(u.type);
   }
   nearestYard(u) {
     let best = null, bestD = Infinity;
     for (const b of this.entities) {
-      if (b.entity !== 'building' || !this.canRetrainAt(u, b)) continue;
+      if (b.entity !== 'building' || !this.isOwnYard(u, b)) continue;
       const d = dist(b.x, b.y, u.x, u.y);
       if (d < bestD) { bestD = d; best = b; }
     }
@@ -1112,8 +1115,8 @@ class Game {
   sendToYard(units, b, type) {
     const sent = [];
     for (const u of units) {
-      if (!u || u.dead || !this.hasSkill(u) || u.inside) continue;
-      const yard = b && this.canRetrainAt(u, b) ? b : this.nearestYard(u);
+      if (!u || u.dead || !(type === 'discharge' ? this.canDischarge(u) : this.hasSkill(u)) || u.inside) continue;
+      const yard = b && this.isOwnYard(u, b) ? b : this.nearestYard(u);
       if (!yard) continue;
       this.setOrder(u, { type, target: yard });
       sent.push(u);
@@ -1122,7 +1125,7 @@ class Game {
   }
   // At the door a rider leaves his horse outside (it waits there).
   enterYard(u, o, dt) {
-    if (!this.canRetrainAt(u, o.target)) { u.order = null; return false; }
+    if (!this.isOwnYard(u, o.target)) { u.order = null; return false; }
     if (!this.walkInto(u, o.target, dt)) return false;
     if (u.mount) this.cmdDismount([u]);
     return true;
@@ -1387,7 +1390,11 @@ class Game {
   }
 
   cmdAttack(units, target) {
-    for (const u of this.withoutCrew(this.withSquads(units))) if (!u.def.horse) this.setOrder(u, { type: 'attack', target });
+    for (const u of this.withoutCrew(this.withSquads(units))) {
+      // Priests do not fight: they march there and heal on the way.
+      if (u.def.heal) this.setOrder(u, { type: 'attackMove', x: target.x, y: target.y });
+      else if (!u.def.horse) this.setOrder(u, { type: 'attack', target });
+    }
   }
 
   cmdStop(units) {
@@ -1471,7 +1478,7 @@ class Game {
     const rx = -fy, ry = fx; // to the right of the way it faces
     const gap = Math.max(...units.map((u) => u.radius)) * 2 + 16;
     // Front spots go to melee soldiers (and anyone else), back spots to archers.
-    const rank = (u) => (u.def.tags.includes('ranged') ? 1 : 0);
+    const rank = (u) => (u.def.tags.includes('ranged') || u.def.heal ? 1 : 0);
     // Spots as (side, back) in rows of tiles; row 0 is the front.
     const local = [];
     let commander = null;
@@ -1684,6 +1691,15 @@ class Game {
     if (target && target.entity !== 'node' && this.isEnemy(pid, target.owner)) {
       this.cmdAttack(units, target);
       return 'attack';
+    }
+    // Right-click your own or an ally's wounded with priests: they heal him, the others go on.
+    if (target && target.entity === 'unit') {
+      const priests = units.filter((u) => this.canHeal(u, target));
+      if (priests.length) {
+        this.cmdHeal(priests, target);
+        units = units.filter((u) => !priests.includes(u));
+        if (!units.length) return 'heal';
+      }
     }
     // Right-click your own Town Center or Castle with the leader to take shelter there.
     if (target && target.entity === 'building' && target.owner === pid) {
@@ -2144,7 +2160,14 @@ class Game {
         break;
       case 'attackMove': {
         u.scanT -= dt;
-        if (u.scanT <= 0 && this.stanceOf(u) !== 'evasive') {
+        if (u.def.heal) {
+          // A priest stops to heal the wounded he passes, then marches on.
+          if (u.scanT <= 0) {
+            u.scanT = 0.4;
+            const t = this.findWounded(u);
+            if (t) { this.setOrder(u, { type: 'heal', target: t, resume: o }); break; }
+          }
+        } else if (u.scanT <= 0 && this.stanceOf(u) !== 'evasive') {
           u.scanT = 0.4;
           const t = this.findEnemy(u, (this.stanceOf(u) === 'aggressive' ? this.engageRadius(u) : Math.max(u.def.sight, u.def.siege ? u.def.range : 0)) * TILE);
           if (t) { const resume = o; this.setOrder(u, { type: 'attack', target: t, resume }); break; }
@@ -2153,6 +2176,7 @@ class Game {
         break;
       }
       case 'attack': this.doAttack(u, o, dt); break;
+      case 'heal': this.doHeal(u, o, dt); break;
       case 'bombard': this.doBombard(u, o, dt); break;
       case 'gather': this.doGather(u, o, dt); break;
       case 'return': this.doReturn(u, o, dt); break;
@@ -2175,7 +2199,12 @@ class Game {
     const stance = this.stanceOf(u);
     if (stance === 'evasive') {
       const threat = this.findThreat(u, EVADE_RANGE * TILE);
-      if (threat) this.flee(u, threat);
+      if (threat) { this.flee(u, threat); return; }
+      if (!u.def.heal) return;
+    }
+    if (u.def.heal) {
+      const t = this.findWounded(u);
+      if (t) this.setOrder(u, { type: 'heal', target: t });
       return;
     }
     if (u.def.horse || (u.def.worker && stance !== 'aggressive')) return;
@@ -2223,13 +2252,13 @@ class Game {
   // What a unit does when an enemy strikes it, going by its attack mode.
   struck(u, attacker) {
     if (u.def.siege || u.inside || attacker.dead || attacker.x === undefined) return;
-    const o = u.order, working = !!o && (o.type === 'gather' || o.type === 'return' || o.type === 'build' || o.type === 'haul');
+    const o = u.order, working = !!o && (o.type === 'gather' || o.type === 'return' || o.type === 'build' || o.type === 'haul' || o.type === 'heal');
     const stance = this.stanceOf(u);
     if (stance === 'evasive') {
       if (!o || working) this.flee(u, attacker, o);
       return;
     }
-    if (u.def.horse || attacker.entity !== 'unit') return;
+    if (u.def.horse || u.def.heal || attacker.entity !== 'unit') return;
     const free = !o || (o.type === 'move' && this.players[u.owner].ai);
     // Villagers carry on working unless they are told to be aggressive.
     if (u.def.worker ? stance !== 'aggressive' || !(free || working) : !free) return;
@@ -2249,6 +2278,52 @@ class Game {
       if (stance === 'evasive') this.setOrder(u, o.resume || null);
       else if (o.auto) o.auto.leash = this.chaseFrom(u).leash;
     }
+  }
+
+  // ---------- healing ----------
+  // Priests heal wounded people and horses of their own side and their allies', never themselves.
+  canHeal(u, t) {
+    return !!u && !!u.def.heal && !!t && t !== u && t.entity === 'unit' && !t.dead && !t.inside && !t.def.siege &&
+      t.hp < t.maxHp && this.isAlly(u.owner, t.owner);
+  }
+  cmdHeal(units, target) {
+    for (const u of this.withoutCrew(units)) if (this.canHeal(u, target)) this.setOrder(u, { type: 'heal', target });
+  }
+  // The closest wounded one a priest can see (one nobody is healing yet counts as closer).
+  findWounded(u) {
+    let best = null, bestScore = Infinity;
+    const radius = u.def.sight * TILE;
+    this.forEntitiesNear(u.x, u.y, radius + TILE, (e) => {
+      if (!this.canHeal(u, e)) return;
+      const d = this.edgeDist(u, e);
+      if (d > radius) return;
+      const score = d + (this.time - (e.healedAt ?? -99) < 0.2 ? 3 * TILE : 0);
+      if (score < bestScore) { bestScore = score; best = e; }
+    });
+    return best;
+  }
+  doHeal(u, o, dt) {
+    const t = o.target;
+    if (!this.canHeal(u, t)) {
+      if (o.resume) this.setOrder(u, o.resume); else { u.order = null; u.scanT = 0; }
+      return;
+    }
+    if (this.edgeDist(u, t) <= u.def.heal.range * TILE) {
+      u.path = [];
+      u.stuck = 0;
+      u.working = true;
+      u.facing = t.x < u.x ? -1 : 1;
+      t.hp = Math.min(t.maxHp, t.hp + u.def.heal.rate * dt);
+      t.healedAt = this.time;
+      return;
+    }
+    u.repathT -= dt;
+    if (!u.path.length || u.repathT <= 0) {
+      u.repathT = 0.8;
+      this.pathToEntity(u, t);
+      if (!u.path.length && (u.stuck = (u.stuck || 0) + 1) > 6) { u.order = null; return; }
+    }
+    this.follow(u, dt);
   }
 
   // Nearest enemy unit (preferring armed ones) or building within radius.

@@ -351,3 +351,23 @@ test('attack ground: rolls into range, sets up and keeps throwing stones at the 
   assert.ok(!cat.order, 'Move mode ends the bombardment');
   assert.ok(n > 0);
 });
+
+test('the horse steps aside for Attack mode and goes back in front for Move mode', () => {
+  const { g, cat } = field();
+  crewUp(g, cat);
+  const h = hitch(g, cat);
+  // How far the horse stands ahead of the engine and off to its side, in pixels.
+  const place = () => {
+    const dx = h.x - cat.x, dy = h.y - cat.y, fx = Math.cos(cat.heading), fy = Math.sin(cat.heading);
+    return { along: dx * fx + dy * fy, across: Math.abs(dy * fx - dx * fy) };
+  };
+  run(g, 3);
+  assert.ok(place().across < 3 && place().along > 40, 'in front');
+  g.siegeMode(cat, 'attack');
+  run(g, S.SIEGE_PACK_TIME + 1);
+  assert.ok(place().across > 40, 'out of the way');
+  assert.ok(cat.pulled, 'still hitched');
+  g.siegeMode(cat, 'move');
+  run(g, S.SIEGE_PACK_TIME + 1);
+  assert.ok(place().across < 3 && place().along > 40, 'in front again');
+});

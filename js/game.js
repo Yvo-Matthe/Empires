@@ -737,12 +737,15 @@ class Game {
   teamOf(cat) { return [cat, ...[cat.horse, ...cat.crew].map((id) => this.byId.get(id)).filter((u) => u && !u.dead)]; }
 
   // Where crew member i stands: behind the engine, one on each side, going by the way it
-  // points (cat.heading). The horse (i < 0) walks in front. If trees or a wall are in the
-  // way, beside it instead.
+  // points (cat.heading). The horse (i < 0) walks in front, and steps aside, out of the line
+  // of fire, once the engine is set up to shoot (or is setting up). If trees or a wall are in
+  // the way, somewhere else beside it instead.
   crewSeat(cat, i) {
     const side = i === 0 ? -1 : 1, fx = Math.cos(cat.heading), fy = Math.sin(cat.heading);
+    const aim = i < 0 && (cat.switching ? cat.switching.to : cat.mode) === 'attack';
     // [along the engine, to its side] in pixels.
-    const spots = i < 0 ? [[46, 0], [38, 22], [38, -22], [0, 32], [0, -32]]
+    const spots = aim ? [[26, 48], [26, -48], [0, 52], [0, -52], [-36, 48], [-36, -48]]
+      : i < 0 ? [[46, 0], [38, 22], [38, -22], [0, 32], [0, -32]]
       : [[-18, side * 25], [0, side * 28], [18, side * 25], [-18, -side * 25], [0, -side * 28]];
     for (const [along, across] of spots) {
       const x = cat.x + fx * along - fy * across, y = cat.y + fy * along + fx * across;
@@ -783,11 +786,10 @@ class Game {
     const seat = this.crewSeat(cat, horse ? -1 : cat.crew.indexOf(u.id));
     const d = dist(u.x, u.y, seat.x, seat.y);
     // Once at the engine they keep step with it: straight to their place, quick enough to
-    // swing round with it. A set-up engine's horse just waits where it is.
+    // swing round with it.
     if (dist(u.x, u.y, cat.x, cat.y) <= CREW_REACH) {
       u.path = [];
-      const parked = horse && (cat.mode === 'attack' || cat.switching);
-      if (!parked && d > 0.5) {
+      if (d > 0.5) {
         const step = Math.min(d, Math.max(u.def.speed, 70) * dt);
         u.x += ((seat.x - u.x) / d) * step;
         u.y += ((seat.y - u.y) / d) * step;

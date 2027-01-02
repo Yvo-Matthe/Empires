@@ -199,3 +199,18 @@ test('a right-drag facing turns the formation, whatever way the group came from'
   run(g, 20);
   assert.ok(men.every((u) => !u.order && u.facing === 1), 'they arrive and look east');
 });
+
+test('a sergeant takes 8 soldiers of his kind, each further one 8 more', () => {
+  const { g, x, y } = quiet();
+  Object.assign(g.players[0].res, { food: 9999, wood: 9999, gold: 9999, iron: 9999 });
+  const b = { type: 'barracks', def: S.BUILDINGS.barracks, owner: 0, complete: true, queue: [], entity: 'building' };
+  g.entities.push(b);
+  soldiers(g, 'spearman', 7, x, y);
+  assert.match(g.cmdTrain(b, 'spearmansgt').error, /Needs 8 Spearman/);
+  soldiers(g, 'spearman', 1, x, y + 80);
+  assert.ok(g.cmdTrain(b, 'spearmansgt').ok);
+  assert.match(g.cmdTrain(b, 'spearmansgt').error, /Needs 16/, 'a queued sergeant counts');
+  assert.ok(g.cmdTrain(b, 'spearman').ok, 'plain soldiers are not limited');
+  assert.ok(g.cmdTrain(b, 'militiasgt').error, 'spearmen do not count for other sergeants');
+  g.entities.splice(g.entities.indexOf(b), 1);
+});

@@ -521,6 +521,20 @@ class Game {
     return `Requires ${first}${TECHS[tech].name} research at the ${BUILDINGS[TECHS[tech].at].name}`;
   }
   unitUnlocked(pid, type) { return !this.unitLockReason(pid, type); }
+  // Why a player can't train another sergeant of this type yet ('' when they can, or when type is
+  // no sergeant): it takes SERGEANT_PER living soldiers of his kind for each one, queued ones too.
+  sergeantLimitReason(pid, type) {
+    const kind = UNITS[type] && UNITS[type].sergeant;
+    if (!kind) return '';
+    let men = 0, sergeants = 0;
+    for (const e of this.entities) {
+      if (e.owner !== pid || e.dead) continue;
+      if (e.entity === 'unit') { if (e.type === kind) men++; else if (e.type === type) sergeants++; }
+      else if (e.entity === 'building') sergeants += e.queue.filter((q) => q.type === type).length;
+    }
+    const need = SERGEANT_PER * (sergeants + 1);
+    return men >= need ? '' : `Needs ${need} ${UNITS[kind].name} soldiers for ${sergeants ? `${sergeants + 1} sergeants` : 'a sergeant'}`;
+  }
   // A man costs more than a woman: he can enlist at the Barracks.
   manCost(pid) {
     const cm = (this.players[pid].empire.mods.unitCost || {}).peasant || 1;
@@ -1793,6 +1807,8 @@ class Game {
     const p = this.players[b.owner];
     if (!b.complete || !this.trainable(b).includes(type)) return { error: 'Cannot train that here' };
     if (!this.unitUnlocked(b.owner, type)) return { error: this.unitLockReason(b.owner, type) };
+    const limit = this.sergeantLimitReason(b.owner, type);
+    if (limit) return { error: limit };
     if (b.queue.length >= QUEUE_MAX) return { error: 'Queue is full' };
     const q = { type, progress: 0 };
     if (UNITS[type].worker) q.female = female === undefined || female === null ? true : !!female;

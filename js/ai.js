@@ -620,11 +620,11 @@ class AIController {
         if (g.unitUnlocked(this.pid, 'knight') && this.rng() < (enemyArch > 3 ? 0.45 : 0.3)) type = 'knight';
       }
       if (!options.includes(type) || !g.unitUnlocked(this.pid, type)) continue;
-      // A sergeant for every eight soldiers of a kind: he leads them and boosts those around him.
+      // A sergeant for every SERGEANT_PER soldiers of a kind: he leads them and boosts those around him.
       const sgt = SERGEANTS[type];
       if (sgt && options.includes(sgt)) {
         const count = (t) => army.filter((u) => u.type === t).length + blds.reduce((s, x) => s + x.queue.filter((q) => q.type === t).length, 0);
-        if (count(type) >= 8 * (count(sgt) + 1)) type = sgt;
+        if (count(type) >= SERGEANT_PER * (count(sgt) + 1) && !g.sergeantLimitReason(this.pid, sgt)) type = sgt;
       }
       const cost = g.unitDef(this.pid, type).cost;
       let ok = true;

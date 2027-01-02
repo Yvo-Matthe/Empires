@@ -822,9 +822,10 @@ class UI {
       // A locked unit shows greyed out with the research it needs; its sergeant stays hidden until then.
       const lock = g.unitLockReason(this.player, type);
       if (lock && def.sergeant) continue;
+      const limit = lock ? '' : g.sergeantLimitReason(this.player, type);
       out.push({
-        icon: unitIcon(def), name: def.name, cost: def.cost, desc: def.desc + ` (HP ${def.hp}, ${def.heal ? `heals ${def.heal.rate} a second` : `attack ${def.atk}`}, armor ${def.armor}${def.range > 1 ? `, range ${def.range}` : ''})` + (lock ? ` ${lock}.` : ''),
-        disabled: !!lock, poor: !canAfford(this.me.res, def.cost), action: (shift) => trainMany(type, undefined, shift),
+        icon: unitIcon(def), name: def.name, cost: def.cost, desc: def.desc + ` (HP ${def.hp}, attack ${def.atk}, armor ${def.armor}${def.range > 1 ? `, range ${def.range}` : ''})` + (lock || limit ? ` ${lock || limit}.` : ''),
+        disabled: !!(lock || limit), limit, poor: !canAfford(this.me.res, def.cost), action: (shift) => trainMany(type, undefined, shift),
       });
     }
     for (const tech of g.researchable(b)) {
@@ -920,7 +921,7 @@ class UI {
     const sel = this.selection;
     const cmds = this.commands();
     // Command grid
-    const sig = sel.map((e) => e.id).join(',') + '|' + cmds.map((c) => c && (c.name + c.poor + c.disabled)).join(',');
+    const sig = sel.map((e) => e.id).join(',') + '|' + cmds.map((c) => c && (c.name + c.poor + c.disabled + (c.limit || ''))).join(',');
     if (sig !== this.panelSig) {
       this.panelSig = sig;
       const grid = $('commands');

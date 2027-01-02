@@ -288,6 +288,9 @@ const UNITS = {
 // squad, and when he stands still they fall in around him in their formation. Every soldier of his
 // side within SERGEANT_AURA.radius tiles of him (his squad or not) hits harder and has more armour.
 const SQUAD_SIZE = 10;
+// Sergeants are limited: one for every SERGEANT_PER soldiers of their kind, so armies stay mostly
+// plain soldiers. Sergeants you have stay if their soldiers die.
+const SERGEANT_PER = 8;
 const SERGEANT_AURA = { radius: 4, atk: 0.2, armor: 1 };
 // The leader (king or queen) inspires soldiers even more, a little further out. Boosts don't add up:
 // a soldier near both the leader and a sergeant gets the leader's boost.
@@ -304,7 +307,8 @@ for (const [t, name, men] of [['spearman', 'Spear Sergeant', 'spearmen'], ['mili
     ...b, name, rank: true, hp: Math.round(b.hp * 1.35), atk: b.atk + 2, armor: b.armor + 1, sight: b.sight + 2, cost, time: b.time + 10,
     sergeant: t,
     desc: `Leads a squad of up to ${SQUAD_SIZE} ${men}: orders you give him go to his whole squad, and they keep formation around him. ` +
-      `Every soldier of yours within ${SERGEANT_AURA.radius} tiles of him gets +${Math.round(SERGEANT_AURA.atk * 100)}% attack and +${SERGEANT_AURA.armor} armour. Right-click him with soldiers of his kind to add them, or press Fill squad.`,
+      `Every soldier of yours within ${SERGEANT_AURA.radius} tiles of him gets +${Math.round(SERGEANT_AURA.atk * 100)}% attack and +${SERGEANT_AURA.armor} armour. Right-click him with soldiers of his kind to add them, or press Fill squad. ` +
+      `You can have one for every ${SERGEANT_PER} ${men}.`,
   };
   SERGEANTS[t] = k;
 }

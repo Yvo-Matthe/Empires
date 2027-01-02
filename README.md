@@ -35,6 +35,13 @@ Build the .exe yourself with `npm install` and `npm run dist` (it lands in `dist
 Windows and on Linux), Every change merged into `main` builds a new .exe on GitHub and publishes it as a new release (`v0.1.<n>`; the **Windows .exe** workflow in the Actions tab). `npm run desktop`
 opens the app without packaging it.
 
+**On the website:** open <https://yvo-matthe.github.io/Empires/> on a PC with a mouse and keyboard.
+Realm, World Campaign and Skirmish work there. Multiplayer does not, because a website like this has no
+game server. Saves stay in that browser; to move a saved Realm between the website and the Windows app,
+download the save file in one and use **Load from file...** in the other. The site is GitHub Pages
+serving the `main` branch (Settings > Pages > Deploy from a branch > `main`, `/ (root)`), so it updates
+by itself after every merge.
+
 **Single player** needs nothing installed: open `index.html` in Chrome, Edge or Firefox.
 
 **Computer opponents** come in three levels, picked when you start a game or world:

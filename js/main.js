@@ -137,13 +137,24 @@ function buildMenu() {
   $('mp-room-year').onchange = sendMap;
   $('mp-leave').onclick = () => mpDisconnect();
   try { $('mp-name').value = localStorage.getItem('empires.name') || ''; } catch { /* storage unavailable */ }
-  if (location.protocol !== 'file:') {
-    fetch('info').then((r) => r.json()).then((info) => { if (info.serverPassword) $('mp-server-pw-row').classList.remove('hidden'); }).catch(() => {});
+  // No game server behind the page (opened as a file, or on the website): no multiplayer.
+  if (location.protocol === 'file:') showNoServer();
+  else {
+    fetch('info').then((r) => {
+      if (r.status === 404) return showNoServer(true);
+      return r.json().then((info) => { if (info.serverPassword) $('mp-server-pw-row').classList.remove('hidden'); });
+    }).catch(() => {});
   }
-  if (location.protocol === 'file:') {
-    $('mp-offline').classList.remove('hidden');
-    $('mp-form').classList.add('hidden');
+}
+
+function showNoServer(website) {
+  App.noServer = true;
+  if (website) {
+    $('mp-offline').textContent = 'Multiplayer is not available on the website, because it needs a game server. '
+      + 'To play with friends, use the Windows app. Realm, World Campaign and Skirmish all work here.';
   }
+  $('mp-offline').classList.remove('hidden');
+  $('mp-form').classList.add('hidden');
 }
 
 function refreshContinue() {
@@ -523,7 +534,7 @@ function setMpStatus(text, bad) {
 
 function renderLobby() {
   const l = App.lobby;
-  $('mp-form').classList.toggle('hidden', !!l || location.protocol === 'file:');
+  $('mp-form').classList.toggle('hidden', !!l || !!App.noServer);
   $('mp-lobby').classList.toggle('hidden', !l);
   showStartForces();
   if (!l) {
